@@ -1,100 +1,73 @@
-# Spark Guard · 工业质检复核台
+# Spark Guard
 
-> **当前文件夹状态（2026-10-06）**：本次 Git 导入快照缺少 `src/ui/app.py`，三个监测模块仅存 `.py.larkcache`，尚不能按下文直接启动。下文的运行与测试成绩属于历史记录；源码恢复、版本管理和证据边界见 [Git 仓库与导入基线](docs/repository.md)。
+**工业视觉质检的端侧监测与人工复核工具。**
 
-为已有视觉质检系统提供旁路观测：先发现图像质量、位置和检测稳定性的变化，再由本机 Spark-X2.5 提出竞争性原因与人工核验步骤。不会自动停线、放行或剔除产品。
+面向视觉调试、设备维护与质量工程人员，持续观测成像质量、画面位置和检测结果的变化。结合本地 Spark-X2.5 与操作员记录，生成原因假设和核验步骤，帮助区分成像条件变化与产品异常。
 
-**当前状态**：可运行的本地原型，不是经工厂验证的工业安全系统。默认样本为合成 PCB 图像，软件扰动有明确标记。参考图像残差只是检测代理，不能当成真实缺陷分类器。原始构想保存在 `docs/original-proposal/`，其中历史宣传指标不代表实现结果。
+> **开发状态：工程原型，待恢复完整源码。** 当前快照缺少 UI 入口，三个监测模块仅保留缓存名源码，暂不能直接启动。已有截图与基准来自历史运行环境，详见[仓库状态](docs/repository.md)。
 
-## 已实现
+## 核心能力
 
-- 合成样本、USB 摄像头、本地视频接入；基线校准与重置。
-- 清晰度、亮度、对比度、曝光、噪声代理和图像配准；30 帧检测一致性窗口。
-- 七类软件扰动实验；注入标签不进入模型提示词。
-- **真实本地模型推理**，无 Mock 降级；结构化输出校验和错误提示。
-- 单线程异步复核，监测不等待模型；基线改变后丢弃旧复核结果。
-- SQLite 本机记录、原始响应、模型计时和 JSON 证据导出。
-- 与模型快照绑定的人工复核结论；跨会话历史；低信号基线拦截与证据冲突提示。
-- 桌面 / 手机界面，以及自动化测试、基准与提交材料生成脚本。
+- **基线监测**：采集正常样本，对比清晰度、亮度、对比度、曝光、噪声代理与图像平移；跟踪窗口内检测一致性。
+- **本地复核**：通过 Ollama 调用 Spark-X2.5，基于文本指标与操作员记录提出竞争性解释和人工核验步骤。
+- **异步处理**：视觉监测与模型复核分离；复核绑定测量快照，基线变更后丢弃过期结果。
+- **证据追溯**：SQLite 保存测量、原始模型响应与人工结论，支持 JSON 导出和证据冲突提示。
+- **场景验证**：支持合成样本、USB 摄像头与本地视频，提供七类软件扰动及测试、基准脚本。
 
-## 本机启动
+## 技术架构
 
-在本目录 PowerShell 执行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
-powershell -ExecutionPolicy Bypass -File scripts/start_app.ps1
+```mermaid
+flowchart LR
+    A[本地采集] --> B[OpenCV 指标与配准]
+    B --> C[规则观测]
+    B --> D[测量快照]
+    E[操作员记录] --> F[本地 Spark-X2.5]
+    D --> F
+    F --> G[原因假设与核验步骤]
+    C --> H[人工复核]
+    G --> H
+    C --> I[(SQLite 证据记录)]
+    F --> I
+    H --> I
+    I --> J[历史查询与 JSON 导出]
 ```
 
-应用默认地址 `http://127.0.0.1:8501`，端口被占用时启动脚本自动改用下一个端口。模型服务仅监听 `127.0.0.1:11435`，与机器原有 `11434` 服务分离。
+视觉分析与规则观测运行于本机，模型仅接收结构化文本指标。界面采用 Streamlit，趋势展示采用 Plotly；模型服务限制为 loopback 地址。
 
-## 新机器复现
+默认模型为 **Spark-X2.5-1.7B Q4_K_M**，可选 **4B Q4_K_M**，部署上下文为 **4096 tokens**。权重通过固定仓库版本下载，并校验文件大小与 SHA-256。
 
-需要 Python 3.12 和 Ollama **0.34.1 或更高版本**。官方部署说明已归档在 `docs/sources/spark-official-readme.md`；安装时应复核运行时与显卡兼容性。本机实际使用 Ollama 0.35.1。
+## 部署
+
+以下流程适用于源码恢复后的 Windows 环境。需要 Python 3.12、PowerShell 与 Ollama 0.34.1 或更高版本；历史验证使用 Ollama 0.35.1。
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-lock.txt
 .venv\Scripts\python.exe scripts/download_model.py
 powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
-.venv\Scripts\python.exe run.py
+powershell -ExecutionPolicy Bypass -File scripts/start_app.ps1
 ```
 
-`requirements-lock.txt` 由 `scripts/build_submission.py` 生成到项目目录，并包含在提交 ZIP 内。首次只拿到未构建的源码时，可先安装 `requirements.txt`，生成材料后再使用锁定文件复现。
+应用默认地址为 `http://127.0.0.1:8501`，模型服务为 `http://127.0.0.1:11435`。应用端口占用时自动顺延。4B 配置、硬件要求和故障处理见[部署文档](docs/deployment.md)。
 
-4B 可选：
+## 验证与适用范围
+
+默认检测器使用参考图像残差作为演示代理，尚未接入真实产线质检结果。模型结论可能误判，仅供人工复核，不执行停线、放行或剔除。
+
+现有合成场景基准分别记录视觉处理与模型复核耗时，并保留错误样例。真实产线效果、断网运行与功耗尚待验证；完整记录和限制见[验证说明](docs/verification.md)。
+
+源码与依赖就绪后运行单元测试：
 
 ```powershell
-.venv\Scripts\python.exe scripts/download_model.py --size 4b
-powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1 -Size 4b
+.venv\Scripts\python.exe -m pytest tests -q
 ```
 
-在侧栏将模型名改为 `spark-drift:4b-q4` 并重新核验连接。两款模型都使用官方 GGUF Q4_K_M；下载脚本固定仓库版本，并核验官方清单的大小和 SHA-256。端侧运行上下文限制为 **4096 tokens**，不以官方最大 1M 上下文作为本机部署指标。
+## 文档
 
-## 测试与证据
+- [部署与故障排查](docs/deployment.md)
+- [验证记录与已知限制](docs/verification.md)
+- [仓库状态与协作约定](docs/repository.md)
+- [开发计划](ROADMAP.md)
+- [第三方组件与原创边界](docs/third_party.md)
 
-```powershell
-.venv\Scripts\python.exe -X utf8 -m pytest tests -q
-.venv\Scripts\python.exe -X utf8 scripts/benchmark.py
-.venv\Scripts\python.exe -X utf8 scripts/benchmark.py --model spark-drift:4b-q4 --output artifacts/benchmark-4b.json
-.venv\Scripts\python.exe -X utf8 scripts/test_ui.py
-.venv\Scripts\python.exe -X utf8 scripts/test_ui.py --model spark-drift:4b-q4
-.venv\Scripts\python.exe -X utf8 scripts/verify_device.py
-```
-
-浏览器测试使用已安装的 Microsoft Edge。需要先启动应用和模型服务。模型输出语义可能错误，严格 JSON 不等于正确诊断，规则和模型结论始终分别展示。
-
-当前测量记录见 `artifacts/benchmark*.json`，界面流程见 `artifacts/ui-test.json`。早期误判保留在 `benchmark-initial-failure.json` 与 `benchmark-v1-failures.json`。小规模合成场景不能证明准确率、量产价值、模型不可替代性或节省成本。
-
-当前两款模型的快速复核仍存在类别误判。固定提示词的 4B 思考模式对照在 2048 / 3072 token 预算内未生成有效答案，见 `artifacts/thinking-comparison*.json`；不把失败调用当成有效诊断。
-
-摄像头在获得权限后能读帧，但最近取景接近均匀暗场，已被校准质量门拦截，见 `artifacts/device-camera.json`。这不代表完成了真实质检验证，需要检查遮挡、曝光和工位取景。没有保存摄像头图片或视频。
-
-## 架构
-
-```text
-本地采集 -> OpenCV 指标 / 配准 -> 规则观测 -> SQLite
-                       |
-                       +-> 精简文本证据 + 操作员记录 -> 本地 Spark
-                                                          |
-                                               原因假设 + 人工验证步骤
-                                                          |
-                                               界面 / 原始输出 / JSON 导出
-```
-
-Spark-X2.5 是文本语言模型，本项目不宣称它直接理解图像。图像在本机转换为指标后参与模型复核。环境传感器、真实外部质检结果与 PLC 尚未接入。
-
-## 提交材料
-
-- `docs/submission.md`：材料清单、演示脚本、未验证事项。
-- `docs/team_profile.yaml`：真实团队信息待填写。
-- `docs/originality.md`：原创性与第三方使用声明草稿，待团队核验签署。
-- `scripts/build_submission.py`：生成可编辑 PPT 与不含大模型权重的 ZIP。
-- `docs/deployment.md`：部署、安全与故障排查。
-- `docs/verification.md`：逐项验证证据、模型误判、思考模式失败与尚未证明的事项。
-
-按所提供比赛文本中较早的 **2026 年 10 月 11 日** 安排准备。文本另列出 **2026 年 11 月 10 日 17:00**，必须向组委会确认，不推定延期。
-
-## 开源与边界
-
-使用现有项目代码，以及 OpenCV、Streamlit、Ollama、SQLite、Plotly 等组件。官方模型按 Apache-2.0 许可发布，各软件组件保留各自许可证。见 `docs/third_party.md`。未伪造团队履历、合作伙伴、客户数据、功耗、离线断网实测或 ROI。
+Spark-X2.5 官方模型采用 Apache-2.0 许可。第三方组件遵循各自许可证；项目代码授权范围见第三方说明，不以模型许可代替项目许可。
