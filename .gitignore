@@ -1,0 +1,83 @@
+# Local environments and Python/tool caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.cache/
+.uv-cache/
+build/
+dist/
+*.egg-info/
+
+# OS/editor state
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+config/secrets.*
+config/*.local.*
+*.pem
+*.key
+
+# Runtime data, recordings and model weights
+/data/
+/runtime/
+/models/ollama/
+*.gguf
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.log
+*.part
+*.zip
+
+# Evidence is opt-in: retain the reviewed import snapshot, not arbitrary logs.
+/artifacts/*
+!/artifacts/benchmark.json
+!/artifacts/benchmark-4b.json
+!/artifacts/benchmark-initial-failure.json
+!/artifacts/benchmark-v1-failures.json
+!/artifacts/thinking-comparison.json
+!/artifacts/thinking-comparison-2048-failures.json
+!/artifacts/device-camera.json
+!/artifacts/ui-test.json
+!/artifacts/screenshots/
+/artifacts/screenshots/*
+!/artifacts/screenshots/desktop.png
+!/artifacts/screenshots/mobile.png
+!/artifacts/screenshots/model-review.png
+!/artifacts/submission/
+/artifacts/submission/*
+!/artifacts/submission/SparkGuard-初赛项目介绍-草稿.pptx
+
+# These three files are the only surviving monitoring sources in this snapshot.
+# Keep them until source recovery is reviewed; see docs/repository.md.
+*.larkcache
+!/src/monitoring/image_analyzer.py.larkcache
+!/src/monitoring/consistency_tracker.py.larkcache
+!/src/monitoring/drift_detector.py.larkcache
