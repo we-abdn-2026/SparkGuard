@@ -53,6 +53,14 @@ class ReviewCommand(BaseModel):
     context: str = Field(default="", max_length=2000)
 
 
+class DatasetImportCommand(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+class ReplayCommand(BaseModel):
+    dataset_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
@@ -109,6 +117,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             else:
                 if s.monitor.baseline is None:
                     raise RuntimeError("请先采集正常基线")
+                if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:
+                    raise RuntimeError("回放已完成，请在样本管理中重新建立回放")
                 if command.action == "start":
                     s.running = True
                 elif command.action == "sample":
@@ -123,6 +133,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def scenario(command: ScenarioCommand, request: Request):
         s = station(request)
         with s.lock:
+            if s.replay is not None:
+                raise RuntimeError("固定回放不允许叠加软件扰动；请切换采集源后操作")
             s.scenario, s.intensity = command.scenario, command.intensity
         return {"ok": True}
 
@@ -133,15 +145,15 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             path = Path(command.video).expanduser() if command.video else None
             if command.mode == "video" and (path is None or not path.is_file()):
                 raise ValueError("请选择存在的本地视频文件")
-            s.running = False
-            s.monitor.open_source(command.mode, command.device, path)
-            s.scenario = "none"
+            s.open_source(command.mode, command.device, path)
         return {"ok": True}
 
     @app.post("/api/baseline")
     def baseline(command: BaselineCommand, request: Request):
         s = station(request)
         with s.lock:
+            if s.replay is not None:
+                raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
             s.running = False
             try:
                 s.monitor.calibrate(command.count, command.note)
@@ -154,9 +166,63 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def reset(request: Request):
         s = station(request)
         with s.lock:
+            if s.replay is not None:
+                raise RuntimeError("回放基线由清单固定，请切换采集源后操作")
             s.running = False
             s.monitor.reset_baseline()
         return {"ok": True}
+
+    @app.get("/api/datasets")
+    def datasets(request: Request):
+        return station(request).datasets.catalog()
+
+    @app.post("/api/datasets/import")
+    def import_dataset(command: DatasetImportCommand, request: Request):
+        # Import is isolated from capture; it never changes the active session.
+        return station(request).datasets.import_manifest(Path(command.path))
+
+    @app.get("/api/datasets/{dataset_id}")
+    def dataset(dataset_id: str, request: Request):
+        return station(request).datasets.load(dataset_id)
+
+    @app.get("/api/datasets/{dataset_id}/images/{index}")
+    def dataset_image(dataset_id: str, index: int, request: Request):
+        store = station(request).datasets
+        manifest = store.load(dataset_id)
+        if not 0 <= index < len(manifest["samples"]):
+            raise HTTPException(404, "样本不存在")
+        frame = store.image(dataset_id, manifest["samples"][index])
+        ok, encoded = cv2.imencode(".png", frame)
+        if not ok:
+            raise RuntimeError("样本图像无法编码")
+        return Response(encoded.tobytes(), media_type="image/png")
+
+    @app.post("/api/replay")
+    def replay(command: ReplayCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            s.prepare_replay(command.dataset_id)
+            return s.replay_state()
+
+    @app.get("/api/replay/export")
+    def replay_export(request: Request):
+        s = station(request)
+        with s.lock:
+            return JSONResponse(s.export_replay(), headers={
+                "Content-Disposition": 'attachment; filename="spark-replay.json"'})
+
+    @app.get("/api/replays")
+    def replays(request: Request):
+        s = station(request)
+        with s.lock:
+            return s.replay_history()
+
+    @app.get("/api/sessions/{session}/replay")
+    def past_replay(session: str, request: Request):
+        s = station(request)
+        with s.lock:
+            return JSONResponse(s.export_replay(session), headers={
+                "Content-Disposition": 'attachment; filename="spark-replay.json"'})
 
     @app.get("/api/baselines")
     def baselines(request: Request):

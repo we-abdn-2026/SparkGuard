@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Expand, X, ImageOff, ArrowUpRight } from "lucide-react";
 import {
@@ -62,6 +62,9 @@ export function ImageView({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [failedSource, setFailedSource] = useState<string | null>(null);
+  useEffect(() => setFailedSource(null), [src]);
+  const failed = !!src && failedSource === src;
   const trigger = useRef<HTMLButtonElement>(null);
   const close = () => {
     setOpen(false);
@@ -77,15 +80,15 @@ export function ImageView({
           </span>
           <small>{meta}</small>
         </div>
-        {src ? (
-          <img src={src} alt={label} />
+        {src && !failed ? (
+          <img src={src} alt={label} onError={() => setFailedSource(src)} />
         ) : (
           <div className="image-empty">
             <ImageOff size={30} />
-            <span>等待图像</span>
+            <span>{failed ? "图像不可用，请检查文件或服务" : "等待图像"}</span>
           </div>
         )}
-        {src && (
+        {src && !failed && (
           <button
             ref={trigger}
             className="icon-button expand-image"

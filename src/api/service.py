@@ -1,12 +1,21 @@
 """One local workstation per process, with serialized capture and explicit lifecycle."""
 
 from pathlib import Path
+import hashlib
+import platform
 import threading
 import time
 
 import cv2
+import numpy as np
 
-from src.pipeline import Monitor
+from src.pipeline import Monitor, ROOT
+from src.datasets import DatasetStore, digest
+
+MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
+MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
+MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                                    for p in MEASUREMENT_FILES})
 
 
 class Workstation:
@@ -21,6 +30,8 @@ class Workstation:
         self.endpoint = self.monitor.settings["model"]["endpoint"]
         self.model_connected = False
         self.model_error = ""
+        self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
+        self.replay = None
         self.monitor.open_source("synthetic")
         self.monitor.calibrate()
         for _ in range(12):
@@ -45,12 +56,127 @@ class Workstation:
 
     def sample(self):
         try:
-            self.monitor.process(self.monitor.read(), self.scenario, self.intensity)
+            if self.replay is None:
+                self.monitor.process(self.monitor.read(), self.scenario, self.intensity)
+            else:
+                replay = self.replay
+                if replay["position"] >= len(replay["samples"]):
+                    raise RuntimeError("回放已完成，请在样本管理中重新建立回放")
+                sample = replay["samples"][replay["position"]]
+                frame = self.datasets.image(replay["dataset_id"], sample)
+                self.monitor.process(frame, sample={**sample, "dataset_id": replay["dataset_id"]})
+                replay["position"] += 1
+                if replay["position"] == len(replay["samples"]):
+                    self.running = False
             self.monitor.capture_error = ""
         except (RuntimeError, ValueError, cv2.error) as exc:
             self.running = False
             self.monitor.capture_error = str(exc)
             raise RuntimeError(str(exc)) from exc
+
+    def prepare_replay(self, dataset_id: str):
+        """Validate before replacing the workstation; failure leaves the old session usable."""
+        if self.running:
+            raise RuntimeError("请先暂停当前监测，再建立回放")
+        self.monitor.poll_review()
+        if self.monitor.pending is not None:
+            raise RuntimeError("模型复核进行中，请等待完成后切换回放")
+        manifest = self.datasets.load(dataset_id)
+        references = [s for s in manifest["samples"] if s["split"] == "baseline"]
+        evaluations = [s for s in manifest["samples"] if s["split"] == "evaluation"]
+        # Preflight all assets, including evaluation frames, before changing the source.
+        images = []
+        for sample in manifest["samples"]:
+            frame = self.datasets.image(dataset_id, sample)
+            if sample["split"] == "baseline":
+                images.append(frame)
+        candidate = Monitor(self.monitor.store.path)
+        candidate.source = "dataset"
+        config = {
+            "dataset_id": dataset_id, "baseline_ids": [s["id"] for s in references],
+            "evaluation_ids": [s["id"] for s in evaluations],
+            "window_size": candidate.settings["monitoring"]["window_size"],
+            "thresholds": candidate.detector.thresholds,
+            "detector": "reference_residual_demo", "normalization": manifest["normalization"],
+            "software": {"python": platform.python_version(), "opencv": cv2.__version__, "numpy": np.__version__},
+            "measurement_source_sha256": MEASUREMENT_SOURCE_SHA256,
+        }
+        fingerprint = digest(config)
+        try:
+            candidate.calibrate(reference_images=images, provenance={"config": config, "fingerprint": fingerprint})
+        except Exception:
+            candidate.close()
+            raise
+        self.monitor.close()
+        self.monitor = candidate
+        self.scenario = "none"
+        self.replay = {"dataset_id": dataset_id, "manifest": manifest, "samples": evaluations,
+                       "position": 0, "config": config, "fingerprint": fingerprint}
+
+    def open_source(self, mode: str, device: int, path: Path | None):
+        if self.replay is not None:
+            self.monitor.poll_review()
+            if self.monitor.pending is not None:
+                raise RuntimeError("模型复核进行中，请等待完成后切换采集源")
+            candidate = Monitor(self.monitor.store.path)
+            try:
+                candidate.open_source(mode, device, path)
+            except Exception:
+                candidate.close()
+                raise
+            self.monitor.close()
+            self.monitor = candidate
+        else:
+            self.monitor.open_source(mode, device, path)
+        self.running = False
+        self.replay = None
+        self.scenario = "none"
+
+    def replay_state(self):
+        if self.replay is None:
+            return None
+        r = self.replay
+        return {"dataset_id": r["dataset_id"], "name": r["manifest"]["name"],
+                "position": r["position"], "total": len(r["samples"]),
+                "completed": r["position"] == len(r["samples"]), "fingerprint": r["fingerprint"]}
+
+    def replay_history(self):
+        history = []
+        for session in self.monitor.store.sessions(limit=100):
+            baselines = self.monitor.store.events(session["session"], kind="baseline", limit=1)
+            if baselines and "replay" in baselines[0]["payload"]:
+                replay = baselines[0]["payload"]["replay"]
+                history.append({**session, "dataset_id": replay["config"]["dataset_id"],
+                                "fingerprint": replay["fingerprint"]})
+        return history
+
+    def export_replay(self, session: str | None = None):
+        session = session or self.monitor.session
+        baselines = self.monitor.store.events(session, limit=1, kind="baseline")
+        if not baselines or "replay" not in baselines[0]["payload"]:
+            raise ValueError("此会话没有数据集回放")
+        provenance = baselines[0]["payload"]["replay"]
+        config = provenance["config"]
+        manifest = self.datasets.load(config["dataset_id"])
+        results = []
+        for event in self.monitor.store.events(session, limit=10000, kind="frame"):
+            payload = event["payload"]
+            # Wall-clock timestamps and elapsed time are deliberately excluded from the comparison digest.
+            measured = {"sample_id": payload["sample"]["id"], "image_sha256": payload["sample"]["sha256"],
+                        "rule_report": payload["rule_report"], "warmup": payload["warmup"],
+                        "window_count": payload["window_count"],
+                        "detection": {k: v for k, v in payload["detection"].items() if k != "timestamp"}}
+            results.append({**measured, "measurement_sha256": digest(measured),
+                            "sample": payload["sample"], "vision_ms": payload["vision_ms"]})
+        total = len(config["evaluation_ids"])
+        return {"schema_version": 1, "session": session,
+                "replay": {"dataset_id": config["dataset_id"], "name": manifest["name"],
+                           "position": len(results), "total": total, "completed": len(results) == total,
+                           "fingerprint": provenance["fingerprint"]},
+                "config": config, "dataset": manifest, "results": results,
+                "results_sha256": digest([r["measurement_sha256"] for r in results]),
+                "label_provenance": "imported_user_annotations_not_independently_verified",
+                "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
 
     def state(self):
         m = self.monitor
@@ -59,6 +185,7 @@ class Workstation:
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
             "history": list(m.history), "capture_error": m.capture_error,
+            "replay": self.replay_state(),
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
             "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,
                       "error": self.model_error, "pending": m.pending is not None,

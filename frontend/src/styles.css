@@ -1764,3 +1764,76 @@ ul {
 .baseline-layout > * {
   min-width: 0;
 }
+.dataset-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dataset-body {
+  padding: 18px;
+}
+.dataset-body > p:first-child {
+  margin-top: 0;
+}
+.dataset-body > form {
+  margin-bottom: 20px;
+}
+.dataset-body .button {
+  margin: 0;
+}
+.dataset-body .actions {
+  flex-wrap: wrap;
+}
+.dataset-heading,
+.dataset-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+.dataset-heading h3 {
+  margin: 0;
+}
+.dataset-filters {
+  display: flex;
+  gap: 16px;
+}
+.dataset-filters label {
+  flex: 1;
+  min-width: 0;
+}
+.dataset-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.dataset-content > div {
+  min-width: 0;
+}
+.dataset-content td,
+.dataset-content dd,
+.dataset-content p {
+  overflow-wrap: anywhere;
+}
+.dataset-batch {
+  display: block;
+  color: #a7b0bc;
+}
+.replay-progress {
+  border-top: 1px solid #343b44;
+  margin-top: 24px;
+  padding-top: 8px;
+}
+.replay-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--blue);
+  margin-bottom: 18px;
+}
+@media (max-width: 900px) {
+  .dataset-content {
+    grid-template-columns: 1fr;
+  }
+}

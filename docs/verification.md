@@ -1,5 +1,15 @@
 # Implementation Verification
 
+## Dataset replay — 2026-10-08
+
+新增样本清单导入与固定回放。验证使用 macOS arm64、Python 3.12 和 Chrome，数据为明确标注的合成图像与生成视频；不涉及真实摄像头、模型推理或产线准确率评估。
+
+- 后端覆盖非法清单、路径越界、重复样本、坏图像、视频指定帧、摘要损坏、基线失败、标签隔离、会话切换和重启后导出。
+- 同一数据集按相同顺序独立回放两次，逐样本测量及汇总摘要一致；执行时间与耗时不纳入比较。
+- 浏览器覆盖导入、分组／批次筛选、分页、图像预览、单帧／连续回放、暂停、完成与部分结果下载；检查桌面和 390 px 布局。
+- 原工作台浏览器回归继续覆盖监测、事件核验、基线、离线恢复与模型输出展示夹具。
+- 新报告和截图位于本地 `artifacts/ui-replay/`，未纳入 Git。复现方法与范围见[样本管理](datasets.md)。
+
 ## React migration — 2026-10-08
 
 Current application: React + TypeScript + Recharts frontend, FastAPI local backend, Python 3.12.13 on macOS arm64. The browser suite uses installed Chrome 154 at 1440px desktop and 390px mobile widths.
