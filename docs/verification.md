@@ -5,6 +5,7 @@
 Current application: React + TypeScript + Recharts frontend, FastAPI local backend, Python 3.12.13 on macOS arm64. The browser suite uses installed Chrome 154 at 1440px desktop and 390px mobile widths.
 
 - `python -m pytest tests -q`: 72 backend/API/packaging tests passed. One upstream Starlette TestClient deprecation warning remains.
+- Vite development proxy and production endpoint both accepted same-origin writes and rejected a foreign Origin; Vite explicitly preserves the original Host.
 - `npm run build --prefix frontend`: TypeScript and production build passed. Charts are a separate bundle; no CDN assets are required.
 - `scripts/test_ui.py`: synthetic capture and continuous background sampling, pause, image dialog keyboard behavior, metric switching, automatic incidents, human review, search/filter, JSON export, baseline reset/rebuild, model endpoint rejection, four mobile pages and offline recovery.
 - Current report and screenshots: `artifacts/ui-react/`. Desktop review and mobile baseline screenshots were visually inspected during development. The automated report does not claim human visual approval.
