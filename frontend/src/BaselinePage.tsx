@@ -17,7 +17,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
     api<EvidenceEvent<Baseline>[]>("/baselines")
       .then(setVersions)
       .catch((e) => setError(e.message));
-  }, [s.baseline_generation]);
+  }, [s.session, s.baseline_generation]);
   const b = s.baseline,
     q = s.latest?.rule_report.metrics.image_quality;
   const history = s.history.slice(-30),
@@ -203,7 +203,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
             action={<Layers size={18} />}
           >
             <p className="muted small">
-              采集期间暂停监测，不应用软件扰动。历史事件仍保留原基线。
+              {s.replay
+                ? "回放基线由数据集清单固定。重新建立回放会创建新会话，历史证据保留。"
+                : "采集期间暂停监测，不应用软件扰动。历史事件仍保留原基线。"}
             </p>
             <form
               onSubmit={async (e) => {
@@ -250,7 +252,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </label>
               <button
                 className="primary full-width"
-                disabled={!confirm}
+                disabled={!confirm || !!s.replay}
                 type="submit"
               >
                 <RefreshCw size={15} />
@@ -264,7 +266,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </p>
               <button
                 className="danger-button"
-                disabled={!b}
+                disabled={!b || !!s.replay}
                 onClick={() =>
                   act(
                     "/baseline",

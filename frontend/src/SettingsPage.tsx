@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Camera, FlaskConical, Cpu, Download, ShieldCheck } from "lucide-react";
 import { Panel, Badge } from "./components";
 import type { State } from "./types";
 import { scenarios } from "./types";
 import type { Act } from "./MonitorPage";
+import { DatasetPanel } from "./DatasetPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -13,6 +14,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
     [intensity, setIntensity] = useState(s.intensity);
   const [model, setModel] = useState(s.model.name),
     [endpoint, setEndpoint] = useState(s.model.endpoint);
+  useEffect(() => setMode(s.source), [s.source]);
   return (
     <>
       <div className="page-heading">
@@ -27,6 +29,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         </Badge>
       </div>
       <div className="settings-grid">
+        <DatasetPanel state={s} act={act} />
         <Panel
           title="采集源"
           eyebrow="ACQUISITION"
@@ -52,6 +55,11 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                 value={mode}
                 onChange={(e) => setMode(e.target.value)}
               >
+                {mode === "dataset" && (
+                  <option value="dataset" disabled>
+                    数据集回放（由样本管理建立）
+                  </option>
+                )}
                 <option value="synthetic">MOCK · 合成 PCB</option>
                 <option value="camera">本地摄像头</option>
                 <option value="video">本地视频</option>
@@ -80,7 +88,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                 />
               </label>
             )}
-            <button type="submit">
+            <button type="submit" disabled={mode === "dataset"}>
               <Camera size={15} />
               连接采集源
             </button>
@@ -132,7 +140,12 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                 onChange={(e) => setIntensity(Number(e.target.value))}
               />
             </label>
-            <button type="submit">
+            {s.replay && (
+              <p className="muted small">
+                固定回放期间禁止叠加扰动，请先切换采集源。
+              </p>
+            )}
+            <button type="submit" disabled={!!s.replay}>
               <FlaskConical size={15} />
               应用演示场景
             </button>

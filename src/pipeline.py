@@ -197,13 +197,17 @@ class Monitor:
         return DetectionRecord(time.time(), score >= 0.75, score, score < 0.75,
                                {"detector": "reference_residual_demo", "residual": delta})
 
-    def calibrate(self, count: int = 20, note: str = "") -> None:
+    def calibrate(self, count: int = 20, note: str = "", *,
+                  reference_images: list[np.ndarray] | None = None,
+                  provenance: dict[str, Any] | None = None) -> None:
+        if reference_images is not None:
+            count = len(reference_images)
         if not 10 <= count <= 100:
             raise ValueError("Baseline sample count must be 10..100")
         images, records, sample_metrics = [], [], []
         self.reset_baseline()
-        for _ in range(count):
-            image = self.read()
+        for index in range(count):
+            image = self.read() if reference_images is None else reference_images[index]
             images.append(image)
             records.append(self.detection(image))
             sample_metrics.append(self.detector.image_analyzer.analyze(image).to_dict())
@@ -228,9 +232,12 @@ class Monitor:
             "created": time.time(), "generation": self.baseline_generation,
             "quality_samples": sample_metrics, "operator_note": note.strip()[:2000],
         }
+        if provenance is not None:
+            self.baseline["replay"] = provenance
         self.store.append(self.session, "baseline", time.time(), self.baseline)
 
-    def process(self, frame: np.ndarray, scenario: str = "none", intensity: float = 0.5) -> dict[str, Any]:
+    def process(self, frame: np.ndarray, scenario: str = "none", intensity: float = 0.5,
+                *, sample: dict[str, Any] | None = None) -> dict[str, Any]:
         if not self.baseline:
             raise RuntimeError("A baseline is required")
         start = time.perf_counter()
@@ -242,6 +249,8 @@ class Monitor:
                 self.simulator = create_simulator(DriftScenario(scenario), intensity, **options)
                 self.simulator_key = key
             frame = self.simulator.apply(frame)
+        if sample is not None:
+            self.injected = sample["perturbation"] != "none"
         record = self.detection(frame)
         report = self.detector.analyze(frame, record)
         self.frame_count += 1
@@ -249,8 +258,10 @@ class Monitor:
         self.last_frame = frame
         self.latest = {
             "frame": self.frame_count, "created": time.time(), "source": self.source,
-            "synthetic": self.source == "synthetic", "injected": self.injected,
-            "scenario": scenario if self.injected else "none", "intensity": intensity if self.injected else 0,
+            "synthetic": sample["origin"] == "synthetic" if sample else self.source == "synthetic",
+            "injected": self.injected,
+            "scenario": sample["perturbation"] if sample else scenario if self.injected else "none",
+            "intensity": None if sample and self.injected else intensity if self.injected else 0,
             "baseline_generation": self.baseline_generation,
             "window_count": len(self.detector.consistency_tracker.records),
             "warmup": len(self.detector.consistency_tracker.records) < 10,
@@ -258,6 +269,9 @@ class Monitor:
             "vision_ms": round((time.perf_counter() - start) * 1000, 2),
             "detection": asdict(record),
         }
+        if sample is not None:
+            # Metadata and labels are retained separately from the model snapshot.
+            self.latest["sample"] = sample
         self.store.append(self.session, "frame", self.latest["created"], self.latest)
         self.history.append(self.latest)
         signature = (self.baseline_generation, report.drift_type.value, self.injected)
@@ -279,12 +293,14 @@ class Monitor:
         payload = {
             "trigger": trigger, "frame": self.latest["frame"],
             "baseline_generation": self.baseline_generation,
-            "source": self.source, "synthetic": self.source == "synthetic",
+            "source": self.source, "synthetic": self.latest["synthetic"],
             "injected": self.injected, "scenario": self.latest["scenario"],
             "snapshot": self.snapshot(), "rule_report": self.latest["rule_report"],
             "images": {"current": encode(self.last_frame), "previous": encode(self.previous_frame),
                        "baseline": encode(self.baseline_frame)},
         }
+        if "sample" in self.latest:
+            payload["sample"] = self.latest["sample"]
         return self.store.append(self.session, "incident", time.time(), payload)
 
     def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
@@ -306,7 +322,8 @@ class Monitor:
         if not self.latest:
             raise RuntimeError("No measurement is available")
         # Ground-truth scenario labels are withheld from model inference.
-        safe = {k: v for k, v in self.latest.items() if k not in ("scenario", "intensity", "rule_report")}
+        safe = {k: v for k, v in self.latest.items()
+                if k not in ("scenario", "intensity", "rule_report", "sample")}
         metrics = self.latest["rule_report"]["metrics"]
         safe["current_metrics"] = {
             "image_quality": metrics["image_quality"],

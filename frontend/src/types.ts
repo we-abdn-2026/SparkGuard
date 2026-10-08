@@ -1,4 +1,41 @@
 export type Quality = Record<string, number>;
+export interface DatasetSample {
+  id: string;
+  batch: string;
+  split: "baseline" | "evaluation";
+  origin: "real" | "synthetic";
+  perturbation: string;
+  captured_at: string;
+  conditions: Record<string, string>;
+  label: {
+    defect: "unknown" | "normal" | "defect";
+    cause: string;
+    note: string;
+  };
+  dataset_id?: string;
+}
+export interface DatasetSummary {
+  id: string;
+  name: string;
+  description: string;
+  baseline_count: number;
+  evaluation_count: number;
+  batches: string[];
+  origins: string[];
+  labeled_count: number;
+  perturbed_count: number;
+  error?: string;
+}
+export interface DatasetManifest {
+  name: string;
+  description: string;
+  samples: DatasetSample[];
+}
+export const defectLabels = {
+  unknown: "未标注",
+  normal: "正常",
+  defect: "缺陷",
+};
 export interface Report {
   drift_detected: boolean;
   drift_type: string;
@@ -10,6 +47,7 @@ export interface Report {
   };
 }
 export interface Frame {
+  sample?: DatasetSample;
   frame: number;
   created: number;
   synthetic: boolean;
@@ -30,6 +68,14 @@ export interface Baseline {
   operator_note: string;
 }
 export interface State {
+  replay: {
+    dataset_id: string;
+    name: string;
+    position: number;
+    total: number;
+    completed: boolean;
+    fingerprint: string;
+  } | null;
   session: string;
   source: string;
   running: boolean;
@@ -73,6 +119,7 @@ export interface EvidenceEvent<T> {
   payload: T;
 }
 export interface IncidentPayload {
+  sample?: DatasetSample;
   frame: number;
   source: string;
   synthetic: boolean;
@@ -129,6 +176,7 @@ export const driftLabels: Record<string, string> = {
   unknown: "原因待核验",
 };
 export const sourceLabels: Record<string, string> = {
+  dataset: "数据集回放",
   synthetic: "合成 PCB",
   camera: "本地摄像头",
   video: "本地视频",

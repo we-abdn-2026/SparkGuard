@@ -39,6 +39,7 @@ export function MonitorPage({
   const selected = s.history.find((f) => f.frame === selectedFrame);
   const imageVersion = `${s.session}-${s.baseline_generation}-${s.frame_count}`;
   const ready = s.baseline !== null;
+  const complete = !!s.replay?.completed;
   const pending = incidents.filter((x) => !x.assessment).length;
   return (
     <>
@@ -53,7 +54,7 @@ export function MonitorPage({
         </div>
         <div className="actions">
           <button
-            disabled={!ready || s.running}
+            disabled={!ready || s.running || complete}
             onClick={() => act("/capture", { action: "sample" })}
           >
             <ScanLine size={16} />
@@ -61,7 +62,7 @@ export function MonitorPage({
           </button>
           <button
             className="primary"
-            disabled={!ready}
+            disabled={!ready || complete}
             onClick={() =>
               act("/capture", { action: s.running ? "pause" : "start" })
             }
@@ -74,15 +75,21 @@ export function MonitorPage({
       <div className="source-strip">
         <span>
           <span className={`status-dot ${s.running ? "live" : ""}`} />
-          {s.running ? "持续观测中" : "采集已暂停"}
+          {complete ? "回放完成" : s.running ? "持续观测中" : "采集已暂停"}
         </span>
         <span>
-          {s.source === "synthetic" ? (
+          {s.replay ? (
+            <Badge tone="blue">数据集回放</Badge>
+          ) : s.source === "synthetic" ? (
             <Badge tone="orange">MOCK</Badge>
           ) : (
             <Badge>真实采集</Badge>
           )}{" "}
-          {s.source === "synthetic" ? "合成 PCB · 本地指标计算" : "本地采集源"}
+          {s.replay
+            ? `${s.replay.name} · ${s.replay.position}/${s.replay.total}`
+            : s.source === "synthetic"
+              ? "合成 PCB · 本地指标计算"
+              : "本地采集源"}
         </span>
         <span>
           <Layers size={14} />
@@ -91,9 +98,11 @@ export function MonitorPage({
             : "尚未建立基线"}
         </span>
         <span className="source-tail">
-          {s.scenario !== "none"
-            ? `软件扰动：${scenarios[s.scenario]}`
-            : "无软件扰动"}
+          {latest?.sample
+            ? `${latest.synthetic ? "合成样本" : "真实采集（声明）"} · ${latest.injected ? `软件扰动：${latest.sample.perturbation}` : "无软件扰动"}`
+            : s.scenario !== "none"
+              ? `软件扰动：${scenarios[s.scenario]}`
+              : "无软件扰动"}
         </span>
       </div>
       <div className="metrics-grid">
@@ -140,7 +149,9 @@ export function MonitorPage({
                 label="当前画面"
                 meta={
                   latest
-                    ? `FRAME ${String(latest.frame).padStart(4, "0")}`
+                    ? latest.sample
+                      ? `${latest.sample.id} · ${latest.sample.batch}`
+                      : `FRAME ${String(latest.frame).padStart(4, "0")}`
                     : "等待采样"
                 }
                 src={ready ? `/api/images/current?v=${imageVersion}` : null}

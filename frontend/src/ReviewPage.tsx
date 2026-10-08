@@ -10,7 +10,14 @@ import {
 import { api, download } from "./api";
 import { Badge, ImageView, Panel } from "./components";
 import type { Bundle, Incident, Session, State } from "./types";
-import { driftLabels, metrics, outcomes, sourceLabels, stamp } from "./types";
+import {
+  defectLabels,
+  driftLabels,
+  metrics,
+  outcomes,
+  sourceLabels,
+  stamp,
+} from "./types";
 import type { Act } from "./MonitorPage";
 
 export function ReviewPage({
@@ -232,6 +239,17 @@ export function ReviewPage({
                     : "真实采集"}
                 </Badge>
               </div>
+              {payload.sample && (
+                <div className="notice">
+                  样本 {payload.sample.id} · 批次 {payload.sample.batch} ·
+                  导入标签：{defectLabels[payload.sample.label.defect]} /{" "}
+                  {payload.sample.label.cause}
+                  <br />
+                  标签由导入者声明，不参与模型输入。
+                  {payload.sample.perturbation !== "none" &&
+                    `软件扰动：${payload.sample.perturbation}`}
+                </div>
+              )}
               <div className="review-evidence">
                 <div>
                   <ImageView

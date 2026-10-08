@@ -23,7 +23,7 @@ def workspace(tmp_path, monkeypatch):
     for name in [
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
-        "models/manifest.json", "models/Modelfile", "config/system_config.yaml",
+        "models/manifest.json", "models/Modelfile", "config/system_config.yaml", "docs/datasets.md",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
         destination = tmp_path / name
@@ -87,6 +87,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     assert benchmark_path.read_bytes() == before
     assert (workspace / "requirements-lock.txt").read_bytes() == lock_before
     with zipfile.ZipFile(bundle) as archive:
+        assert "docs/datasets.md" in archive.namelist()
         assert archive.testzip() is None
         assert archive.read("artifacts/benchmark.json") == before
         assert "requirements-model.txt" in archive.namelist()
