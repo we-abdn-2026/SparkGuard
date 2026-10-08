@@ -1,102 +1,78 @@
-# 部署指南
+# 部署与复现
 
-## 环境要求
+## 历史模型验证设备
 
-| 组件 | 要求 | 用途 |
-| --- | --- | --- |
-| Python | 3.12 | 本地 API、视觉处理与验证脚本 |
-| Node.js | 22.12+ | 前端依赖安装、开发与构建 |
-| Ollama | 0.34.1+，可选 | Spark-X2.5 本地推理 |
-| Chrome / Edge / Chromium | 可选 | 自动化浏览器验收 |
+Windows 笔记本；约 32GB 内存；RTX 5060 Laptop 8GB。Python 3.12.14、Ollama 0.35.1、4096 token 部署上下文。模型 /api/ps 证据在基准文件中，不假定所有设备都能达到相同速度。
 
-合成演示不依赖 GPU、摄像头或模型服务。前端构建完成后由 Python 服务托管，运行时无需单独启动 Node.js 服务。模型所需资源取决于权重规模与运行环境；历史 Windows 实验配置为约 32 GB 内存、RTX 5060 Laptop 8 GB 和 Ollama 0.35.1，不作为其他设备的性能保证。
+## 权重来源与安全
 
-## 安装与启动
+官方原模型集合：<https://huggingface.co/collections/XHToken/spark-x25>。
 
-按 [README](../README.md#快速开始) 创建虚拟环境、安装锁定依赖并构建前端后，执行：
+官方 GitHub README：<https://github.com/XHToken/Spark-X2.5>。其模型下载表列出 ModelScope 中国区分发渠道。这里因 Hugging Face 域名解析失败，使用 **XHToken 官方 ModelScope 仓库**；不是从未知第三方重打包权重取样。
+
+1.7B：`models/manifest.json`；4B：`models/manifest-4b.json`。下载脚本固定 revision，校验大小和 SHA-256，失败时不导入。启动脚本再次校验 GGUF，并导入既有 Ollama。原权重与 Ollama blob 副本各占一份磁盘空间。
+
+运行时不是云端 API。客户端拒绝非 loopback 地址，并且只接受项目清单中已核验的 1.7B / 4B 权重 blob；关闭环境代理，FastAPI 仅监听 `127.0.0.1`；Ollama 设置 `OLLAMA_NO_CLOUD=1`。这些配置不等于真实断网测试，提交前应拔网线 / 关闭 Wi-Fi 并复测，记录证据。
+
+## 启动独立 React 工作台
+
+Python 3.12、Node.js 22.12+。依照 README 创建虚拟环境、安装 `requirements-lock.txt`，然后执行：
 
 ```sh
+npm ci --prefix frontend
+npm run build --prefix frontend
 python run.py
 ```
 
-默认地址为 `http://127.0.0.1:8501`，端口占用时自动顺延。前端构建缺失会阻止启动，并提示构建命令。
+FastAPI 同源提供前端与 `/api`。`run.py` 自动选择可用端口，构建缺失时直接给出构建命令；`--test` 执行测试，`--benchmark` 执行真实模型基准。Windows 可使用 `scripts/start_app.ps1` 后台启动已构建应用。
 
-| 命令 | 行为 |
-| --- | --- |
-| `python run.py --port 8502` | 从指定端口开始选择可用端口 |
-| `python run.py --api-only` | 允许在未构建前端时启动后端，供 Vite 联调 |
-| `python run.py --test` | 执行后端测试 |
-| `python run.py --benchmark` | 执行真实模型基准，需要模型服务 |
+默认合成 PCB，无需模型与摄像头即可监测、建立事件、人工核验并导出。真实摄像头需在设置中单独连接并建立正常基线。本地视频使用后端可访问的文件路径，不提供上传接口；结束时停止采集并显示错误。
 
-Windows 可使用 `powershell -ExecutionPolicy Bypass -File scripts/start_app.ps1` 后台启动应用；日志保存在 `runtime/`。
-
-## 工作站与采集
-
-首次启动自动建立合成 PCB 基线并完成初始采样。通过“设置与演示”切换到本地摄像头或视频后，须重新建立基线。视频路径应指向后端可访问的本地文件；当前未提供上传接口。
-
-基线采集期间暂停监测，不施加软件扰动。过暗、过曝或缺少纹理的图像会被拒绝作为基线。摄像头断开或视频结束时停止监测，保留错误与最后一次成功采样。
-
-服务采用单进程、单工作站模式，只使用 **一个 Uvicorn worker**。浏览器标签共享采集源、基线和监测开关；切页或关闭浏览器不会停止采集。默认 SQLite 路径为 `data/db/drift_monitor.db`，由 `config/system_config.yaml` 配置。
-
-应用仅监听本机地址，不提供登录和多工位隔离。当前部署形态适用于本机操作，不适用于直接对外开放的服务。
-
-## 可选模型部署
-
-权重来自 XHToken 官方 ModelScope 分发仓库；官方渠道说明见 [Spark-X2.5](https://github.com/XHToken/Spark-X2.5)。`models/manifest*.json` 固定仓库版本、文件大小与 SHA-256，下载及启动时均校验权重。
-
-Windows 默认部署 1.7B：
-
-```powershell
-python scripts/download_model.py
-powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
-```
-
-部署 4B：
-
-```powershell
-python scripts/download_model.py --size 4b
-powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1 -Size 4b
-```
-
-| 配置 | 1.7B | 4B |
-| --- | --- | --- |
-| 模型名称 | `spark-drift:1.7b-q4` | `spark-drift:4b-q4` |
-| 权重清单 | `models/manifest.json` | `models/manifest-4b.json` |
-| 导入配置 | `models/Modelfile` | `models/Modelfile-4b` |
-| 量化 / 上下文 | Q4_K_M / 4096 tokens | Q4_K_M / 4096 tokens |
-
-服务默认位于 `http://127.0.0.1:11435`。在“设置与演示”核验连接后，可对当前会话事件请求模型复核。客户端检查本机地址、Spark 架构及官方权重摘要；人工核验不依赖模型连接。
-
-下载文件与 Ollama 导入后的权重副本分别占用磁盘空间。下载脚本会更新清单中的 `verified` 标记，应审阅生成差异；该标记不能替代部署设备上的重新校验。
-
-模型启动脚本目前针对 Windows。macOS 的合成工作台已完成验证，当前未提供经验证的 macOS 模型自动部署流程。首次依赖与权重下载需要网络或预先准备的缓存；离线模型运行须单独验证。
+每个服务进程只有一个工作站，**只允许一个 Uvicorn worker**。所有标签页共享采集源、当前基线与监测开关。切换页面或关闭浏览器不会停止采集，请点击“暂停监测”或关闭服务。应用无登录与跨工位隔离，只用于本机，不直接暴露到局域网或公网。
 
 ## 前后端开发
 
 在两个终端分别执行：
 
 ```sh
-# 终端一：后端
 python run.py --api-only --port 8501
-```
-
-```sh
-# 终端二：前端
 npm run dev --prefix frontend
 ```
 
-开发页面默认位于 `http://127.0.0.1:5173`。Vite 将 `/api` 代理到 8501，并保留 Host 以满足同源写入检查。若后端端口顺延，应同步调整 `frontend/vite.config.ts` 的代理目标。`npm run preview --prefix frontend` 仅用于静态预览，未配置业务 API 代理。
+打开 `http://127.0.0.1:5173`；Vite 将 `/api` 代理至 8501。若后端因端口占用顺延，需同步调整 `frontend/vite.config.ts` 中的代理目标。`npm run preview` 仅预览构建；业务联调使用 Vite dev 或 `run.py`。
 
-## 故障处理
+前端没有 CDN 与远程字体依赖，构建后运行无需 Node.js 服务。构建与首次依赖安装需要网络或预先准备的缓存，这不等于已经完成断网模型验证。
 
-| 现象 | 检查与处理 |
-| --- | --- |
-| 前端构建缺失 | 执行 `npm ci --prefix frontend` 与 `npm run build --prefix frontend` |
-| 页面提示服务离线 | 检查应用进程、实际端口及 `/api/health`；页面保留的数据可能已过期 |
-| 模型连接失败 | 检查模型名称、11435 服务及官方权重导入情况 |
-| 模型 JSON 无效或输出截断 | 检查保留的错误与原始响应，不将失败解释为正常结论 |
-| 基线采集失败 | 检查镜头、取景、曝光及纹理，恢复有效画面后重新采集 |
-| 模型结果与测量冲突 | 对照冻结图像和指标开展人工核验，原始模型结果保持不变 |
-| 修改基线后出现过期结果提示 | 在当前基线上重新发起复核；旧任务结果不用于当前判断 |
+## 可选本地模型
 
-测试、基准与硬件验证命令见[验证说明](verification.md)。
+Windows 下执行：
+
+```powershell
+python scripts/download_model.py
+powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
+```
+
+Ollama 至少 0.34.1，服务默认 `127.0.0.1:11435`。在“设置与演示”核验服务、Spark 架构与官方权重 blob，然后在“事件复核”请求分析。首次 GPU 加载较慢；历史会话保留人工核验，模型请求仅支持当前会话。
+
+PowerShell 模型部署脚本尚未迁移到 macOS；本轮只验证 macOS 的无模型工作台，没有当前设备的真模型或摄像头实测。
+
+## 故障恢复
+
+- 模型连不上：确认 `11435` 服务与模型名，执行 `start_model.ps1`；界面保留规则观测，不生成假模型结果。
+- 模型 JSON 错误或 token 截断：显示失败，记录原始问题，不接受结论。不要修改解析器把错误默认成正常。
+- 摄像头断开或视频结束：停止监测并显示采集失败。
+- 修改数据源 / 基线：旧模型结果无效，不复用。
+- 画面接近均匀暗场、纯色或过曝：拒绝基线，先恢复可用取景；不能从不可靠配准猜测机械故障。
+- 模型与测量冲突：显示人工核查提示，不修改原始模型答案。无提示也不等于答案正确。
+- 资源紧张：优先 1.7B Q4；同一服务仅加载一个模型并发1。不要在8GB显存上强行启用1M上下文。
+- 端口占用：应用启动脚本自动换端口；测试脚本默认使用8501，验证时传入实际地址或调整脚本。
+
+## 重测
+
+`pytest` 检查算法边界、来源标记、解析、会话隔离和过期结论。`benchmark.py` 记录真实模型输出；每个场景只调用一次，不能估计准确率。`test_ui.py` 在桌面与手机尺寸上跑浏览器流程。
+
+`test_ui.py --url <实际本地地址> --model-review --model spark-drift:4b-q4` 可验证4B界面。`verify_device.py` 只保留摄像头指标与模型响应、不保存像素；低信号校准失败为预期的保护性拒绝。当前报告不能作为工厂验证。
+
+`compare_thinking.py --input artifacts/benchmark-4b.json --model spark-drift:4b-q4` 复用固定提示词做思考模式对照。当前测试耗尽预算未生成有效结构化答案，不推荐作为默认交互；延迟包含失败调用。
+
+React 浏览器验收使用已安装的 Chrome（或 `--channel msedge` / `chromium`），新证据写入 `artifacts/ui-react/`。本轮已检查桌面与手机截图；团队仍应结合目标工位屏幕与操作习惯验收，历史 PPT 截图不是当前 React 界面。

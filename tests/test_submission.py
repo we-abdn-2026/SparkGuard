@@ -21,8 +21,8 @@ PROJECT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     for name in [
-        "README.md", "ROADMAP.md", "run.py",
-        "requirements.txt", "requirements-lock.txt", "docs/team_profile.yaml",
+        "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
+        "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
         "models/manifest.json", "models/Modelfile", "config/system_config.yaml",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
@@ -89,7 +89,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     with zipfile.ZipFile(bundle) as archive:
         assert archive.testzip() is None
         assert archive.read("artifacts/benchmark.json") == before
-        assert "requirements-model.txt" not in archive.namelist()
+        assert "requirements-model.txt" in archive.namelist()
         assert archive.read("requirements-lock.txt") == (workspace / "requirements-lock.txt").read_bytes()
 
 

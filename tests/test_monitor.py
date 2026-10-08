@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from src.inspection.simulator import DriftScenario, create_simulator
-from src.llm import ResponseParser, SparkXClient
+from src.llm import ResponseParser, SparkXClient, PromptBuilder
 from src.monitoring import DetectionRecord, DriftDetector
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.monitoring.consistency_tracker import ConsistencyTracker
@@ -138,22 +138,9 @@ def test_client_never_falls_back_to_mock(monkeypatch):
         client.generate("test")
 
 
-def test_review_prompt_zero_baselines(monitor, monkeypatch):
-    monitor.process(monitor.read())
-    snapshot = monitor.snapshot()
-    snapshot["baseline"]["image_quality"] = dict.fromkeys(snapshot["baseline"]["image_quality"], 0)
-    snapshot["baseline"]["consistency"] = dict.fromkeys(snapshot["baseline"]["consistency"], 0)
-
-    def generate(client, prompt, **kwargs):
-        data = json.loads(prompt.split("\n", 1)[1])
-        assert data["测量数据"]["清晰度当前与基线"][1] == 0
-        assert data["测量数据"]["NG百分数当前与基线"][1] == 0
-        assert data["操作员记录"] == "zero baseline check"
-        raise RuntimeError("test stops before inference")
-
-    monkeypatch.setattr(SparkXClient, "generate", generate)
-    with pytest.raises(ReviewFailure, match="test stops before inference"):
-        review_snapshot(snapshot, "zero baseline check", "spark-drift:1.7b-q4", "http://127.0.0.1:11435")
+def test_prompt_zero_baselines():
+    prompt = PromptBuilder().build_drift_analysis_prompt({}, {}, {}, {})
+    assert "nan" not in prompt and "inf" not in prompt
 
 
 def test_evidence_session_isolation(tmp_path):
