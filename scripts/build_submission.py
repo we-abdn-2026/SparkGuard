@@ -1,6 +1,5 @@
 """Generate an editable, evidence-grounded PPT draft and a source-only ZIP."""
 
-from importlib import metadata
 import hashlib
 import json
 import math
@@ -89,11 +88,16 @@ def submission_files() -> list[Path]:
     for directory in ["src", "scripts", "tests"]:
         selected.extend(path for path in (ROOT / directory).rglob("*")
                         if path.suffix.lower() in {".py", ".ps1"})
+    for directory in ["frontend/src", "frontend/public"]:
+        selected.extend(path for path in (ROOT / directory).rglob("*")
+                        if path.suffix.lower() in {".ts", ".tsx", ".css", ".svg"})
     names = [
+        "frontend/package.json", "frontend/package-lock.json", "frontend/index.html",
+        "frontend/tsconfig.json", "frontend/vite.config.ts", "docs/ui-design.md",
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt",
         "config/system_config.yaml",
-        ".streamlit/config.toml", "docs/team_profile.yaml", "docs/submission.md",
+        "docs/team_profile.yaml", "docs/submission.md",
         "docs/deployment.md", "docs/third_party.md", "docs/originality.md", "docs/verification.md",
         "docs/sources/spark-official-readme.md", "docs/sources/spark-gguf-files.json",
         "docs/sources/spark-4b-gguf-files.json",
@@ -109,7 +113,7 @@ def submission_files() -> list[Path]:
     root = ROOT.resolve()
     return sorted({path for path in selected if path.is_file()
                    and path.resolve().is_relative_to(root)
-                   and not any(part.lower() in excluded or (part.startswith(".") and part != ".streamlit")
+                   and not any(part.lower() in excluded or part.startswith(".")
                                for part in path.relative_to(ROOT).parts)})
 
 
@@ -271,7 +275,7 @@ def main():
         text(slide, body, x, 3, 3.5, 2.4, 22)
     text(slide, "模型可能误判。结构正确、语言流畅，不等于根因正确。", .7, 6.0, 11.8, .6, 23, True, GOLD)
 
-    slide = new_slide("运行界面与证据导出", "此截图为合成样本上的本机模型复核，不是工厂真实数据。")
+    slide = new_slide("运行界面与证据导出", "历史界面：2026-10-05 合成样本模型复核；当前版本使用 React。")
     screenshot = ROOT / "artifacts/screenshots/model-review.png"
     if screenshot.exists():
         with Image.open(screenshot) as image:
@@ -372,8 +376,8 @@ def main():
 
     ppt = OUTPUT / "SparkGuard-初赛项目介绍-草稿.pptx"
     pres.save(ppt)
-    installed = sorted(f"{dist.metadata['Name']}=={dist.version}" for dist in metadata.distributions())
-    (ROOT / "requirements-lock.txt").write_text("\n".join(installed) + "\n", encoding="utf-8")
+    if not (ROOT / "requirements-lock.txt").is_file():
+        raise RuntimeError("Resolve and review requirements-lock.txt before packaging")
     checks = check_structure(Presentation(ppt))
     team_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", team["team_name"]).strip(" .") or "待填写团队名称"
     bundle = OUTPUT / f"{team_name}+SparkGuard-初赛草稿.zip"

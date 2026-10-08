@@ -1,6 +1,20 @@
 # Implementation Verification
 
-Evidence collected during the 2026-10-04 / 2026-10-05 implementation session.
+## React migration — 2026-10-08
+
+Current application: React + TypeScript + Recharts frontend, FastAPI local backend, Python 3.12.13 on macOS arm64. The browser suite uses installed Chrome 154 at 1440px desktop and 390px mobile widths.
+
+- `python -m pytest tests -q`: 72 backend/API/packaging tests passed. One upstream Starlette TestClient deprecation warning remains.
+- `npm run build --prefix frontend`: TypeScript and production build passed. Charts are a separate bundle; no CDN assets are required.
+- `scripts/test_ui.py`: synthetic capture and continuous background sampling, pause, image dialog keyboard behavior, metric switching, automatic incidents, human review, search/filter, JSON export, baseline reset/rebuild, model endpoint rejection, four mobile pages and offline recovery.
+- Current report and screenshots: `artifacts/ui-react/`. Desktop review and mobile baseline screenshots were visually inspected during development. The automated report does not claim human visual approval.
+- Dependencies resolved from the new requirements into a separate environment without Streamlit. Frontend and Python dependencies have separate lock files.
+
+This validates a synthetic workstation and its UI/API workflow. No genuine model inference or camera acquisition was performed on the current Mac. Historical model benchmarks below remain historical evidence, not React acceptance results.
+
+## Historical implementation evidence — 2026-10-04 / 2026-10-05
+
+The following records describe the previous Windows environment and UI. Some referenced reports were absent from the imported folder; consult `docs/repository.md` before citing them.
 
 ## Completed Engineering Checks
 

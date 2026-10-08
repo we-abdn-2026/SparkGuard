@@ -1,0 +1,306 @@
+import { useEffect, useState } from "react";
+import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
+import { Badge, Distribution, Panel, Trend } from "./components";
+import { api } from "./api";
+import type { Baseline, EvidenceEvent, State } from "./types";
+import { metrics, sourceLabels } from "./types";
+import type { Act } from "./MonitorPage";
+
+export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
+  const [metric, setMetric] = useState("sharpness"),
+    [note, setNote] = useState("");
+  const [count, setCount] = useState(20),
+    [confirm, setConfirm] = useState(false);
+  const [versions, setVersions] = useState<EvidenceEvent<Baseline>[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<EvidenceEvent<Baseline>[]>("/baselines")
+      .then(setVersions)
+      .catch((e) => setError(e.message));
+  }, [s.baseline_generation]);
+  const b = s.baseline,
+    q = s.latest?.rule_report.metrics.image_quality;
+  const history = s.history.slice(-30),
+    registration = s.latest?.rule_report.metrics.image_drift.registration;
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">REFERENCE / DRIFT ANALYSIS</div>
+          <h1>基线与漂移</h1>
+          <p>把变化放回参考坐标，判断哪些信号值得关注。</p>
+        </div>
+        <Badge tone={b ? "blue" : "orange"}>
+          <Layers size={13} />
+          {b ? `当前基线 B${b.generation}` : "未建立基线"}
+        </Badge>
+      </div>
+      {error && <div className="notice danger">{error}</div>}
+      {!b && (
+        <div className="notice">
+          未建立基线。请先确认取景与工况，再采集正常参考样本。
+        </div>
+      )}
+      <div className="baseline-layout">
+        <div>
+          <div className="summary-row">
+            <div>
+              <small>参考样本</small>
+              <strong>
+                {b?.sample_count ?? "—"} <span>帧</span>
+              </strong>
+            </div>
+            <div>
+              <small>当前窗口</small>
+              <strong>
+                {s.latest?.window_count ?? 0} <span>帧</span>
+              </strong>
+            </div>
+            <div>
+              <small>采集来源</small>
+              <strong className="source-value">
+                {sourceLabels[s.source]}{" "}
+                {s.source === "synthetic" && <Badge tone="orange">MOCK</Badge>}
+              </strong>
+            </div>
+          </div>
+          <Panel
+            title="基线与最新测量"
+            eyebrow="SIGNAL COMPARISON"
+            action={
+              <small className="muted">
+                {b
+                  ? new Date(b.created * 1000).toLocaleString("zh-CN")
+                  : "等待基线"}
+              </small>
+            }
+          >
+            <div className="table-scroll">
+              <table className="comparison-table">
+                <thead>
+                  <tr>
+                    <th>观测指标</th>
+                    <th>参考基线</th>
+                    <th>最新测量</th>
+                    <th>相对变化</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(metrics).map(([key, label]) => {
+                    const delta =
+                      b && q
+                        ? (q[key] - b.image_quality[key]) /
+                          Math.max(b.image_quality[key], 1)
+                        : undefined;
+                    return (
+                      <tr
+                        key={key}
+                        onClick={() => setMetric(key)}
+                        className={metric === key ? "selected-row" : ""}
+                      >
+                        <td>
+                          <button
+                            className="table-metric"
+                            onClick={() => setMetric(key)}
+                          >
+                            {label}
+                          </button>
+                        </td>
+                        <td>{b?.image_quality[key].toFixed(2) ?? "—"}</td>
+                        <td>{q?.[key].toFixed(2) ?? "—"}</td>
+                        <td
+                          className={
+                            delta !== undefined && Math.abs(delta) > 0.2
+                              ? "text-warning"
+                              : ""
+                          }
+                        >
+                          {delta === undefined
+                            ? "—"
+                            : `${delta >= 0 ? "+" : ""}${(delta * 100).toFixed(1)}%`}
+                        </td>
+                        <td>
+                          <span className="muted">
+                            {delta === undefined ? "尚无测量" : "数值对照"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="table-footnote">
+              相对变化分母采用 max(基线均值, 1)。数值对照不等于统计显著性检验。
+            </p>
+          </Panel>
+          <div className="two-charts">
+            <Panel title={`${metrics[metric]}趋势`} eyebrow="CURRENT WINDOW">
+              <Trend history={history} baseline={b} metric={metric} />
+            </Panel>
+            <Panel title="样本分布" eyebrow="REFERENCE VS CURRENT">
+              {b && q && b.quality_samples?.length ? (
+                <Distribution
+                  reference={b.quality_samples}
+                  current={history.map(
+                    (f) => f.rule_report.metrics.image_quality,
+                  )}
+                  metric={metric}
+                />
+              ) : (
+                <div className="empty-inline">采样后显示分布对照</div>
+              )}
+            </Panel>
+          </div>
+          {s.latest?.warmup && (
+            <div className="notice">
+              当前窗口仅 {s.latest.window_count} 帧。一致性统计至少需要 10
+              帧，当前证据不足。
+            </div>
+          )}
+          <Panel
+            title="位置与配准"
+            eyebrow="REGISTRATION"
+            action={<Crosshair size={18} />}
+          >
+            {registration && registration.response > 0.25 ? (
+              <div className="registration">
+                <div>
+                  <small>水平位移</small>
+                  <strong>
+                    {registration.shift_x.toFixed(2)} <span>px</span>
+                  </strong>
+                </div>
+                <div>
+                  <small>垂直位移</small>
+                  <strong>
+                    {registration.shift_y.toFixed(2)} <span>px</span>
+                  </strong>
+                </div>
+                <div>
+                  <small>配准响应</small>
+                  <strong>{registration.response.toFixed(3)}</strong>
+                </div>
+              </div>
+            ) : (
+              <div className="notice">
+                {registration
+                  ? "配准响应不高于 0.25，位移依据不可靠。"
+                  : "尚无配准结果，采样后查看。"}
+              </div>
+            )}
+            <p className="muted small">
+              位置变化规则要求位移大于 8 px，且配准响应大于
+              0.25。以上是演示规则，不是工业验收标准。
+            </p>
+          </Panel>
+        </div>
+        <aside>
+          <Panel
+            title="建立参考基线"
+            eyebrow="BASELINE MANAGEMENT"
+            action={<Layers size={18} />}
+          >
+            <p className="muted small">
+              采集期间暂停监测，不应用软件扰动。历史事件仍保留原基线。
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (
+                  confirm &&
+                  (await act(
+                    "/baseline",
+                    { count, note },
+                    "新基线已建立，请采样当前窗口。",
+                  ))
+                )
+                  setConfirm(false);
+              }}
+            >
+              <label>
+                样本数量
+                <input
+                  type="number"
+                  min={10}
+                  max={100}
+                  value={count}
+                  onChange={(e) => setCount(Number(e.target.value))}
+                  required
+                />
+              </label>
+              <label>
+                基线说明
+                <textarea
+                  value={note}
+                  maxLength={2000}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="工位、取景、光源与产品批次…"
+                />
+              </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={confirm}
+                  onChange={(e) => setConfirm(e.target.checked)}
+                  required
+                />
+                确认当前取景适合作为参考基线
+              </label>
+              <button
+                className="primary full-width"
+                disabled={!confirm}
+                type="submit"
+              >
+                <RefreshCw size={15} />
+                建立新基线
+              </button>
+            </form>
+            <details>
+              <summary>清空当前基线</summary>
+              <p className="muted small">
+                清空后需重建基线才能监测，不删除历史事件。
+              </p>
+              <button
+                className="danger-button"
+                disabled={!b}
+                onClick={() =>
+                  act(
+                    "/baseline",
+                    undefined,
+                    "基线已清空，监测已暂停。",
+                    "DELETE",
+                  )
+                }
+              >
+                <Trash2 size={14} />
+                重置基线
+              </button>
+            </details>
+          </Panel>
+          <Panel title="基线版本" eyebrow="VERSION HISTORY">
+            <div className="version-list">
+              {[...versions].reverse().map((e) => (
+                <div key={e.id}>
+                  <span className="version-node" />
+                  <strong>B{e.payload.generation}</strong>
+                  <div>
+                    <p>{e.payload.operator_note || "未填写现场说明"}</p>
+                    <small>
+                      {e.payload.sample_count} 帧 ·{" "}
+                      {new Date(e.created * 1000).toLocaleString("zh-CN")}
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Panel>
+          <p className="bottom-note">
+            固定合成样本可能没有自然波动，不能据此估计真实产线分布。
+          </p>
+        </aside>
+      </div>
+    </>
+  );
+}

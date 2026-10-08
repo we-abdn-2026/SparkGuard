@@ -1,6 +1,6 @@
 # 部署与复现
 
-## 已验证设备
+## 历史模型验证设备
 
 Windows 笔记本；约 32GB 内存；RTX 5060 Laptop 8GB。Python 3.12.14、Ollama 0.35.1、4096 token 部署上下文。模型 /api/ps 证据在基准文件中，不假定所有设备都能达到相同速度。
 
@@ -12,15 +12,49 @@ Windows 笔记本；约 32GB 内存；RTX 5060 Laptop 8GB。Python 3.12.14、Oll
 
 1.7B：`models/manifest.json`；4B：`models/manifest-4b.json`。下载脚本固定 revision，校验大小和 SHA-256，失败时不导入。启动脚本再次校验 GGUF，并导入既有 Ollama。原权重与 Ollama blob 副本各占一份磁盘空间。
 
-运行时不是云端 API。客户端拒绝非 loopback 地址，并且只接受项目清单中已核验的 1.7B / 4B 权重 blob；关闭环境代理，Streamlit 仅监听 `127.0.0.1`，关闭遥测；Ollama 设置 `OLLAMA_NO_CLOUD=1`。这些配置不等于真实断网测试，提交前应拔网线 / 关闭 Wi-Fi 并复测，记录证据。
+运行时不是云端 API。客户端拒绝非 loopback 地址，并且只接受项目清单中已核验的 1.7B / 4B 权重 blob；关闭环境代理，FastAPI 仅监听 `127.0.0.1`；Ollama 设置 `OLLAMA_NO_CLOUD=1`。这些配置不等于真实断网测试，提交前应拔网线 / 关闭 Wi-Fi 并复测，记录证据。
 
-## 启动
+## 启动独立 React 工作台
 
-执行 README 中的两条 PowerShell 启动命令；浏览器打开脚本输出地址。第一次 GPU 加载比热调用慢。侧栏“核验连接”检查服务、Spark 架构与官方权重 blob；提交还应展示导入时的文件 SHA 校验记录。
+Python 3.12、Node.js 22.12+。依照 README 创建虚拟环境、安装 `requirements-lock.txt`，然后执行：
 
-默认是合成样本，无需摄像头即可验证工作流。真实摄像头必须单独连接并重新采集正常基线。早期沙箱内探测失败；获得权限后 camera index 0 能读取 640×480 帧，但最近采集的亮度约7、对比度不足0.1，是低信号取景，已拒绝校准。需要检查镜头遮挡、曝光和工位取景，不声称完成了真实质检演示。
+```sh
+npm ci --prefix frontend
+npm run build --prefix frontend
+python run.py
+```
 
-本地视频上传最多 200MB，按内容哈希命名，不使用上传者给出的路径。数据保存在 `data/`，不上传云端。应用暂无登录与跨工位租户隔离，不应直接暴露到局域网或公网。
+FastAPI 同源提供前端与 `/api`。`run.py` 自动选择可用端口，构建缺失时直接给出构建命令；`--test` 执行测试，`--benchmark` 执行真实模型基准。Windows 可使用 `scripts/start_app.ps1` 后台启动已构建应用。
+
+默认合成 PCB，无需模型与摄像头即可监测、建立事件、人工核验并导出。真实摄像头需在设置中单独连接并建立正常基线。本地视频使用后端可访问的文件路径，不提供上传接口；结束时停止采集并显示错误。
+
+每个服务进程只有一个工作站，**只允许一个 Uvicorn worker**。所有标签页共享采集源、当前基线与监测开关。切换页面或关闭浏览器不会停止采集，请点击“暂停监测”或关闭服务。应用无登录与跨工位隔离，只用于本机，不直接暴露到局域网或公网。
+
+## 前后端开发
+
+在两个终端分别执行：
+
+```sh
+python run.py --api-only --port 8501
+npm run dev --prefix frontend
+```
+
+打开 `http://127.0.0.1:5173`；Vite 将 `/api` 代理至 8501。若后端因端口占用顺延，需同步调整 `frontend/vite.config.ts` 中的代理目标。`npm run preview` 仅预览构建；业务联调使用 Vite dev 或 `run.py`。
+
+前端没有 CDN 与远程字体依赖，构建后运行无需 Node.js 服务。构建与首次依赖安装需要网络或预先准备的缓存，这不等于已经完成断网模型验证。
+
+## 可选本地模型
+
+Windows 下执行：
+
+```powershell
+python scripts/download_model.py
+powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
+```
+
+Ollama 至少 0.34.1，服务默认 `127.0.0.1:11435`。在“设置与演示”核验服务、Spark 架构与官方权重 blob，然后在“事件复核”请求分析。首次 GPU 加载较慢；历史会话保留人工核验，模型请求仅支持当前会话。
+
+PowerShell 模型部署脚本尚未迁移到 macOS；本轮只验证 macOS 的无模型工作台，没有当前设备的真模型或摄像头实测。
 
 ## 故障恢复
 
@@ -37,8 +71,8 @@ Windows 笔记本；约 32GB 内存；RTX 5060 Laptop 8GB。Python 3.12.14、Oll
 
 `pytest` 检查算法边界、来源标记、解析、会话隔离和过期结论。`benchmark.py` 记录真实模型输出；每个场景只调用一次，不能估计准确率。`test_ui.py` 在桌面与手机尺寸上跑浏览器流程。
 
-`test_ui.py --url <实际本地地址> --model spark-drift:4b-q4` 可验证4B界面。`verify_device.py` 只保留摄像头指标与模型响应、不保存像素；低信号校准失败为预期的保护性拒绝。当前报告不能作为工厂验证。
+`test_ui.py --url <实际本地地址> --model-review --model spark-drift:4b-q4` 可验证4B界面。`verify_device.py` 只保留摄像头指标与模型响应、不保存像素；低信号校准失败为预期的保护性拒绝。当前报告不能作为工厂验证。
 
 `compare_thinking.py --input artifacts/benchmark-4b.json --model spark-drift:4b-q4` 复用固定提示词做思考模式对照。当前测试耗尽预算未生成有效结构化答案，不推荐作为默认交互；延迟包含失败调用。
 
-UI截图已输出；当前执行环境不能直接打开图像做人工视觉审阅，因此通过浏览器 DOM 及尺寸检查之外，仍需团队打开截图人工确认显示效果。
+React 浏览器验收使用已安装的 Chrome（或 `--channel msedge` / `chromium`），新证据写入 `artifacts/ui-react/`。本轮已检查桌面与手机截图；团队仍应结合目标工位屏幕与操作习惯验收，历史 PPT 截图不是当前 React 界面。
