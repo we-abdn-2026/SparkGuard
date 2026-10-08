@@ -9,6 +9,7 @@ Current application: React + TypeScript + Recharts frontend, FastAPI local backe
 - `scripts/test_ui.py`: synthetic capture and continuous background sampling, pause, image dialog keyboard behavior, metric switching, automatic incidents, human review, search/filter, JSON export, baseline reset/rebuild, model endpoint rejection, four mobile pages and offline recovery.
 - Current report and screenshots: `artifacts/ui-react/`. Desktop review and mobile baseline screenshots were visually inspected during development. The automated report does not claim human visual approval.
 - Dependencies resolved from the new requirements into a separate environment without Streamlit. Frontend and Python dependencies have separate lock files.
+- Source ZIP reproduced in `/private/tmp/spark-react-package`: CRC/source checks, offline installation of 39 Python and 110 npm packages, React build, and all 72 tests passed. Generated PPT/ZIP stayed in this isolated directory; historical project evidence was preserved. Current reproduction report is copied to `artifacts/ui-react/package-verification.json`. This is a same-device cache-based reproduction, not an offline-model or second-device test.
 
 This validates a synthetic workstation and its UI/API workflow. No genuine model inference or camera acquisition was performed on the current Mac. Historical model benchmarks below remain historical evidence, not React acceptance results.
 

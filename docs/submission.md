@@ -44,3 +44,13 @@ PPT 中全部测量由 `artifacts/benchmark*.json` 读取，历史模型截图�
 - [ ] 打开PPT与截图人工检查布局，另一台机器复现；自动结构检查不等于人工视觉审阅。
 - [ ] 确认实际截止时间，按 2026-10-11 作为保守准备目标。
 - [ ] 提交并备份回执，云盘链接设为永久且验证权限。
+
+## 隔离包复现
+
+`scripts/verify_package.py` 校验 ZIP 与当前源码字节一致性，再解包到独立目录，安装 Python / npm 锁定依赖、构建 React 并执行后端测试。支持 Windows 与 macOS / Linux；默认仅使用缓存，缺少依赖会失败，可显式传 `--online` 下载。缓存位置通过 `--cache-dir` 和 `--npm-cache` 指定。此验证不包含浏览器、模型、摄像头或第二台设备。
+
+```sh
+python scripts/verify_package.py --cache-dir .uv-cache --npm-cache .cache/npm --online
+```
+
+生成提交材料前审阅目标路径；验证 ZIP 时可传 `--zip <文件>`，无需预先存在 build-report。
