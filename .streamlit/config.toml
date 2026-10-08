@@ -7,9 +7,9 @@ maxUploadSize = 200
 gatherUsageStats = false
 
 [theme]
-base = "light"
-primaryColor = "#007c72"
-backgroundColor = "#f6f7f8"
-secondaryBackgroundColor = "#eceff0"
-textColor = "#202b30"
+base = "dark"
+primaryColor = "#FF8A3D"
+backgroundColor = "#121416"
+secondaryBackgroundColor = "#1B1E22"
+textColor = "#E8EDF2"
 font = "sans serif"
