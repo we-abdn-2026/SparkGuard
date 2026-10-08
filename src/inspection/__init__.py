@@ -1,15 +1,6 @@
 """初始化 inspection 模块"""
 
 from .camera import Camera, CameraConfig, VideoFileCamera, DummyCamera, create_camera
-from .detector import (
-    BaseDetector,
-    DetectorType,
-    DetectionResult,
-    TemplateMatchingDetector,
-    EdgeDetector,
-    ColorDetector,
-    create_detector
-)
 from .simulator import (
     DriftSimulator,
     DriftScenario,
@@ -30,15 +21,6 @@ __all__ = [
     'VideoFileCamera',
     'DummyCamera',
     'create_camera',
-
-    # Detector
-    'BaseDetector',
-    'DetectorType',
-    'DetectionResult',
-    'TemplateMatchingDetector',
-    'EdgeDetector',
-    'ColorDetector',
-    'create_detector',
 
     # Simulator
     'DriftSimulator',

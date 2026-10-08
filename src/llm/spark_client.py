@@ -106,20 +106,3 @@ class SparkXClient:
 
     def close(self) -> None:
         self._initialized = False
-
-
-class SparkXClientFactory:
-    _instance: SparkXClient | None = None
-
-    @classmethod
-    def get_client(cls, model_path: str = "spark-drift:1.7b-q4", device: str = "auto") -> SparkXClient:
-        if cls._instance is None or cls._instance.model_name != model_path:
-            cls._instance = SparkXClient(model_path, device)
-            cls._instance.initialize()
-        return cls._instance
-
-    @classmethod
-    def reset(cls) -> None:
-        if cls._instance:
-            cls._instance.close()
-        cls._instance = None

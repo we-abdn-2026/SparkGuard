@@ -94,8 +94,8 @@ def submission_files() -> list[Path]:
     names = [
         "frontend/package.json", "frontend/package-lock.json", "frontend/index.html",
         "frontend/tsconfig.json", "frontend/vite.config.ts", "docs/ui-design.md",
-        "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
-        "requirements.txt", "requirements-model.txt", "requirements-lock.txt",
+        "README.md", "ROADMAP.md", "run.py",
+        "requirements.txt", "requirements-lock.txt",
         "config/system_config.yaml",
         "docs/team_profile.yaml", "docs/submission.md",
         "docs/deployment.md", "docs/third_party.md", "docs/originality.md", "docs/verification.md",
