@@ -11,9 +11,11 @@ import numpy as np
 
 from src.pipeline import Monitor, ROOT
 from src.datasets import DatasetStore, digest
+from src.inspection.results import ResultStore, detection_record
 
 MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
+MEASUREMENT_FILES.append(ROOT / "src/inspection/results.py")
 MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                     for p in MEASUREMENT_FILES})
 
@@ -31,6 +33,7 @@ class Workstation:
         self.model_connected = False
         self.model_error = ""
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
+        self.results = ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets)
         self.replay = None
         self.monitor.open_source("synthetic")
         self.monitor.calibrate()
@@ -64,7 +67,9 @@ class Workstation:
                     raise RuntimeError("回放已完成，请在样本管理中重新建立回放")
                 sample = replay["samples"][replay["position"]]
                 frame = self.datasets.image(replay["dataset_id"], sample)
-                self.monitor.process(frame, sample={**sample, "dataset_id": replay["dataset_id"]})
+                package = replay.get("inspection_results")
+                record = detection_record(package, sample, replay["position"]) if package else None
+                self.monitor.process(frame, sample={**sample, "dataset_id": replay["dataset_id"]}, detection_record=record)
                 replay["position"] += 1
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
@@ -74,7 +79,7 @@ class Workstation:
             self.monitor.capture_error = str(exc)
             raise RuntimeError(str(exc)) from exc
 
-    def prepare_replay(self, dataset_id: str):
+    def prepare_replay(self, dataset_id: str, result_id: str | None = None):
         """Validate before replacing the workstation; failure leaves the old session usable."""
         if self.running:
             raise RuntimeError("请先暂停当前监测，再建立回放")
@@ -84,6 +89,14 @@ class Workstation:
         manifest = self.datasets.load(dataset_id)
         references = [s for s in manifest["samples"] if s["split"] == "baseline"]
         evaluations = [s for s in manifest["samples"] if s["split"] == "evaluation"]
+        package = self.results.load(result_id) if result_id else None
+        reference_records = None
+        if package:
+            if package["dataset_id"] != dataset_id:
+                raise ValueError("检测结果包与所选数据集不匹配")
+            reference_records = [detection_record(package, sample, i) for i, sample in enumerate(references)]
+            if any(record.status != "ok" for record in reference_records):
+                raise ValueError("基线检测结果不完整或存在失败，不能建立外部检测回放")
         # Preflight all assets, including evaluation frames, before changing the source.
         images = []
         for sample in manifest["samples"]:
@@ -92,18 +105,24 @@ class Workstation:
                 images.append(frame)
         candidate = Monitor(self.monitor.store.path)
         candidate.source = "dataset"
+        if package:
+            candidate.inspection_source = {"kind": "external_results", "result_id": result_id,
+                                           "provenance": package["producer"]["provenance"],
+                                           "producer": package["producer"]}
         config = {
             "dataset_id": dataset_id, "baseline_ids": [s["id"] for s in references],
             "evaluation_ids": [s["id"] for s in evaluations],
             "window_size": candidate.settings["monitoring"]["window_size"],
             "thresholds": candidate.detector.thresholds,
-            "detector": "reference_residual_demo", "normalization": manifest["normalization"],
+            "detector": candidate.inspection_source["kind"], "inspection_source": candidate.inspection_source,
+            "normalization": manifest["normalization"],
             "software": {"python": platform.python_version(), "opencv": cv2.__version__, "numpy": np.__version__},
             "measurement_source_sha256": MEASUREMENT_SOURCE_SHA256,
         }
         fingerprint = digest(config)
         try:
-            candidate.calibrate(reference_images=images, provenance={"config": config, "fingerprint": fingerprint})
+            candidate.calibrate(reference_images=images, reference_records=reference_records,
+                                provenance={"config": config, "fingerprint": fingerprint})
         except Exception:
             candidate.close()
             raise
@@ -111,7 +130,7 @@ class Workstation:
         self.monitor = candidate
         self.scenario = "none"
         self.replay = {"dataset_id": dataset_id, "manifest": manifest, "samples": evaluations,
-                       "position": 0, "config": config, "fingerprint": fingerprint}
+                       "position": 0, "config": config, "fingerprint": fingerprint, "inspection_results": package}
 
     def open_source(self, mode: str, device: int, path: Path | None):
         if self.replay is not None:
@@ -174,6 +193,8 @@ class Workstation:
                            "position": len(results), "total": total, "completed": len(results) == total,
                            "fingerprint": provenance["fingerprint"]},
                 "config": config, "dataset": manifest, "results": results,
+                "inspection_results": (self.results.load(config["inspection_source"]["result_id"])
+                                       if config.get("inspection_source", {}).get("kind") == "external_results" else None),
                 "results_sha256": digest([r["measurement_sha256"] for r in results]),
                 "label_provenance": "imported_user_annotations_not_independently_verified",
                 "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
@@ -186,6 +207,7 @@ class Workstation:
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
             "history": list(m.history), "capture_error": m.capture_error,
             "replay": self.replay_state(),
+            "inspection_source": m.inspection_source,
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
             "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,
                       "error": self.model_error, "pending": m.pending is not None,

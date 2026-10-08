@@ -30,10 +30,12 @@ def evidence_warnings(snapshot: dict[str, Any], analysis: dict[str, Any]) -> lis
     if analysis["drift_type"] == "optical" and not sharpness_drop and changes.get("noise_change", 0) <= 2:
         warnings.append("未测到显著清晰度下降或噪声代理增加，单一光学解释缺少观测支持。")
     consistency = metrics.get("consistency", {})
+    if snapshot.get("detection_availability", {}).get("unavailable", 0):
+        warnings.append("当前窗口存在缺失、失败或超时的检测结果；NG 与置信度统计不可用，不能据此确认正常或产品变化。")
     ng_rate = consistency.get("ng_rate")
     explanation = " ".join([
         analysis["root_cause"], *analysis["evidence"],
     ])
     if ng_rate == 0 and any(phrase in explanation for phrase in ("NG上升", "NG率上升", "NG增加", "NG率增加")):
-        warnings.append("当前窗口 NG 代理为零，模型输出却声称 NG 上升；证据引用不一致。")
+        warnings.append("当前窗口 NG 比例为零，模型输出却声称 NG 上升；证据引用不一致。")
     return warnings

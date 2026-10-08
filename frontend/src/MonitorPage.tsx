@@ -12,6 +12,7 @@ import {
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
 import { driftLabels, metrics, scenarios, stamp } from "./types";
 import type { State, Incident } from "./types";
+import { InspectionEvidence } from "./InspectionResults";
 
 export type Act = (
   path: string,
@@ -224,7 +225,7 @@ export function MonitorPage({
             action={<Activity size={17} />}
           >
             <div
-              className={`observation-status ${report?.drift_detected ? "warning" : ""}`}
+              className={`observation-status ${report?.drift_detected || latest?.detection_availability?.unavailable ? "warning" : ""}`}
             >
               <span className="status-dot" />
               {report ? driftLabels[report.drift_type] : "等待测量"}
@@ -234,7 +235,9 @@ export function MonitorPage({
                 ? "尚无有效测量，请先建立基线并采样。"
                 : report.drift_detected
                   ? "指标相对基线出现变化，请结合图像和现场记录进一步核验。"
-                  : "当前规则未发现显著变化。持续观测不等于确认产品质量合格。"}
+                  : latest?.detection_availability?.unavailable
+                    ? "图像观测继续，但检测结果不完整，当前无法判断检测一致性。"
+                    : "当前规则未发现显著变化。持续观测不等于确认产品质量合格。"}
             </p>
             <div className="rule-evidence">
               {report?.evidence.map((text, i) => (
@@ -246,7 +249,9 @@ export function MonitorPage({
             </div>
             {latest?.warmup && (
               <div className="notice">
-                窗口预热 {latest.window_count}/10 帧 · 一致性证据不足
+                {latest.detection_availability?.unavailable
+                  ? "检测结果不完整 · 一致性证据不足"
+                  : `窗口预热 ${latest.window_count}/10 帧 · 一致性证据不足`}
               </div>
             )}
             <dl className="fact-list">
@@ -269,6 +274,13 @@ export function MonitorPage({
                 </dd>
               </div>
             </dl>
+          </Panel>
+          <Panel title="质检结果" eyebrow="INSPECTION RESULTS">
+            <InspectionEvidence
+              source={s.inspection_source}
+              detection={latest?.detection}
+              availability={latest?.detection_availability}
+            />
           </Panel>
           <Panel
             title="待复核事件"

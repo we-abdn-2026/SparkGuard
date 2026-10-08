@@ -1,4 +1,43 @@
 export type Quality = Record<string, number>;
+export interface InspectionProducer {
+  name: string;
+  version: string;
+  provenance: "upstream" | "synthetic_fixture";
+  score_semantics: "decision_confidence";
+}
+export interface InspectionSource {
+  kind: "reference_residual_demo" | "external_results";
+  provenance: "upstream" | "synthetic_fixture";
+  result_id?: string;
+  producer?: InspectionProducer;
+}
+export interface InspectionResult {
+  sample_id: string;
+  status: "ok" | "missing" | "error" | "timeout";
+  detected: boolean | null;
+  confidence: number | null;
+  is_ng: boolean | null;
+  defect_types: string[];
+  error: string;
+}
+export interface Detection {
+  status: InspectionResult["status"];
+  confidence: number | null;
+  is_ng: boolean | null;
+  metadata: { result?: InspectionResult };
+}
+export interface DetectionAvailability {
+  total: number;
+  valid: number;
+  unavailable: number;
+  ready: boolean;
+}
+export const inspectionStatuses = {
+  ok: "成功",
+  missing: "缺失",
+  error: "失败",
+  timeout: "超时",
+};
 export interface DatasetSample {
   id: string;
   batch: string;
@@ -47,6 +86,9 @@ export interface Report {
   };
 }
 export interface Frame {
+  detection: Detection;
+  inspection_source: InspectionSource;
+  detection_availability: DetectionAvailability;
   sample?: DatasetSample;
   frame: number;
   created: number;
@@ -68,6 +110,7 @@ export interface Baseline {
   operator_note: string;
 }
 export interface State {
+  inspection_source: InspectionSource;
   replay: {
     dataset_id: string;
     name: string;
@@ -119,6 +162,9 @@ export interface EvidenceEvent<T> {
   payload: T;
 }
 export interface IncidentPayload {
+  detection?: Detection;
+  inspection_source?: InspectionSource;
+  detection_availability?: DetectionAvailability;
   sample?: DatasetSample;
   frame: number;
   source: string;

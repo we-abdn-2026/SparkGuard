@@ -93,7 +93,7 @@ def submission_files() -> list[Path]:
                         if path.suffix.lower() in {".ts", ".tsx", ".css", ".svg"})
     names = [
         "frontend/package.json", "frontend/package-lock.json", "frontend/index.html",
-        "frontend/tsconfig.json", "frontend/vite.config.ts", "docs/ui-design.md", "docs/datasets.md",
+        "frontend/tsconfig.json", "frontend/vite.config.ts", "docs/ui-design.md", "docs/datasets.md", "docs/inspection-results.md",
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt",
         "config/system_config.yaml",

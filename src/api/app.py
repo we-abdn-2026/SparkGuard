@@ -59,6 +59,7 @@ class DatasetImportCommand(BaseModel):
 
 class ReplayCommand(BaseModel):
     dataset_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    result_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
@@ -201,8 +202,20 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def replay(command: ReplayCommand, request: Request):
         s = station(request)
         with s.lock:
-            s.prepare_replay(command.dataset_id)
+            s.prepare_replay(command.dataset_id, command.result_id)
             return s.replay_state()
+
+    @app.post("/api/inspection-results/import")
+    def import_results(command: DatasetImportCommand, request: Request):
+        return station(request).results.import_file(Path(command.path))
+
+    @app.get("/api/datasets/{dataset_id}/inspection-results")
+    def result_catalog(dataset_id: str, request: Request):
+        return station(request).results.catalog(dataset_id)
+
+    @app.get("/api/inspection-results/{result_id}")
+    def result_package(result_id: str, request: Request):
+        return station(request).results.load(result_id)
 
     @app.get("/api/replay/export")
     def replay_export(request: Request):

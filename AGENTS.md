@@ -13,6 +13,7 @@
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
 - 采集与处理：`src/inspection/`、`src/pipeline.py`、`src/monitoring/`。
 - 样本与回放：`src/datasets.py`、`src/api/service.py`、`docs/datasets.md`；独立标签与采集描述不得进入模型快照。
+- 外部质检：`src/inspection/results.py`、`docs/inspection-results.md`；按样本和图像摘要对齐，缺失／失败／超时不得回退代理或补成正常。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 

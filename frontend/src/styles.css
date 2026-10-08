@@ -1837,3 +1837,26 @@ ul {
     grid-template-columns: 1fr;
   }
 }
+.inspection-input {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 16px 0;
+  margin: 20px 0;
+}
+.inspection-input h3 {
+  margin-top: 0;
+}
+.inspection-input form {
+  margin-bottom: 16px;
+}
+.inspection-evidence {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.inspection-evidence .actions,
+.inspection-input .actions {
+  flex-wrap: wrap;
+}
+.inspection-evidence .notice {
+  margin: 12px 0;
+}

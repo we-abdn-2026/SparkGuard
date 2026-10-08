@@ -19,6 +19,7 @@ import {
   stamp,
 } from "./types";
 import type { Act } from "./MonitorPage";
+import { InspectionEvidence } from "./InspectionResults";
 
 export function ReviewPage({
   state,
@@ -312,7 +313,16 @@ export function ReviewPage({
                     ))}
                   </div>
                   {payload.snapshot.warmup && (
-                    <div className="notice">窗口预热，尚无完整一致性结论。</div>
+                    <div className="notice">
+                      窗口预热或检测结果不完整，尚无一致性结论。
+                    </div>
+                  )}
+                  {payload.inspection_source && (
+                    <InspectionEvidence
+                      source={payload.inspection_source}
+                      detection={payload.detection}
+                      availability={payload.detection_availability}
+                    />
                   )}
                   <p className="muted small">
                     事件图像与基线已冻结，后续采样不会覆盖。

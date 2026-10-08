@@ -5,6 +5,7 @@ import { Badge, ImageView, Panel } from "./components";
 import type { DatasetManifest, DatasetSummary, State } from "./types";
 import { defectLabels } from "./types";
 import type { Act } from "./MonitorPage";
+import { InspectionInput } from "./InspectionResults";
 
 export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
   const [path, setPath] = useState("");
@@ -18,6 +19,14 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
   const [split, setSplit] = useState("");
   const [page, setPage] = useState(0);
   const [sampleIndex, setSampleIndex] = useState(0);
+  const [resultId, setResultId] = useState(s.inspection_source.result_id ?? "");
+  useEffect(() => {
+    setResultId(
+      selected === s.replay?.dataset_id
+        ? (s.inspection_source.result_id ?? "")
+        : "",
+    );
+  }, [selected, s.replay?.dataset_id, s.inspection_source.result_id]);
   const [runs, setRuns] = useState<
     { session: string; started: number; dataset_id: string }[]
   >([]);
@@ -161,6 +170,13 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
           )}
           {manifest && (
             <>
+              <InspectionInput
+                key={selected}
+                datasetId={selected}
+                sampleId={sample?.id}
+                value={resultId}
+                onChange={setResultId}
+              />
               <div className="dataset-heading">
                 <div>
                   <h3>{manifest.name}</h3>
@@ -174,7 +190,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   onClick={() =>
                     act(
                       "/replay",
-                      { dataset_id: selected },
+                      { dataset_id: selected, result_id: resultId || null },
                       "独立回放已建立，可单帧采样或开始监测。",
                     )
                   }

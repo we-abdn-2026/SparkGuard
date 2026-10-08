@@ -44,10 +44,11 @@ class ConsistencyMetrics:
 class DetectionRecord:
     """单次检测记录"""
     timestamp: float
-    detected: bool
-    confidence: float
-    is_ng: bool = False  # 是否判定为NG
+    detected: bool | None
+    confidence: float | None
+    is_ng: bool | None = False  # 是否判定为NG；不可用结果为 None
     metadata: Dict[str, Any] = field(default_factory=dict)
+    status: str = "ok"
 
 
 class ConsistencyTracker:
@@ -67,15 +68,29 @@ class ConsistencyTracker:
 
     def add_record(self, record: DetectionRecord):
         """添加检测记录"""
-        if not np.isfinite(record.confidence) or not 0 <= record.confidence <= 1:
+        if record.status not in ("ok", "missing", "error", "timeout"):
+            raise ValueError("Unknown detection status")
+        if record.status != "ok":
+            if any(value is not None for value in (record.confidence, record.detected, record.is_ng)):
+                raise ValueError("Unavailable detections must not contain a verdict")
+        elif record.confidence is None or not np.isfinite(record.confidence) or not 0 <= record.confidence <= 1:
             raise ValueError("confidence must be finite and between 0 and 1")
+        elif record.detected is None or record.is_ng is None:
+            raise ValueError("Successful detections must contain a verdict")
         self.records.append(record)
         self._total_count += 1
 
+    def availability(self) -> Dict[str, Any]:
+        counts = {status: sum(r.status == status for r in self.records)
+                  for status in ("ok", "missing", "error", "timeout")}
+        return {"total": len(self.records), "valid": counts["ok"],
+                "unavailable": len(self.records) - counts["ok"], "counts": counts,
+                "ready": len(self.records) >= 10 and counts["ok"] == len(self.records)}
+
     def calculate_metrics(self) -> Optional[ConsistencyMetrics]:
         """计算当前窗口的一致性指标"""
-        if len(self.records) < 10:
-            logger.debug(f"记录数量不足 ({len(self.records)} < 10)，无法计算指标")
+        if not self.availability()["ready"]:
+            logger.debug("检测窗口未就绪：数量不足或存在不可用结果")
             return None
 
         confidences = [r.confidence for r in self.records]
@@ -111,25 +126,23 @@ class ConsistencyTracker:
         if len(records) < 10:
             raise ValueError(f"基线记录数量不足 ({len(records)} < 10)")
 
-        # 临时保存当前记录
-        temp_records = self.records.copy()
-
-        # 用基线数据填充
-        self.records.clear()
-        for record in records:
-            self.records.append(record)
-
-        # 计算基线指标
-        baseline = self.calculate_metrics()
-        if baseline is None:
-            raise ValueError("无法计算基线指标")
+        if any(record.status != "ok" for record in records):
+            raise ValueError("基线检测结果必须完整且成功")
+        # Reference statistics use every baseline sample, not only the current window's tail.
+        temp_records, total_count = self.records, self._total_count
+        self.records = deque()
+        try:
+            for record in records:
+                self.add_record(record)
+            baseline = self.calculate_metrics()
+            if baseline is None:
+                raise ValueError("无法计算基线指标")
+        finally:
+            self.records, self._total_count = temp_records, total_count
 
         self.baseline = baseline
         logger.info(f"基线已设置: NG率={baseline.ng_rate:.2%}, "
                    f"置信度={baseline.confidence_mean:.3f}±{baseline.confidence_std:.3f}")
-
-        # 恢复当前记录
-        self.records = temp_records
 
         return baseline
 
@@ -216,7 +229,7 @@ class ConsistencyTracker:
 
     def analyze_trend(self, metric_name: str = 'confidence') -> Dict[str, Any]:
         """分析趋势（线性回归）"""
-        if len(self.records) < 20:
+        if len(self.records) < 20 or not self.availability()["ready"]:
             return {'trend': 'unknown', 'reason': 'insufficient_data'}
 
         # 提取时间序列
