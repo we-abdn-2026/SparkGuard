@@ -12,14 +12,19 @@ ROOT = Path(__file__).resolve().parent
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--test", action="store_true")
-    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--benchmark", action="store_true", help="Run the real-model benchmark")
+    parser.add_argument("--api-only", action="store_true", help="Start the API for Vite development")
     parser.add_argument("--port", type=int, default=8501)
     args = parser.parse_args()
     if args.test:
         command = [sys.executable, "-X", "utf8", "-m", "pytest", "tests", "-q"]
-    elif args.demo:
+    elif args.benchmark:
         command = [sys.executable, "-X", "utf8", "scripts/benchmark.py"]
     else:
+        if not 1 <= args.port <= 65535:
+            parser.error("port must be between 1 and 65535")
+        if not args.api_only and not (ROOT / "frontend/dist/index.html").is_file():
+            parser.error("Build the frontend first: npm ci --prefix frontend && npm run build --prefix frontend")
         port = args.port
         while port < 65535:
             with socket.socket() as listener:
@@ -31,8 +36,8 @@ def main() -> int:
         if port >= 65535:
             raise RuntimeError("No available local port")
         print(f"Spark Guard: http://127.0.0.1:{port}", flush=True)
-        command = [sys.executable, "-m", "streamlit", "run", "src/ui/app.py",
-                   f"--server.port={port}", "--server.address=127.0.0.1", "--server.headless=true"]
+        command = [sys.executable, "-m", "uvicorn", "src.api.app:app",
+                   "--host", "127.0.0.1", "--port", str(port), "--workers", "1"]
     return subprocess.run(command, cwd=ROOT, check=False).returncode
 
 

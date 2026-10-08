@@ -1,0 +1,479 @@
+import { useEffect, useState } from "react";
+import {
+  Download,
+  Search,
+  ArrowUpRight,
+  FileCheck2,
+  Sparkles,
+  Check,
+} from "lucide-react";
+import { api, download } from "./api";
+import { Badge, ImageView, Panel } from "./components";
+import type { Bundle, Incident, Session, State } from "./types";
+import { driftLabels, metrics, outcomes, sourceLabels, stamp } from "./types";
+import type { Act } from "./MonitorPage";
+
+export function ReviewPage({
+  state,
+  act,
+  initialId,
+}: {
+  state: State;
+  act: Act;
+  initialId?: number;
+}) {
+  const [session, setSession] = useState(state.session);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [events, setEvents] = useState<Incident[]>([]);
+  const [selected, setSelected] = useState<number | undefined>(initialId);
+  const [bundle, setBundle] = useState<Bundle | null>(null);
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [note, setNote] = useState(""),
+    [outcome, setOutcome] = useState("insufficient_evidence");
+  const [context, setContext] = useState(""),
+    [error, setError] = useState("");
+  useEffect(() => {
+    api<Session[]>("/sessions")
+      .then(setSessions)
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        const data = await api<Incident[]>(
+          `/sessions/${session}/incidents`,
+          "GET",
+          undefined,
+          controller.signal,
+        );
+        setEvents(data);
+        setError("");
+        if (selected === undefined && data.length) setSelected(data[0].id);
+      } catch (e) {
+        if (!controller.signal.aborted) setError((e as Error).message);
+      }
+      if (!controller.signal.aborted) timer = setTimeout(load, 1500);
+    };
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [session, selected]);
+  useEffect(() => {
+    setBundle(null);
+    setNote("");
+    setContext("");
+    if (selected === undefined) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const load = async () => {
+      try {
+        setBundle(
+          await api<Bundle>(
+            `/sessions/${session}/incidents/${selected}`,
+            "GET",
+            undefined,
+            controller.signal,
+          ),
+        );
+      } catch (e) {
+        if (!controller.signal.aborted) setError((e as Error).message);
+      }
+      if (!controller.signal.aborted) timer = setTimeout(load, 1500);
+    };
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [session, selected]);
+  const visible = events.filter(
+    (e) =>
+      (filter === "all" ||
+        (filter === "pending" ? !e.assessment : !!e.assessment)) &&
+      `${e.id} ${driftLabels[e.drift_type]}`.includes(search),
+  );
+  const payload = bundle?.event.payload,
+    review = bundle?.reviews.at(-1)?.payload,
+    assessment = bundle?.assessments.at(-1)?.payload;
+  const base = `/sessions/${session}/incidents/${selected}`;
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">EVIDENCE / HUMAN REVIEW</div>
+          <h1>事件复核</h1>
+          <p>从发生时的证据出发，留下可追溯的判断。</p>
+        </div>
+        <button
+          disabled={!bundle}
+          onClick={() => download(`spark-event-${selected}.json`, bundle)}
+        >
+          <Download size={16} />
+          导出事件证据
+        </button>
+      </div>
+      {error && <div className="notice danger">{error}</div>}
+      <div className="review-layout">
+        <aside className="event-list-panel">
+          <div className="event-list-header">
+            <h2>
+              事件队列 <small>{events.length}</small>
+            </h2>
+            <label className="sr-only" htmlFor="session">
+              采集会话
+            </label>
+            <select
+              id="session"
+              value={session}
+              onChange={(e) => {
+                setSession(e.target.value);
+                setSelected(undefined);
+              }}
+            >
+              <option value={state.session}>当前会话</option>
+              {sessions
+                .filter((s) => s.session !== state.session)
+                .map((s) => (
+                  <option key={s.session} value={s.session}>
+                    历史 · {new Date(s.started * 1000).toLocaleString("zh-CN")}
+                  </option>
+                ))}
+            </select>
+            <div className="search-field">
+              <Search size={15} />
+              <input
+                aria-label="搜索事件"
+                placeholder="搜索事件或编号…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="segmented">
+              <button
+                className={filter === "all" ? "active" : ""}
+                onClick={() => setFilter("all")}
+              >
+                全部
+              </button>
+              <button
+                className={filter === "pending" ? "active" : ""}
+                onClick={() => setFilter("pending")}
+              >
+                待复核
+              </button>
+              <button
+                className={filter === "done" ? "active" : ""}
+                onClick={() => setFilter("done")}
+              >
+                已记录
+              </button>
+            </div>
+          </div>
+          <div className="event-list">
+            {visible.map((e) => (
+              <button
+                key={e.id}
+                className={`event-card ${selected === e.id ? "active" : ""}`}
+                onClick={() => setSelected(e.id)}
+              >
+                <div>
+                  <Badge tone={e.assessment ? "green" : "orange"}>
+                    {e.assessment ? outcomes[e.assessment.outcome] : "待复核"}
+                  </Badge>
+                  <small>#{e.id}</small>
+                </div>
+                <strong>{driftLabels[e.drift_type]}</strong>
+                <p>
+                  {stamp(e.created)}{" "}
+                  <span>
+                    帧 {e.frame} · B{e.baseline_generation}
+                  </span>
+                </p>
+                <small>
+                  {sourceLabels[e.source]}
+                  {e.injected ? " / 软件扰动" : ""}
+                </small>
+              </button>
+            ))}
+            {!visible.length && (
+              <div className="empty-inline">
+                <FileCheck2 />
+                <span>暂无匹配事件</span>
+                <small>在监测页标记或触发变化后查看</small>
+              </div>
+            )}
+          </div>
+          <p className="list-footer">显示该会话最近 200 个事件</p>
+        </aside>
+        <div className="event-detail">
+          {!payload ? (
+            <div className="empty-state">
+              <FileCheck2 size={42} />
+              <h2>选择一条事件</h2>
+              <p>查看图像、测量和人工核验记录。</p>
+            </div>
+          ) : (
+            <>
+              <div className="detail-heading">
+                <div>
+                  <span className="eyebrow">EVENT #{selected}</span>
+                  <h2>{driftLabels[payload.rule_report.drift_type]}</h2>
+                </div>
+                <Badge
+                  tone={payload.synthetic || payload.injected ? "orange" : ""}
+                >
+                  {payload.synthetic || payload.injected
+                    ? "MOCK 证据"
+                    : "真实采集"}
+                </Badge>
+              </div>
+              <div className="review-evidence">
+                <div>
+                  <ImageView
+                    label="事件图像"
+                    meta={`FRAME ${payload.frame}`}
+                    src={`data:image/png;base64,${payload.images.current}`}
+                  />
+                  <div className="image-grid thumbnails">
+                    {["previous", "baseline"].map((key) => (
+                      <ImageView
+                        key={key}
+                        compact
+                        label={
+                          key === "previous"
+                            ? "前一采样"
+                            : `基线 B${payload.baseline_generation}`
+                        }
+                        src={
+                          payload.images[key]
+                            ? `data:image/png;base64,${payload.images[key]}`
+                            : null
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
+                <Panel title="测量事实" eyebrow="MEASURED SIGNALS">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>指标</th>
+                        <th>当前</th>
+                        <th>基线</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(metrics).map(([key, label]) => (
+                        <tr key={key}>
+                          <td>{label}</td>
+                          <td>
+                            {payload.snapshot.current_metrics.image_quality[
+                              key
+                            ].toFixed(1)}
+                          </td>
+                          <td>
+                            {payload.snapshot.baseline.image_quality[
+                              key
+                            ].toFixed(1)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="rule-evidence">
+                    {payload.rule_report.evidence.map((e, i) => (
+                      <div key={i}>
+                        <ArrowUpRight size={15} />
+                        {e}
+                      </div>
+                    ))}
+                  </div>
+                  {payload.snapshot.warmup && (
+                    <div className="notice">窗口预热，尚无完整一致性结论。</div>
+                  )}
+                  <p className="muted small">
+                    事件图像与基线已冻结，后续采样不会覆盖。
+                  </p>
+                </Panel>
+              </div>
+              <div className="review-bottom">
+                <Panel
+                  title="原因假设"
+                  eyebrow="LOCAL MODEL"
+                  action={<Sparkles size={17} />}
+                >
+                  <p className="muted small">
+                    模型仅接收文本指标，结论需结合现场核验。
+                  </p>
+                  {bundle?.errors.map((e) => (
+                    <div className="notice danger" key={e.id}>
+                      {e.payload.error}
+                    </div>
+                  ))}
+                  {review ? (
+                    <>
+                      <Badge tone="blue">
+                        模型假设：{driftLabels[review.analysis.drift_type]}
+                      </Badge>
+                      <p>{review.analysis.root_cause}</p>
+                      {review.evidence_warnings.map((w, i) => (
+                        <div className="notice" key={i}>
+                          {w}
+                        </div>
+                      ))}
+                      <h3>模型引用的证据</h3>
+                      <ul>
+                        {review.analysis.evidence.map((v, i) => (
+                          <li key={i}>{v}</li>
+                        ))}
+                      </ul>
+                      <h3>竞争解释与验证</h3>
+                      <ul>
+                        {[
+                          ...review.analysis.alternative_causes,
+                          ...review.analysis.verification_steps,
+                        ].map((v, i) => (
+                          <li key={i}>{v}</li>
+                        ))}
+                      </ul>
+                      <details>
+                        <summary>人工核验建议</summary>
+                        <ul>
+                          {review.analysis.recommendations.map((v, i) => (
+                            <li key={i}>{v}</li>
+                          ))}
+                        </ul>
+                      </details>
+                      <details>
+                        <summary>原始模型响应</summary>
+                        <pre>{review.raw_response}</pre>
+                      </details>
+                    </>
+                  ) : (
+                    <div className="model-empty">
+                      <Sparkles size={24} />
+                      <span>
+                        {state.model.pending
+                          ? "模型正在复核快照…"
+                          : "该事件尚无模型结论"}
+                      </span>
+                      <small>
+                        {state.model.connected
+                          ? "补充现场记录后请求复核"
+                          : "可直接人工核验，或在设置中连接本地模型"}
+                      </small>
+                    </div>
+                  )}
+                  <label>
+                    现场补充记录
+                    <textarea
+                      value={context}
+                      onChange={(e) => setContext(e.target.value)}
+                      maxLength={2000}
+                      placeholder="例如：近期调整过光源，曝光参数尚未检查。"
+                    />
+                  </label>
+                  <button
+                    disabled={
+                      !state.model.connected ||
+                      state.model.pending ||
+                      session !== state.session
+                    }
+                    onClick={() =>
+                      act(base + "/review", { context }, "已提交本地模型复核。")
+                    }
+                  >
+                    <Sparkles size={15} />
+                    请求模型复核
+                  </button>
+                </Panel>
+                <Panel
+                  title="人工结论"
+                  eyebrow="HUMAN DECISION"
+                  action={<FileCheck2 size={17} />}
+                >
+                  {assessment && (
+                    <div className="saved-assessment">
+                      <Check size={16} />
+                      <div>
+                        <strong>已记录：{outcomes[assessment.outcome]}</strong>
+                        <p>{assessment.note}</p>
+                      </div>
+                    </div>
+                  )}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (
+                        await act(
+                          base + "/assessment",
+                          { outcome, note },
+                          "人工复核已保存。",
+                        )
+                      ) {
+                        try {
+                          setBundle(await api<Bundle>(base));
+                        } catch (e) {
+                          setError((e as Error).message);
+                        }
+                      }
+                    }}
+                  >
+                    <label>
+                      核验结论
+                      <select
+                        aria-label="核验结论"
+                        value={outcome}
+                        onChange={(e) => setOutcome(e.target.value)}
+                      >
+                        {Object.entries(outcomes).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      复核记录
+                      <textarea
+                        required
+                        maxLength={2000}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder="记录检查方法、观察结果与仍缺少的证据。"
+                      />
+                    </label>
+                    <p className="muted small">
+                      确认变化不等于确认产品缺陷，不触发设备动作。
+                    </p>
+                    <button className="primary" type="submit">
+                      <Check size={15} />
+                      记录人工复核
+                    </button>
+                  </form>
+                  <details>
+                    <summary>
+                      核验历史 · {bundle?.assessments.length ?? 0} 条
+                    </summary>
+                    {bundle?.assessments.map((e) => (
+                      <p key={e.id}>
+                        {stamp(e.created)} · {outcomes[e.payload.outcome]}
+                        <br />
+                        {e.payload.note}
+                      </p>
+                    ))}
+                  </details>
+                </Panel>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

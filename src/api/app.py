@@ -1,0 +1,260 @@
+"""Same-origin REST API and production static host. Bind to loopback, one worker."""
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+import cv2
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from src.api.service import Workstation
+from src.llm import SparkXClient
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class CaptureCommand(BaseModel):
+    action: Literal["sample", "start", "pause", "bookmark"]
+
+
+class ScenarioCommand(BaseModel):
+    scenario: Literal["none", "focus_change", "light_fade", "position_shift", "camera_dirty",
+                      "angle_change", "ambient_change", "product_defect"]
+    intensity: float = Field(default=0.8, ge=0, le=1)
+
+
+class SourceCommand(BaseModel):
+    mode: Literal["synthetic", "camera", "video"]
+    device: int = Field(default=0, ge=0, le=16)
+    video: str = Field(default="", max_length=4096)
+
+
+class BaselineCommand(BaseModel):
+    count: int = Field(default=20, ge=10, le=100)
+    note: str = Field(default="", max_length=2000)
+
+
+class AssessmentCommand(BaseModel):
+    outcome: Literal["confirmed_change", "false_alarm", "insufficient_evidence"]
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class ModelCommand(BaseModel):
+    name: str = Field(default="spark-drift:1.7b-q4", max_length=100)
+    endpoint: str = Field(default="http://127.0.0.1:11435", max_length=200)
+
+
+class ReviewCommand(BaseModel):
+    context: str = Field(default="", max_length=2000)
+
+
+def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app):
+        station = Workstation(database)
+        app.state.station = station
+        station.start()
+        try:
+            yield
+        finally:
+            station.close()
+
+    app = FastAPI(title="Spark Guard Local API", version="0.3.0", lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
+
+    @app.middleware("http")
+    async def local_origin(request: Request, call_next):
+        origin = request.headers.get("origin")
+        # No cross-origin writes, including other local web apps. Vite proxies /api.
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
+            if urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse({"detail": "Cross-origin writes are not permitted"}, status_code=403)
+        response = await call_next(request)
+        if request.url.path.startswith("/api"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(ValueError)
+    async def invalid_value(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    @app.exception_handler(RuntimeError)
+    async def invalid_state(request, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    def station(request: Request) -> Workstation:
+        return request.app.state.station
+
+    @app.get("/api/health")
+    def health():
+        return {"status": "ok", "version": "0.3.0"}
+
+    @app.get("/api/state")
+    def state(request: Request):
+        s = station(request)
+        with s.lock:
+            return s.state()
+
+    @app.post("/api/capture")
+    def capture(command: CaptureCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            if command.action == "pause":
+                s.running = False
+            else:
+                if s.monitor.baseline is None:
+                    raise RuntimeError("请先采集正常基线")
+                if command.action == "start":
+                    s.running = True
+                elif command.action == "sample":
+                    if s.running:
+                        raise RuntimeError("请暂停连续监测后再单帧采样")
+                    s.sample()
+                else:
+                    return {"id": s.monitor.capture_incident()}
+            return {"running": s.running}
+
+    @app.post("/api/scenario")
+    def scenario(command: ScenarioCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            s.scenario, s.intensity = command.scenario, command.intensity
+        return {"ok": True}
+
+    @app.post("/api/source")
+    def source(command: SourceCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            path = Path(command.video).expanduser() if command.video else None
+            if command.mode == "video" and (path is None or not path.is_file()):
+                raise ValueError("请选择存在的本地视频文件")
+            s.running = False
+            s.monitor.open_source(command.mode, command.device, path)
+            s.scenario = "none"
+        return {"ok": True}
+
+    @app.post("/api/baseline")
+    def baseline(command: BaselineCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            s.running = False
+            try:
+                s.monitor.calibrate(command.count, command.note)
+            except (RuntimeError, ValueError) as exc:
+                s.monitor.capture_error = str(exc)
+                raise
+        return {"ok": True}
+
+    @app.delete("/api/baseline")
+    def reset(request: Request):
+        s = station(request)
+        with s.lock:
+            s.running = False
+            s.monitor.reset_baseline()
+        return {"ok": True}
+
+    @app.get("/api/baselines")
+    def baselines(request: Request):
+        s = station(request)
+        with s.lock:
+            return s.monitor.store.events(s.monitor.session, kind="baseline")
+
+    @app.get("/api/images/{kind}")
+    def image(kind: Literal["current", "baseline"], request: Request):
+        s = station(request)
+        with s.lock:
+            frame = s.monitor.last_frame if kind == "current" else s.monitor.baseline_frame
+            if frame is None:
+                raise HTTPException(404, "暂无图像")
+            ok, encoded = cv2.imencode(".png", frame)
+            if not ok:
+                raise RuntimeError("Unable to encode frame")
+            return Response(encoded.tobytes(), media_type="image/png")
+
+    @app.get("/api/sessions")
+    def sessions(request: Request):
+        return station(request).monitor.store.sessions()
+
+    @app.get("/api/sessions/{session}/incidents")
+    def incidents(session: str, request: Request):
+        store = station(request).monitor.store
+        assessments = {e["payload"]["incident_id"]: e["payload"]
+                       for e in store.events(session, limit=10000, kind="incident_assessment")}
+        events = store.events(session, limit=200, kind="incident")
+        return [{"id": e["id"], "created": e["created"], "frame": e["payload"]["frame"],
+                 "source": e["payload"]["source"], "injected": e["payload"]["injected"],
+                 "drift_type": e["payload"]["rule_report"]["drift_type"],
+                 "baseline_generation": e["payload"]["baseline_generation"],
+                 "assessment": assessments.get(e["id"])} for e in reversed(events)]
+
+    def bundle(s: Workstation, session: str, event_id: int):
+        store = s.monitor.store
+        try:
+            event = store.event(session, event_id)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        if event["kind"] != "incident":
+            raise HTTPException(404, "Not an incident")
+        related = {kind: [e for e in store.events(session, limit=10000, kind=kind)
+                          if e["payload"].get("incident_id") == event_id]
+                   for kind in ("incident_assessment", "model_review", "model_error")}
+        return {"event": event, "assessments": related["incident_assessment"],
+                "reviews": related["model_review"], "errors": related["model_error"]}
+
+    @app.get("/api/sessions/{session}/incidents/{event_id}")
+    def incident(session: str, event_id: int, request: Request):
+        return bundle(station(request), session, event_id)
+
+    @app.post("/api/sessions/{session}/incidents/{event_id}/assessment")
+    def assessment(session: str, event_id: int, command: AssessmentCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            return {"id": s.monitor.record_incident_assessment(session, event_id, command.outcome, command.note)}
+
+    @app.post("/api/model/connect")
+    def connect(command: ModelCommand, request: Request):
+        s = station(request)
+        # Connection probe may block; keep capture and status available.
+        try:
+            client = SparkXClient(command.name, base_url=command.endpoint)
+            if not client.initialize():
+                raise RuntimeError(client.last_error)
+        except (ValueError, RuntimeError) as exc:
+            with s.lock:
+                s.model_connected = False
+                s.model_error = str(exc)
+            raise
+        with s.lock:
+            s.model, s.endpoint = command.name, command.endpoint
+            s.model_connected, s.model_error = True, ""
+        return {"ok": True}
+
+    @app.post("/api/sessions/{session}/incidents/{event_id}/review")
+    def review(session: str, event_id: int, command: ReviewCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            if session != s.monitor.session:
+                raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
+            if not s.model_connected:
+                raise RuntimeError("请先在设置中连接本地模型")
+            s.monitor.request_review(command.context, s.model, s.endpoint, incident_id=event_id)
+        return {"status": "pending"}
+
+    @app.get("/api/export")
+    def export(request: Request):
+        s = station(request)
+        with s.lock:
+            return Response(s.monitor.export(), media_type="application/json",
+                            headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
+
+    if serve_frontend and (ROOT / "frontend/dist").is_dir():
+        app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")
+    return app
+
+
+app = create_app()

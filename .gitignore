@@ -75,9 +75,6 @@ config/*.local.*
 /artifacts/submission/*
 !/artifacts/submission/SparkGuard-初赛项目介绍-草稿.pptx
 
-# These three files are the only surviving monitoring sources in this snapshot.
-# Keep them until source recovery is reviewed; see docs/repository.md.
 *.larkcache
-!/src/monitoring/image_analyzer.py.larkcache
-!/src/monitoring/consistency_tracker.py.larkcache
-!/src/monitoring/drift_detector.py.larkcache
+node_modules/
+*.tsbuildinfo

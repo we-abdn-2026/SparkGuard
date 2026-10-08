@@ -47,6 +47,14 @@ class EvidenceStore:
         with self.connect() as db:
             return db.execute("SELECT COUNT(*) FROM events WHERE session=?", (session,)).fetchone()[0]
 
+    def event(self, session: str, event_id: int) -> dict[str, Any]:
+        with self.connect() as db:
+            row = db.execute("SELECT id,kind,created,payload FROM events WHERE session=? AND id=?",
+                             (session, event_id)).fetchone()
+        if row is None:
+            raise ValueError("Evidence event does not exist in this session")
+        return {"id": row[0], "kind": row[1], "created": row[2], "payload": json.loads(row[3])}
+
     def sessions(self, limit: int = 30) -> list[dict[str, Any]]:
         with self.connect() as db:
             rows = db.execute(

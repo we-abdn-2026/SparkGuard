@@ -5,7 +5,6 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-from types import SimpleNamespace
 import zipfile
 from xml.etree import ElementTree
 
@@ -23,9 +22,9 @@ PROJECT = Path(__file__).resolve().parents[1]
 def workspace(tmp_path, monkeypatch):
     for name in [
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
-        "requirements.txt", "requirements-model.txt", "docs/team_profile.yaml",
+        "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
         "models/manifest.json", "models/Modelfile", "config/system_config.yaml",
-        ".streamlit/config.toml", "artifacts/benchmark.json", "artifacts/ui-test.json",
+        "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -36,9 +35,6 @@ def workspace(tmp_path, monkeypatch):
         destination.write_text("# source fixture\n", encoding="utf-8")
     monkeypatch.setattr(builder, "ROOT", tmp_path)
     monkeypatch.setattr(builder, "OUTPUT", tmp_path / "artifacts/submission")
-    monkeypatch.setattr(builder.metadata, "distributions", lambda: [
-        SimpleNamespace(metadata={"Name": "python-pptx"}, version="1.0.2"),
-    ])
     return tmp_path
 
 
@@ -72,6 +68,7 @@ def expected_rows(benchmark):
 
 def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     benchmark_path = workspace / "artifacts/benchmark.json"
+    lock_before = (workspace / "requirements-lock.txt").read_bytes()
     before = benchmark_path.read_bytes()
     benchmark = json.loads(before)
     assert builder.main() == 0
@@ -88,7 +85,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     assert report["visual_review_performed"] is False
     assert report["benchmark_sha256"] == hashlib.sha256(before).hexdigest()
     assert benchmark_path.read_bytes() == before
-    assert (workspace / "requirements-lock.txt").exists()
+    assert (workspace / "requirements-lock.txt").read_bytes() == lock_before
     with zipfile.ZipFile(bundle) as archive:
         assert archive.testzip() is None
         assert archive.read("artifacts/benchmark.json") == before
@@ -98,7 +95,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
 
 def test_bundle_excludes_weights_caches_secrets_and_private_logs(workspace):
     excluded = [
-        "models/weights.gguf", "models/private.json", "models/ollama/blobs/weights",
+        "frontend/node_modules/private.ts", "frontend/dist/private.js", "frontend/.env", "models/weights.gguf", "models/private.json", "models/ollama/blobs/weights",
         "scripts/__pycache__/example.pyc", "scripts/.cache/private.py",
         "scripts/logs/private.py", "tests/private.log", "config/secrets.yaml",
         ".streamlit/secrets.toml", "docs/private.md", "docs/original-proposal/README.md",
@@ -115,7 +112,8 @@ def test_bundle_excludes_weights_caches_secrets_and_private_logs(workspace):
         names = set(archive.namelist())
         assert not names.intersection(excluded)
         assert {"models/manifest.json", "models/Modelfile", "src/example.py",
-                "scripts/example.ps1", "tests/example.py"} <= names
+                "scripts/example.ps1", "tests/example.py", "frontend/src/App.tsx",
+                "frontend/package.json", "frontend/package-lock.json"} <= names
         assert all(b"PRIVATE_SENTINEL" not in archive.read(name) for name in names)
 
 
