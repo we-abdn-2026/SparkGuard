@@ -155,8 +155,8 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
           </div>
           {s.latest?.warmup && (
             <div className="notice">
-              当前窗口仅 {s.latest.window_count} 帧。一致性统计至少需要 10
-              帧，当前证据不足。
+              当前窗口 {s.latest.window_count} 帧。一致性统计至少需要 10
+              帧且窗口内检测结果全部可用，当前证据不足。
             </div>
           )}
           <Panel

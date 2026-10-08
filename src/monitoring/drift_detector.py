@@ -32,7 +32,7 @@ class DriftReport:
     """漂移报告"""
     drift_detected: bool
     drift_type: DriftType
-    confidence_score: float  # 系统可信度评分 0-100
+    confidence_score: float | None  # 不可用检测证据时不计算综合评分
     urgency: str  # low / medium / high / critical
     root_cause: str
     evidence: List[str]
@@ -154,6 +154,15 @@ class DriftDetector:
         # 8. 评估紧急程度
         urgency = self._assess_urgency(confidence_score, drift_type, cons_drift)
 
+        availability = self.consistency_tracker.availability()
+        if availability["unavailable"]:
+            confidence_score = None
+            evidence.append(f"当前窗口检测结果不可用 {availability['unavailable']}/{availability['total']}，一致性统计暂停")
+            if not drift_detected:
+                drift_type = DriftType.UNKNOWN
+                root_cause = "检测证据不足，不能判断检测结果是否稳定"
+                recommendations = ["核对上游检测服务与结果文件，恢复完整结果后重新评估"]
+
         # 构建报告
         report = DriftReport(
             drift_detected=drift_detected,
@@ -168,6 +177,7 @@ class DriftDetector:
                 'consistency': cons_metrics.to_dict() if cons_metrics else {},
                 'image_drift': img_drift,
                 'consistency_drift': cons_drift,
+                'detection_availability': availability,
             }
         )
 
