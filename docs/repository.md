@@ -1,57 +1,41 @@
-# 仓库维护
+# Git 仓库与导入基线
 
-## 目录职责
+本仓库于 2026-10-06 从已有文件夹建立版本控制。此前没有 `.git`，因此首个提交仅记录导入时的文件状态，不代表原始开发历史，也不能用于推断代码作者或第三方授权。
 
-| 路径 | 职责 |
-| --- | --- |
-| `frontend/` | React 页面、共享组件、主题、构建配置与 npm 锁文件 |
-| `src/api/` | 本地 REST API、工作站生命周期与采集调度 |
-| `src/pipeline.py` | 基线、测量快照、事件和异步模型复核 |
-| `src/inspection/` | 相机、视频、合成图像与软件扰动 |
-| `src/monitoring/` | 成像质量、配准、检测一致性与规则观测 |
-| `src/llm/` | Ollama 客户端、输出契约、解析和证据冲突检查 |
-| `src/storage.py` | SQLite 证据记录与查询 |
-| `config/`、`models/` | 运行配置、模型来源清单及 Modelfile |
-| `scripts/`、`tests/` | 部署、评估、打包、复现与自动化测试 |
-| `docs/`、`artifacts/` | 项目文档、来源快照及经选择保留的实验材料 |
+## 跟踪范围
 
-提示词由 `src/pipeline.py` 的 `review_snapshot` 构建。当前推理通过 Ollama HTTP 接口完成，不依赖 PyTorch 或 Transformers。
+保留Python 与 React 源码、测试、脚本、配置模板、Python 锁文件与 npm package-lock、文档、模型来源清单与 Modelfile。现有基准 JSON、三张界面截图及 PPT 草稿作为历史交付证据纳入版本控制；新证据须审阅内容并显式加入 `.gitignore` 白名单。
 
-## 文件跟踪
+不跟踪 node_modules、frontend/dist、虚拟环境、Python 缓存、系统与编辑器状态、密钥、本地配置、模型权重与 Ollama 缓存、运行数据库、上传素材、日志、临时下载、ZIP 和隔离复现目录。忽略规则不删除本地文件，也不保护已经跟踪文件里的敏感内容。团队资料填写真实联系方式、证据加入现场数据后，发布前需重新检查。
 
-Git 跟踪源码、测试、配置模板、依赖锁、模型来源清单、文档和经审阅的历史证据。不跟踪虚拟环境、`node_modules`、构建产物、密钥、模型权重、运行数据库、日志与临时下载。
+当前保留的二进制证据体积较小，直接使用 Git；大型模型由固定版本与 SHA-256 清单恢复，不纳入仓库。远程托管为 `we-abdn-2026/SparkGuard`；仓库可见性由托管平台设置决定。
 
-`artifacts/` 采用显式白名单。新增实验记录须检查数据来源和敏感信息后纳入版本控制；被忽略的本地报告不会随仓库分发。历史 JSON 保留原始字节，避免换行转换破坏记录中的关联哈希。
+## 已知缺失与证据边界
 
-本仓库于 2026-10-06 从既有文件夹建立 Git 历史。导入提交不代表原始开发过程或权属证明。导入时缺失的 UI 与监测源码已完成恢复及 React 迁移，旧实现可通过 Git 历史追溯。
+- UI 已迁移为 `frontend/src/` 独立 React 应用，API 入口为 `src/api/app.py`；监测工作台默认使用合成 PCB，通过现有视觉链路计算指标。
+- 三个监测模块已从缓存名源码恢复为标准 `.py`，移除了缓存名跟踪例外，原始材料可在导入提交中追溯。
+- 文档引用的 `artifacts/test-results.xml`、`artifacts/package-verification.json`、`artifacts/submission/build-report.json` 和 `docs/original-proposal/` 不在当前文件夹中。
+- 基准与截图记录的是此前 Windows 环境；导入时环境缺少 OpenCV、NumPy 和 Streamlit；当前已恢复 Python 源码，并为 React / FastAPI 架构重新锁定依赖。历史“65 项测试通过”不能证明本基线可运行。
+- 初始化 Git 不改变业务逻辑，也不补造缺失源文件、模型权重或验证报告。
 
-## 依赖维护
+## 日常协作
 
-Python 直接依赖定义在 `requirements.txt`，解析结果保存在 `requirements-lock.txt`：
+默认主分支为 `main`。后续独立工作在短期分支进行，例如：
 
 ```sh
-uv pip compile requirements.txt --python-version 3.12 --universal --output-file requirements-lock.txt
+git switch -c fix/restore-source
+git status --short
+git diff
+git add <本次修改的文件>
+git diff --cached
+git diff --cached --check
+git commit -m "fix: restore runnable source layout"
 ```
 
-前端依赖定义在 `frontend/package.json`，精确版本由 `frontend/package-lock.json` 锁定。安装使用 `npm ci --prefix frontend`；更新依赖后应提交清单与锁文件，并验证构建。
+提交按目的保持聚焦，使用 `feat:`、`fix:`、`docs:`、`test:` 或 `chore:` 前缀。涉及行为变更时运行对应验证，记录未执行项目及原因。不要为生成干净状态覆盖他人的未提交修改。
 
-依赖锁应从项目声明解析，不从包含无关软件包的开发环境整体导出。
+`.gitattributes` 在仓库中规范文本换行，PowerShell 检出为 CRLF，其余指定文本为 LF。历史证据 `artifacts/*.json` 例外保留原始字节，以免换行转换使记录中的文件哈希失效。Git 忽略规则与比赛 ZIP 的文件白名单分别管理；当前打包脚本收集 Python / PowerShell 与白名单中的前端源码、配置及 npm 锁文件，不包含 node_modules、dist 或 `.larkcache`。解包后需要安装前端依赖并构建；打包后仍需独立验证 ZIP 可运行性。
 
-## 变更验证
+`scripts/build_submission.py` 保留已审阅的依赖锁，但会覆盖 PPT 和 ZIP。依赖更新使用 `uv pip compile requirements.txt --python-version 3.12 --universal --output-file requirements-lock.txt`；不要冻结一个混有旧依赖的开发环境。React 浏览器验收写入 `artifacts/ui-react/`，不覆盖历史截图；模型基准脚本仍须检查输出目标。
 
-从最新 `main` 创建短期分支。提交前审阅差异，并根据影响面执行：
-
-```sh
-python -m pytest tests -q
-npm run build --prefix frontend
-npm run format:check --prefix frontend
-git diff --check
-```
-
-界面行为变化另行执行浏览器验收；涉及模型和硬件的变更按[验证说明](verification.md)记录实际环境与未覆盖项。
-
-## 打包与生成文件
-
-Git 跟踪范围与源码 ZIP 白名单分别管理。`scripts/build_submission.py` 收集 Python、PowerShell、前端源码、构建配置、锁文件、文档及精选证据；不包含 `node_modules`、`frontend/dist`、运行数据库和权重。解包后仍需安装依赖并构建前端。
-
-打包保留已审阅的依赖锁，但会覆盖目标 PPT 和 ZIP。模型基准、摄像头验证及 PPT 渲染也会生成或覆盖证据；执行前检查脚本参数与输出路径。复现流程见[提交材料](submission.md)。
+远程托管平台、仓库地址与可见性确定后再配置 `origin` 和推送；本地基线提交不包含这些外部动作。
