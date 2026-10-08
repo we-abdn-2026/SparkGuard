@@ -50,3 +50,22 @@ def test_capture_failure_pauses_without_normal_fallback(tmp_path, monkeypatch):
     assert workspace.monitor.latest is previous
     assert "disconnected" in workspace.monitor.capture_error
     workspace.close()
+
+
+def test_event_review_without_model_and_persistence(tmp_path):
+    app = app_for(tmp_path)
+    workspace = app.session_state.workspace
+    button(app, "标记当前帧待复核").click().run()
+    app.radio[0].set_value("事件复核").run()
+    assert not app.exception
+    assert button(app, "请求模型复核").disabled
+    next(item for item in app.text_area if item.label == "复核记录").set_value("合成样本，仅验证人工核验流程。")
+    button(app, "记录人工复核").click().run()
+    assert not app.exception
+    assert any(item.value == "已记录：证据不足" for item in app.success)
+    saved = workspace.monitor.store.events(workspace.monitor.session, kind="incident_assessment")
+    assert saved[-1]["payload"]["frame"] == 12
+    assert saved[-1]["payload"]["outcome"] == "insufficient_evidence"
+    next(item for item in app.selectbox if item.label == "事件状态").set_value("待复核").run()
+    assert any("暂无匹配事件" in item.value for item in app.info)
+    workspace.close()

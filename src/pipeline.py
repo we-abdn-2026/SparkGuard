@@ -3,6 +3,7 @@
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -141,6 +142,9 @@ class Monitor:
         self.simulator_key = None
         self.baseline_generation = 0
         self.pending_generation = 0
+        self.pending_incident_id: int | None = None
+        self.previous_frame: np.ndarray | None = None
+        self.incident_signature = None
 
     def open_source(self, mode: str, device: int = 0, video: Path | None = None,
                     backend: str = "auto") -> None:
@@ -169,6 +173,8 @@ class Monitor:
         self.review_failure = None
         self.capture_error = ""
         self.assessment = None
+        self.previous_frame = None
+        self.incident_signature = None
         self.history.clear()
         self.reference_gray = None
         self.detector = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
@@ -237,6 +243,7 @@ class Monitor:
         record = self.detection(frame)
         report = self.detector.analyze(frame, record)
         self.frame_count += 1
+        self.previous_frame = self.last_frame
         self.last_frame = frame
         self.latest = {
             "frame": self.frame_count, "created": time.time(), "source": self.source,
@@ -251,7 +258,47 @@ class Monitor:
         }
         self.store.append(self.session, "frame", self.latest["created"], self.latest)
         self.history.append(self.latest)
+        signature = (self.baseline_generation, report.drift_type.value, self.injected)
+        if report.drift_detected and signature != self.incident_signature:
+            self.capture_incident("rule_transition")
+        self.incident_signature = signature if report.drift_detected else None
         return self.latest
+
+    def capture_incident(self, trigger: str = "operator_bookmark") -> int:
+        if self.latest is None or self.baseline is None:
+            raise RuntimeError("A measured frame and baseline are required")
+        def encode(frame):
+            if frame is None:
+                return None
+            ok, encoded = cv2.imencode(".png", frame)
+            if not ok:
+                raise RuntimeError("Unable to encode incident evidence")
+            return base64.b64encode(encoded).decode("ascii")
+        payload = {
+            "trigger": trigger, "frame": self.latest["frame"],
+            "baseline_generation": self.baseline_generation,
+            "source": self.source, "synthetic": self.source == "synthetic",
+            "injected": self.injected, "scenario": self.latest["scenario"],
+            "snapshot": self.snapshot(), "rule_report": self.latest["rule_report"],
+            "images": {"current": encode(self.last_frame), "previous": encode(self.previous_frame),
+                       "baseline": encode(self.baseline_frame)},
+        }
+        return self.store.append(self.session, "incident", time.time(), payload)
+
+    def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
+        incident = self.store.event(session, incident_id)
+        if incident["kind"] != "incident":
+            raise ValueError("Assessment must reference an incident")
+        if outcome not in ("confirmed_change", "false_alarm", "insufficient_evidence"):
+            raise ValueError("Unknown incident outcome")
+        if not note.strip():
+            raise ValueError("请填写核验依据，不能只保存状态。")
+        return self.store.append(session, "incident_assessment", time.time(), {
+            "incident_id": incident_id, "outcome": outcome, "note": note.strip()[:2000],
+            "frame": incident["payload"]["frame"],
+            "baseline_generation": incident["payload"]["baseline_generation"],
+            "provenance": "operator_supplied_not_independently_verified",
+        })
 
     def snapshot(self) -> dict[str, Any]:
         if not self.latest:
@@ -277,15 +324,22 @@ class Monitor:
         safe["limitation"] = "Reference-residual demo detector; no product defect ground truth or environmental sensors."
         return json.loads(json.dumps(safe, allow_nan=False))
 
-    def request_review(self, context: str, model: str, endpoint: str, thinking: bool = False) -> None:
+    def request_review(self, context: str, model: str, endpoint: str, thinking: bool = False,
+                       incident_id: int | None = None) -> None:
         if self.pending and not self.pending.done():
             raise RuntimeError("A review is already pending")
+        snapshot = self.snapshot() if incident_id is None else self.store.event(self.session, incident_id)
+        if incident_id is not None:
+            if snapshot["kind"] != "incident":
+                raise ValueError("Model review must reference an incident")
+            snapshot = snapshot["payload"]["snapshot"]
         self.review = None
         self.review_error = ""
         self.review_failure = None
         self.assessment = None
         self.pending_generation = self.baseline_generation
-        self.pending = REVIEW_POOL.submit(review_snapshot, self.snapshot(), context, model, endpoint, thinking)
+        self.pending_incident_id = incident_id
+        self.pending = REVIEW_POOL.submit(review_snapshot, snapshot, context, model, endpoint, thinking)
 
     def poll_review(self) -> None:
         if not self.pending or not self.pending.done():
@@ -297,10 +351,12 @@ class Monitor:
                 self.review_error = "Baseline changed; stale model answer was discarded."
                 return
             self.review = result
+            result["incident_id"] = self.pending_incident_id
             self.store.append(self.session, "model_review", result["created"], result)
         except Exception as exc:
             self.review_error = str(exc)
             self.review_failure = exc.evidence if isinstance(exc, ReviewFailure) else {"error": str(exc)}
+            self.review_failure["incident_id"] = self.pending_incident_id
             self.store.append(self.session, "model_error", time.time(), self.review_failure)
 
     def record_assessment(self, outcome: str, note: str) -> None:

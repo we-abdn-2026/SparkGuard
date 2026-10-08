@@ -78,5 +78,8 @@ def render_monitor(workspace: Workspace) -> None:
         st.subheader("指标趋势")
         metric = st.selectbox("趋势指标", list(METRICS), key="trend_metric")
         st.plotly_chart(trend_chart(monitor.history, monitor.baseline, METRICS[metric]), width="stretch")
+        if st.button("标记当前帧待复核", disabled=latest is None):
+            event_id = monitor.capture_incident()
+            st.success(f"已保存事件 #{event_id}，可在事件复核页查看冻结的图像与指标。")
 
     live_panel()

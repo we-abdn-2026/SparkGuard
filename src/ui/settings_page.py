@@ -4,6 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from src.llm import SparkXClient
 from src.ui.workspace import SCENARIOS, SOURCE_LABELS, Workspace
 
 
@@ -35,3 +36,25 @@ def render_settings(workspace: Workspace) -> None:
     st.subheader("本地证据")
     st.download_button("导出证据", workspace.monitor.export(), file_name="spark-guard-evidence.json",
                        mime="application/json")
+    st.subheader("本地模型")
+    st.caption("可选功能。未部署模型时仍可人工复核；连接失败不会生成模拟模型结论。")
+    workspace.model = st.text_input("模型名称", workspace.model)
+    workspace.endpoint = st.text_input("本地服务", workspace.endpoint)
+    if workspace.verified_connection != (workspace.model, workspace.endpoint):
+        workspace.verified_connection = None
+    if st.button("核验连接"):
+        try:
+            client = SparkXClient(workspace.model, base_url=workspace.endpoint)
+            if not client.initialize():
+                raise RuntimeError(client.last_error)
+            workspace.verified_connection = (workspace.model, workspace.endpoint)
+            workspace.connection_error = ""
+        except (ValueError, RuntimeError) as exc:
+            workspace.verified_connection = None
+            workspace.connection_error = str(exc)
+    if workspace.verified_connection:
+        st.success("官方模型已连接")
+    elif workspace.connection_error:
+        st.error(workspace.connection_error)
+    else:
+        st.info("模型尚未连接。")
