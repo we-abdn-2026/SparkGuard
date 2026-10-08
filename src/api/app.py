@@ -6,13 +6,14 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 import cv2
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
+from src.evaluation import evaluate_replay, compare_replays
 from src.llm import SparkXClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -236,6 +237,20 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             return JSONResponse(s.export_replay(session), headers={
                 "Content-Disposition": 'attachment; filename="spark-replay.json"'})
+
+    @app.get("/api/sessions/{session}/evaluation")
+    def evaluation(session: str, request: Request):
+        s = station(request)
+        with s.lock:
+            return evaluate_replay(s.export_replay(session))
+
+    @app.get("/api/evaluation/compare")
+    def evaluation_comparison(request: Request,
+                              left: str = Query(min_length=1, max_length=64),
+                              right: str = Query(min_length=1, max_length=64)):
+        s = station(request)
+        with s.lock:
+            return compare_replays(s.export_replay(left), s.export_replay(right))
 
     @app.get("/api/baselines")
     def baselines(request: Request):
