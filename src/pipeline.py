@@ -197,15 +197,16 @@ class Monitor:
         return DetectionRecord(time.time(), score >= 0.75, score, score < 0.75,
                                {"detector": "reference_residual_demo", "residual": delta})
 
-    def calibrate(self, count: int = 20) -> None:
+    def calibrate(self, count: int = 20, note: str = "") -> None:
         if not 10 <= count <= 100:
             raise ValueError("Baseline sample count must be 10..100")
-        images, records = [], []
+        images, records, sample_metrics = [], [], []
         self.reset_baseline()
         for _ in range(count):
             image = self.read()
             images.append(image)
             records.append(self.detection(image))
+            sample_metrics.append(self.detector.image_analyzer.analyze(image).to_dict())
         baseline_quality = self.detector.image_analyzer.set_baseline(images)
         if baseline_quality.contrast < 1 or not 10 < baseline_quality.brightness < 245:
             self.reference_gray = None
@@ -225,6 +226,7 @@ class Monitor:
             "consistency": self.detector.consistency_tracker.baseline.to_dict(),
             "frame_sha256": hashlib.sha256(encoded.tobytes()).hexdigest(),
             "created": time.time(), "generation": self.baseline_generation,
+            "quality_samples": sample_metrics, "operator_note": note.strip()[:2000],
         }
         self.store.append(self.session, "baseline", time.time(), self.baseline)
 

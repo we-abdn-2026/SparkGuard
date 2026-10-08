@@ -38,6 +38,30 @@ def test_mock_monitor_and_source_switch(tmp_path):
     workspace.close()
 
 
+def test_baseline_reset_blocks_sampling_then_rebuilds(tmp_path):
+    app = app_for(tmp_path)
+    workspace = app.session_state.workspace
+    app.radio[0].set_value("基线与漂移").run()
+    assert not app.exception
+    button(app, "重置基线").click().run()
+    assert workspace.monitor.baseline is None
+    app.radio[0].set_value("监测工作台").run()
+    assert button(app, "开始监测").disabled
+    assert button(app, "采样一帧").disabled
+    app.radio[0].set_value("基线与漂移").run()
+    button(app, "建立新基线").click().run()
+    assert workspace.monitor.baseline is None
+    app.checkbox[0].check()
+    button(app, "建立新基线").click().run()
+    assert not app.exception
+    assert len(workspace.monitor.baseline["quality_samples"]) == 20
+    assert workspace.monitor.latest is None
+    app.radio[0].set_value("监测工作台").run()
+    button(app, "采样一帧").click().run()
+    assert workspace.monitor.latest["warmup"]
+    workspace.close()
+
+
 def test_capture_failure_pauses_without_normal_fallback(tmp_path, monkeypatch):
     workspace = Workspace(tmp_path / "failure.db")
     previous = workspace.monitor.latest
