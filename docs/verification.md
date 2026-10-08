@@ -22,6 +22,16 @@
 - 原工作台浏览器回归继续覆盖监测、事件核验、基线、离线恢复与模型输出展示夹具。
 - 新报告和截图位于本地 `artifacts/ui-replay/`，未纳入 Git。复现方法与范围见[样本管理](datasets.md)。
 
+## Replay evaluation — 2026-10-09
+
+回放评估使用已保存的合成图像、脚本标签和人为构造的上游检测结果，验证离线报告与版本对比流程；不涉及真实摄像头、模型推理、独立缺陷真值或产线准确率。
+
+- 后端专项覆盖显式分母、缺失／失败／超时／未运行保留、原因证据不足、参考代理隔离、重复图像与共同批次提示、结果对齐和同条件版本比较。
+- `python -m pytest tests -q`：122 项通过；`tests/test_evaluation.py`：19 项通过。保留一条 Starlette `TestClient` 弃用警告。
+- `npm run build --prefix frontend` 与 `npm run format:check --prefix frontend` 通过。
+- `scripts/test_evaluation_ui.py --url http://127.0.0.1:8502 --channel chrome` 通过；覆盖评估入口、覆盖率／混淆矩阵、样本筛选与图像预览、报告和对比下载、部分／不兼容回放、读取失败恢复，以及 1440px 和 390px 布局。浏览器控制台无错误。
+- 截图、报告和 JSON 保存在本地 `artifacts/ui-evaluation/`，未纳入 Git。验证使用新启动的单 worker 本地 API，端口由脚本按需选择。
+
 ## React migration — 2026-10-08
 
 Current application: React + TypeScript + Recharts frontend, FastAPI local backend, Python 3.12.13 on macOS arm64. The browser suite uses installed Chrome 154 at 1440px desktop and 390px mobile widths.

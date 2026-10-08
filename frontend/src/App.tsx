@@ -14,6 +14,7 @@ import {
   X,
   Menu,
   CheckCircle2,
+  BarChart3,
 } from "lucide-react";
 import { api } from "./api";
 import type { Incident, State } from "./types";
@@ -21,12 +22,14 @@ import { MonitorPage } from "./MonitorPage";
 import { ReviewPage } from "./ReviewPage";
 import { BaselinePage } from "./BaselinePage";
 import { SettingsPage } from "./SettingsPage";
+import { EvaluationPage } from "./EvaluationPage";
 import "./styles.css";
 
 const pages = [
   { id: "monitor", name: "监测工作台", sub: "Monitor", icon: LayoutDashboard },
   { id: "review", name: "事件复核", sub: "Evidence", icon: Files },
   { id: "baseline", name: "基线与漂移", sub: "Baseline", icon: Layers },
+  { id: "evaluation", name: "回放评估", sub: "Evaluation", icon: BarChart3 },
   { id: "settings", name: "设置与演示", sub: "Settings", icon: Settings2 },
 ];
 export default function App() {
@@ -278,6 +281,7 @@ export default function App() {
                 <ReviewPage state={state} act={act} initialId={selectedEvent} />
               )}
               {page === "baseline" && <BaselinePage state={state} act={act} />}
+              {page === "evaluation" && <EvaluationPage state={state} />}
               {page === "settings" && <SettingsPage state={state} act={act} />}
             </>
           )}

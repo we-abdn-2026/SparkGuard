@@ -166,7 +166,9 @@ class Workstation:
             if baselines and "replay" in baselines[0]["payload"]:
                 replay = baselines[0]["payload"]["replay"]
                 history.append({**session, "dataset_id": replay["config"]["dataset_id"],
-                                "fingerprint": replay["fingerprint"]})
+                                "fingerprint": replay["fingerprint"],
+                                "inspection_source": replay["config"].get("inspection_source", {
+                                    "kind": "reference_residual_demo", "provenance": "synthetic_fixture"})})
         return history
 
     def export_replay(self, session: str | None = None):
