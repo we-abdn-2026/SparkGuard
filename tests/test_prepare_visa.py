@@ -75,3 +75,20 @@ def test_preparation_failure_cleans_partial_output_and_can_retry(monkeypatch, tm
     assert (output / 'source.json').is_file()
     with pytest.raises(ValueError, match='Output exists'):
         prepare(output, 1, 1, 1)
+
+
+def test_generic_pcb_index_reads_exact_members_and_crosses_cached_chunks(monkeypatch):
+    from scripts import prepare_visa as module
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode='w') as tar:
+        for name in ['pcb1/unused', 'pcb2/Data/Images/a.jpg', 'pcb3/unused']:
+            member = tarfile.TarInfo(name); member.size = 4
+            tar.addfile(member, io.BytesIO(b'data'))
+    content = archive.getvalue()
+    origin = 850*1024**2
+    monkeypatch.setattr(module,'fetch',lambda start,size:content+(b'\0'*(size-len(content))))
+    expected = {'pcb2/Data/Images/a.jpg'}
+    index = module.index_category(expected,'pcb2')
+    assert index['pcb2/Data/Images/a.jpg']['offset'] == origin+1536
+    assert module.indexed_read(index['pcb2/Data/Images/a.jpg']['offset'],4) == b'data'
+    with pytest.raises(ValueError,match='Missing'): module.index_category({'pcb2/absent'},'pcb2')

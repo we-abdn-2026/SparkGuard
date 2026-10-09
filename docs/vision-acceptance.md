@@ -31,3 +31,21 @@ python scripts/compare_visual_methods.py --output artifacts/method-comparison-pc
 | 对齐 patch memory | 21.7% | 1.7% | 100% | 未通过 |
 
 ROI 版使用自己的正常标定阈值，因此召回提升不能解释成删背景本身的纯收益。对齐全图的最大热点在 ROI 外有 26/120 张，其中正常 15 张、缺陷 11 张；错误预览也存在背景热点。结果支持背景影响标定的假设，同时 ROI 的 25% 误报仍不达标。简单非空间记忆未解决问题；没有理由替换实时默认算法或声称完整 PatchCore 无效。近参考方向仅 4 张缺陷，分组支持也不足。
+
+## 独立最终评估协议
+
+PCB1 的异常测试图均已观察，因此新协议使用未观察的 PCB2。先按官方身份的固定 SHA 排序，每类 100 张测试图分成验证 50 张／最终 50 张；正常训练固定 40 拟合／20 标定。划分时核对全部文件摘要和归一化像素，包括已观察 PCB1；计算摘要不做最终预测或可视化。跨类别须重新拟合该类别正常图，不能报告为 PCB1 模型的零样本迁移。
+
+```sh
+python scripts/prepare_visa.py --category pcb2 --train 60 --normal 100 --anomaly 100 --output data/public-datasets/visa-pcb2-sealed
+python scripts/validate_visual_release.py partition --source data/public-datasets/visa-pcb2-sealed --protocol artifacts/pcb2-release-v1 --observed-source data/public-datasets/visa-pcb1-expanded
+python scripts/validate_visual_release.py validate --source data/public-datasets/visa-pcb2-sealed --protocol artifacts/pcb2-release-v1
+python scripts/validate_visual_release.py freeze --source data/public-datasets/visa-pcb2-sealed --protocol artifacts/pcb2-release-v1
+python scripts/validate_visual_release.py final --source data/public-datasets/visa-pcb2-sealed --protocol artifacts/pcb2-release-v1
+```
+
+验证阶段明确使用验证标签选择阈值：遍历固定模型的验证分数切点，在满足效果门槛的候选中先最小误报、再最大召回，平局按固定方法顺序选择。原正常标定结果仍保留；这是有标签的研发选择，不冒称正常数据独立决定最终阈值。若无人通过，不冻结、不消耗最终集，也不声称方法有效。
+
+冻结保存统计、正常参考、可选 ROI、阈值、代码／权重／依赖版本／划分／验证报告摘要。最终推理只加载这份统计，不重新训练或标定；全部预测完成后才拼接标签。划分或配方被修改会拒绝执行。首帧最终预测前以排他创建写入源目录的 `final-consumed.json`，换报告目录不能绕过消费记录；中断也留 `aborted` 并拒绝重试，避免选择性报告。该机制防误操作，不是对本地文件所有者的访问控制；复制数据、删除记录或隐瞒观察历史仍可能破坏独立性。新的算法迭代需要另留未观察数据。
+
+2026-10-09，同一 CPU 环境，PCB2 验证集仅 ROI PaDiM 通过阈值选择后的门槛（召回 92%、误报 8%、覆盖 100%）。冻结阈值 15.568836212158203 后，最终 100 张得到 TP/TN/FP/FN = 44/44/6/6：召回 **88%**、误报 **12%**、覆盖 **100%**，效果验收 **未通过**。召回 Wilson 95% 区间 76.2%–94.4%，误报区间 5.6%–23.8%。保留失败结论，不在同一最终集降低门槛或调整阈值。协议报告在忽略的 `artifacts/pcb2-release-v1/`，源目录已有最终集消费记录；这批最终图已观察，后续不能再次称盲测。

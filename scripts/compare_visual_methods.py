@@ -73,10 +73,14 @@ def compare(source, evaluation_ids, output, weights, *, methods=METHODS, feature
         if any(r['image'] not in em for r in training):
             report['variants'][method] = {'status': 'error', 'error': 'Normal fit/calibration alignment failed'}
             continue
-        mask = normal_roi([aligned[r['image']][0] for r in fit]) if 'roi' in method else None
-        model.fit(np.stack([em[r['image']] for r in fit]))
-        calibration_scores = [score_map(model.predict(em[r['image']])[1], mask) for r in calibration]
-        threshold = float(np.quantile(calibration_scores, .95, method='higher'))
+        try:
+            mask = normal_roi([aligned[r['image']][0] for r in fit]) if 'roi' in method else None
+            model.fit(np.stack([em[r['image']] for r in fit]))
+            calibration_scores = [score_map(model.predict(em[r['image']])[1], mask) for r in calibration]
+            threshold = float(np.quantile(calibration_scores, .95, method='higher'))
+        except (RuntimeError, ValueError, cv2.error, FloatingPointError) as exc:
+            report['variants'][method] = {'status': 'error', 'error': f'Normal fit/calibration failed: {exc}'[:2000]}
+            continue
         predictions, errors = [], []
         for r in tests:
             identity = r['image']; evidence = aligned[identity][1]
