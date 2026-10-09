@@ -14,7 +14,8 @@ def evidence_warnings(snapshot: dict[str, Any], analysis: dict[str, Any]) -> lis
         and (registration.get("shift_x", 0) ** 2 + registration.get("shift_y", 0) ** 2) ** 0.5 > 8
     )
     warnings = []
-    if (analysis["drift_type"] == "none") == analysis["drift_detected"]:
+    if (analysis["drift_detected"] and analysis["drift_type"] == "none") or (
+            not analysis["drift_detected"] and analysis["drift_type"] not in ('none', 'unknown')):
         warnings.append("模型漂移标记与原因分类相互矛盾；保留原始回答，需人工核查。")
     quality = metrics["image_quality"]
     if quality.get("contrast", 0) < 1 or not 10 < quality.get("brightness", 0) < 245:

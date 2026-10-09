@@ -24,6 +24,7 @@
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。
 - 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
+- 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用，封存标签隔离，人工未评不得补成安全，软件类别对照不称现场验收。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 
 ## 验证

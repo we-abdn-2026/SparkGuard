@@ -3,6 +3,7 @@ import { Download, RefreshCw, GitCompareArrows, BarChart3 } from "lucide-react";
 import { api, download } from "./api";
 import { Badge, ImageView, Panel } from "./components";
 import { AlignmentEvidence } from "./InspectionResults";
+import { ReviewStudyPanel } from "./ReviewStudyPanel";
 import type { InspectionSource, State } from "./types";
 import { defectLabels, driftLabels, inspectionStatuses } from "./types";
 import { cohortLabels } from "./evaluationTypes";
@@ -166,6 +167,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
           刷新报告
         </button>
       </div>
+      <ReviewStudyPanel />
       <Panel
         title="评估会话"
         eyebrow="FIXED INPUT / ANNOTATIONS"

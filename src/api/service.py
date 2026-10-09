@@ -17,6 +17,7 @@ from src.pipeline import Monitor, ROOT
 from src.datasets import DatasetStore, digest
 from src.acquisition import AcquisitionStore
 from src.composition import Composition
+from src.review_study import ReviewStudyStore
 from src.inspection.results import ResultStore, detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
@@ -47,6 +48,7 @@ class Workstation:
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
         self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
         self.composition = Composition(self.datasets, self.acquisition)
+        self.review_studies = ReviewStudyStore(self.monitor.store.path.parent / 'review-studies')
         self.preview = None
         self.preview_content: bytes | None = None
         self.preview_deadline = 0.0

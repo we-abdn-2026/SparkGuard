@@ -60,7 +60,7 @@ python scripts/start_model.py --size 4b
 
 服务只监听 loopback，关闭云能力，单模型、并发 1、4096 token 上下文。启动入口拒绝接管占用端口；Ctrl+C 关闭自己创建的服务。日志与就绪／停止记录在 `runtime/ollama-11435.{log,json}`，不作为永久在线状态。GGUF 与 Ollama blob 各保留一份，4B 至少预留约 6GB 下载／模型空间，再为视觉依赖和实验数据留余量。
 
-默认配置仍使用 1.7B，选择时把上述 `--size 4b` 改成 `--size 1.7b`，界面填写 `spark-drift:1.7b-q4`。本轮仅在当前 M4 实测 4B，未做本机两种规模收益对照，不据此改默认模型。
+默认配置仍使用 1.7B，选择时把上述 `--size 4b` 改成 `--size 1.7b`，界面填写 `spark-drift:1.7b-q4`。当前 M4 已完成两种规模的开发题库对照：4B 两路类别一致率均为 25%，1.7B 为 20%，均未达到预设门槛；没有现场收益证据，不据此改默认模型。方法、人工待评项与局限见[复核评估](review-evaluation.md)。
 
 Windows／Linux 安装官方支持 Spark 的 Ollama（至少 0.34.1），使用同一个 Python 启动入口：
 
