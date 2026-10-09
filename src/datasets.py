@@ -127,9 +127,9 @@ class DatasetStore:
             raise RuntimeError("数据集图像格式无效")
         return frame
 
-    def import_manifest(self, path: Path) -> dict:
+    def import_manifest(self, path: Path, *, lineage: dict | None = None) -> dict:
         try:
-            return self._import(path.expanduser().resolve())
+            return self._import(path.expanduser().resolve(), lineage=lineage)
         except (OSError, cv2.error, Image.DecompressionBombError) as exc:
             raise ValueError(f"导入失败：无法读取或保存数据集（{type(exc).__name__}）") from exc
 
@@ -171,7 +171,7 @@ class DatasetStore:
                 finally:
                     capture.release()
 
-    def _import(self, path: Path) -> dict:
+    def _import(self, path: Path, *, lineage: dict | None = None) -> dict:
         if not path.is_file() or path.stat().st_size > 1024 * 1024:
             raise ValueError("清单必须是存在的 JSON 文件，且不超过 1 MiB")
         manifest = Manifest.model_validate_json(path.read_bytes())
@@ -217,6 +217,10 @@ class DatasetStore:
             if any(file_digest(p) != sha for p, sha in media.items()):
                 raise ValueError("导入期间媒体发生变化，请固定文件后重试")
             records = [indexed_records[index] for index in range(len(manifest.samples))]
+            if lineage is not None:
+                if set(lineage) != {s['id'] for s in records}:
+                    raise ValueError('编排来源记录与样本不匹配')
+                records = [{**record, 'lineage': lineage[record['id']]} for record in records]
             saved = {"schema_version": 1, "name": manifest.name, "description": manifest.description,
                      "normalization": "640x480 BGR; INTER_AREA; PNG", "samples": records}
             dataset_id = digest(saved)

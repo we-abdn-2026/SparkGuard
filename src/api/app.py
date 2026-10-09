@@ -17,6 +17,7 @@ from src.evaluation import evaluate_replay, compare_replays
 from src.llm import SparkXClient
 from src.datasets import Label, Text
 from src.acquisition import acquisition_io
+from src.composition import CompositionCommand, PublishCompositionCommand
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -264,6 +265,20 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     @app.get("/api/datasets")
     def datasets(request: Request):
         return station(request).datasets.catalog()
+
+    @app.post('/api/composition/preflight')
+    def composition_preflight(command: CompositionCommand, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            return s.composition.preflight(command)
+
+    @app.post('/api/composition/publish')
+    def composition_publish(command: PublishCompositionCommand, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            result = s.composition.publish(command)
+            s.acquisition_revision += 1
+            return result
 
     @app.post("/api/datasets/import")
     def import_dataset(command: DatasetImportCommand, request: Request):

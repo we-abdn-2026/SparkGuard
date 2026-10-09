@@ -17,4 +17,16 @@
 
 本项目没有训练新的基础模型，也不把上游框架算法宣称为原创。候选创新是面向质检现场的证据组织、竞争原因复核和人工验证闭环；真实用户增益尚需实验验证。
 
+## 公开数据来源
+
+本轮通过 GitHub 和官方数据入口访问，未克隆或复制下列仓库实现代码。下载的图像与标注只用于本地实验，不随源码分发；数据许可与代码许可分别核验。
+
+| 来源与固定版本 | 核对文件／页面 | 使用方式与许可 |
+| --- | --- | --- |
+| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 原始图像与官方划分用于离线实验；数据 CC BY 4.0。本地 Lab patch 高斯基线独立编写，不复制 Spot-the-Difference 代码。 |
+| [zhangzilongc/MMR](https://github.com/zhangzilongc/MMR/tree/22d1b171687509024e6f5b53b5a5e772d653d32b) | `README.md`、`datasets/aebad_S.py`、`LICENSE-DATASET` | 仅研究 AeBAD 域偏移设计和读取约定，尚未获得数据或运行 MMR；代码 Apache-2.0、数据 CC BY 4.0。 |
+| [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2) | 数据设计、划分、下载表单与许可条款，2026-10-09 访问 | 仅评估适用性，未下载、运行或复制实现；数据 CC BY-NC-SA 4.0，官方明确不得商用。 |
+
+VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training for Anomaly Detection and Segmentation*，ECCV 2022。来源摘要、逐图文件身份和实测边界见[公开数据实验](public-data.md)。
+
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
