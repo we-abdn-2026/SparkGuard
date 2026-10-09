@@ -41,3 +41,7 @@ MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Re
 - [torchvision v0.23.0 官方权重说明](https://github.com/pytorch/vision/blob/v0.23.0/docs/source/models.rst)指出预训练权重可能受训练数据的独立条款约束。代码许可证不等同权重的商业使用授权；本轮使用固定 ImageNet 权重作本地算法实验，未将其标为 CC BY 的 VisA 数据或宣称商用授权已核验。
 
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
+
+## macOS 本地推理运行时
+
+通过 GitHub 直接读取 [ollama/ollama v0.40.2](https://github.com/ollama/ollama/tree/v0.40.2) 的 `LICENSE`、`docs/faq.mdx` 和 release 资产元数据；未克隆仓库或复制其实现。Ollama 为 MIT。独立安装脚本固定官方 `ollama-darwin.tgz` 大小 167473220 bytes 与 release 声明的 SHA-256 `e888b7637291ceb80b622c00ea067f62c86d9c50d419b3eb903032e4f1f8a4f6`，直接下载、校验并解包；归档内附带依赖许可随本地安装保留，不随源码包分发。服务配置参考官方 FAQ 的 `OLLAMA_HOST`、`OLLAMA_MODELS` 与 `OLLAMA_NO_CLOUD`；实际 Spark 模型由该版本的 llama.cpp runner 执行，不将归档包含 MLX 库视为已采用 MLX 推理。

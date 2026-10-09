@@ -42,6 +42,8 @@ class Workstation:
         self.endpoint = self.monitor.settings["model"]["endpoint"]
         self.model_connected = False
         self.model_error = ""
+        self.model_details = {}
+        self.model_checked_at = None
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
         self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
         self.composition = Composition(self.datasets, self.acquisition)
@@ -361,6 +363,7 @@ class Workstation:
             "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
             "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,
+                      "details": self.model_details, "checked_at": self.model_checked_at,
                       "error": self.model_error, "pending": m.pending is not None,
                       "review_error": m.review_error},
         }

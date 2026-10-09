@@ -511,14 +511,17 @@ class Monitor:
             if self.pending_generation != self.baseline_generation:
                 self.review_error = "Baseline changed; stale model answer was discarded."
                 return
-            self.review = result
             result["incident_id"] = self.pending_incident_id
             self.store.append(self.session, "model_review", result["created"], result)
+            self.review = result
         except Exception as exc:
             self.review_error = str(exc)
             self.review_failure = exc.evidence if isinstance(exc, ReviewFailure) else {"error": str(exc)}
             self.review_failure["incident_id"] = self.pending_incident_id
-            self.store.append(self.session, "model_error", time.time(), self.review_failure)
+            try:
+                self.store.append(self.session, "model_error", time.time(), self.review_failure)
+            except sqlite3.Error as storage_error:
+                self.review_error += f"; 失败记录也无法保存: {storage_error}"
 
     def record_assessment(self, outcome: str, note: str) -> None:
         if self.review is None:

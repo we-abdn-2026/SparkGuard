@@ -173,6 +173,25 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </Badge>
             <span className="muted small">人工复核不依赖模型</span>
           </div>
+          {s.model.connected && (
+            <dl className="fact-list">
+              <div>
+                <dt>运行时</dt>
+                <dd>Ollama {s.model.details.runtime_version}</dd>
+              </div>
+              <div>
+                <dt>架构与量化</dt>
+                <dd>
+                  {s.model.details.family} · {s.model.details.parameter_size} ·{" "}
+                  {s.model.details.quantization_level}
+                </dd>
+              </div>
+              <div>
+                <dt>权重摘要</dt>
+                <dd>{s.model.details.weight_sha256?.slice(0, 16)}…</dd>
+              </div>
+            </dl>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -208,8 +227,8 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </button>
           </form>
           <p className="muted small">
-            仅允许 loopback 地址与核验过的 Spark
-            权重。失败会保留错误，不生成模拟模型回答。
+            连接状态为上次架构与权重摘要核验结果，不代表模型已加载或推理成功。仅允许
+            loopback 地址；实际推理失败会保留错误与原始证据。
           </p>
         </Panel>
         <Panel

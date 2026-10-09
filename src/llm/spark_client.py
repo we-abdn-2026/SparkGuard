@@ -68,6 +68,10 @@ class SparkXClient:
 
     def generate(self, prompt: str, max_tokens: int = 1024,
                  temperature: float = 0.2, thinking: bool = False, **kwargs) -> str:
+        self.last_response = ""
+        self.last_thinking = ""
+        self.last_metrics = {}
+        self.last_error = ""
         if not self._initialized and not self.initialize():
             raise RuntimeError(f"Official model unavailable: {self.last_error}")
         start = time.perf_counter()
@@ -102,6 +106,8 @@ class SparkXClient:
             return text
         except (httpx.HTTPError, ValueError, RuntimeError) as exc:
             self.last_error = str(exc)
+            self.last_metrics.update(elapsed_ms=round((time.perf_counter() - start) * 1000, 2),
+                                     runtime=dict(self.details), error=self.last_error)
             raise RuntimeError(f"Local inference failed: {exc}") from exc
 
     def close(self) -> None:

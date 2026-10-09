@@ -1,7 +1,6 @@
 """Download pinned official GGUF weights and verify the published digest."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import sys
@@ -10,14 +9,8 @@ import time
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def verify(path: Path, manifest: dict) -> bool:
-    if not path.is_file() or path.stat().st_size != manifest["size"]:
-        return False
-    with path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return digest == manifest["sha256"]
+sys.path.insert(0,str(ROOT))
+from src.llm.deployment import verify_weight
 
 
 def main() -> int:
@@ -28,9 +21,7 @@ def main() -> int:
     manifest_path = ROOT / "models" / ("manifest-4b.json" if args.size == "4b" else "manifest.json")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     target = ROOT / "models" / manifest["file"]
-    if verify(target, manifest):
-        manifest["verified"] = True
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    if verify_weight(target, manifest):
         print("Verified official Spark-X2.5 weights:", manifest["sha256"])
         return 0
     if args.verify_only:
@@ -51,11 +42,9 @@ def main() -> int:
                     if time.monotonic() - last > 3:
                         print(f"{size / manifest['size']:.1%}", flush=True)
                         last = time.monotonic()
-    if not verify(part, manifest):
+    if not verify_weight(part, manifest):
         raise RuntimeError("Downloaded weights failed size/SHA-256 verification")
     part.replace(target)
-    manifest["verified"] = True
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print("Download verified.")
     return 0
 

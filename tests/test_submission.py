@@ -24,7 +24,7 @@ def workspace(tmp_path, monkeypatch):
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "docs/composition.md", "docs/public-data.md", "docs/visual-detector.md", "docs/vision-validation.md", "requirements-vision.txt",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
-        "models/manifest.json", "models/Modelfile", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
+        "models/manifest.json", "models/Modelfile", "models/runtime-macos.json", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
         destination = tmp_path / name
@@ -97,6 +97,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
         assert "docs/public-data.md" in archive.namelist()
         assert "docs/visual-detector.md" in archive.namelist()
         assert "requirements-vision.txt" in archive.namelist()
+        assert "models/runtime-macos.json" in archive.namelist()
         assert archive.testzip() is None
         assert archive.read("artifacts/benchmark.json") == before
         assert "requirements-model.txt" in archive.namelist()

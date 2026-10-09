@@ -207,6 +207,17 @@ def test_evidence_guard_allows_normal_evidence(monitor):
     }) == []
 
 
+@pytest.mark.parametrize('detected,category', [(True, 'none'), (False, 'optical')])
+def test_evidence_guard_keeps_internally_conflicting_model_answer(monitor, detected, category):
+    monitor.process(monitor.read(), "focus_change", .8)
+    analysis = {"drift_detected": detected, "drift_type": category,
+                "root_cause": "模型矛盾回答夹具", "evidence": ["清晰度下降"]}
+    warnings = evidence_warnings(monitor.snapshot(), analysis)
+    assert any("相互矛盾" in warning for warning in warnings)
+    assert any("漏报" in warning for warning in warnings)
+    assert analysis['drift_detected'] == detected and analysis['drift_type'] == category
+
+
 def test_client_rejects_spark_label_with_wrong_weights(monkeypatch):
     client = SparkXClient()
     monkeypatch.setattr(client, "_request", lambda *args, **kwargs: {

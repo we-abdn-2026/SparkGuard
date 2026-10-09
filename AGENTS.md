@@ -22,6 +22,7 @@
 - 实时视觉：`src/inspection/runtime.py`、`frontend/src/VisionPanel.tsx`；独立进程、单帧在途、超时终止与显式重载，不回退代理；模型切换清除基线，暂停允许已提交帧完成留证；`scripts/serve_acceptance.py` 为独立临时数据库验收入口。
 - 外部质检：`src/inspection/results.py`、`docs/inspection-results.md`；按样本和图像摘要对齐，缺失／失败／超时不得回退代理或补成正常。
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。
+- 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 

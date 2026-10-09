@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import time
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -498,11 +499,15 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         except (ValueError, RuntimeError) as exc:
             with s.lock:
                 s.model_connected = False
+                s.model_details = {}
+                s.model_checked_at = time.time()
                 s.model_error = str(exc)
             raise
         with s.lock:
             s.model, s.endpoint = command.name, command.endpoint
             s.model_connected, s.model_error = True, ""
+            s.model_details = dict(client.details)
+            s.model_checked_at = time.time()
         return {"ok": True}
 
     @app.post("/api/sessions/{session}/incidents/{event_id}/review")

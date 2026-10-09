@@ -66,3 +66,26 @@ def test_model_receives_selected_event_snapshot(monitor, monkeypatch):
     assert failure["incident_id"] == event["id"]
     assert "offline" in failure["error"]
     assert monitor.review is None
+
+
+def test_review_is_not_published_when_storage_and_error_journal_fail(monitor):
+    monitor.process(monitor.read(), "focus_change", .8)
+    incident = monitor.store.events(monitor.session, kind="incident")[0]["id"]
+    monitor.pending_incident_id = incident
+    monitor.pending_generation = monitor.baseline_generation
+    monitor.pending = Future()
+    monitor.pending.set_result({"created": 1, "review_id": "fixture-only"})
+    with monitor.store.connect() as db:
+        db.execute("""CREATE TRIGGER fail_review BEFORE INSERT ON events
+                      BEGIN SELECT RAISE(ABORT, 'storage failure fixture'); END""")
+    monitor.poll_review()
+    assert monitor.review is None and monitor.pending is None
+    assert "失败记录也无法保存" in monitor.review_error
+    assert monitor.review_failure["incident_id"] == incident
+    assert not monitor.store.events(monitor.session, kind="model_review")
+    with monitor.store.connect() as db: db.execute('DROP TRIGGER fail_review')
+    monitor.pending = Future()
+    monitor.pending.set_result({"created": 2, "review_id": "retry-fixture-only"})
+    monitor.poll_review()
+    assert monitor.review['review_id'] == 'retry-fixture-only'
+    assert len(monitor.store.events(monitor.session, kind="model_review")) == 1

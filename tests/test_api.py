@@ -63,6 +63,25 @@ def test_validation_origin_and_model_failure(client):
     assert client.get('/api/health', headers={'host': 'evil.test'}).status_code == 400
 
 
+def test_model_metadata_is_last_probe_evidence_and_clears_on_rejection(client, monkeypatch):
+    class ClientFixture:
+        details = {'family': 'spark2_5', 'weight_sha256': 'fixture', 'runtime_version': 'fixture'}
+        def __init__(self, *args, **kwargs): pass
+        def initialize(self): return True
+    monkeypatch.setattr('src.api.app.SparkXClient', ClientFixture)
+    assert client.post('/api/model/connect', json={'name': 'spark-drift:4b-q4',
+                       'endpoint': 'http://127.0.0.1:11435'}).status_code == 200
+    state = client.get('/api/state').json()['model']
+    assert state['connected'] and state['details'] == ClientFixture.details
+    assert state['checked_at'] and not state['pending']
+    def fail(*args, **kwargs): raise ValueError('rejected fixture')
+    monkeypatch.setattr('src.api.app.SparkXClient', fail)
+    assert client.post('/api/model/connect', json={'name': 'spark-drift:4b-q4',
+                       'endpoint': 'http://127.0.0.1:11435'}).status_code == 400
+    state = client.get('/api/state').json()['model']
+    assert not state['connected'] and state['details'] == {} and state['error']
+
+
 def test_capture_error_does_not_return_normal(client, monkeypatch):
     station = client.app.state.station
     previous = client.get('/api/state').json()['latest']

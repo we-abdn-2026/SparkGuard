@@ -1,5 +1,37 @@
 # Implementation Verification
 
+## M4 本地 4B 部署与真实复核贯通 — 2026-10-09
+
+验证环境：Apple M4、24GiB 统一内存、macOS 26.6 arm64、Python 3.12、Ollama 0.40.2、Chrome 155.0.8059.39。官方 4B Q4_K_M 下载字节与固定 manifest 的大小／SHA-256 一致，归档与安装文件通过校验。`/api/show` 核验 `spark2_5`、4.1B、Q4_K_M 与官方 blob，`/api/ps` 核验 4096 上下文和 2,787,995,810 bytes 驻留。
+
+使用 VisA PCB1 已观察公开图像生成重复 MJPG 视频，实际执行独立 CPU ResNet18／PaDiM 和本机 Spark。无真实摄像头、现场原因真值或新增盲测集；同一冻结事件重复调用只验工程。默认运行数据库、已消费 PCB2 最终集和历史基准均未改写。
+
+- `.venv/bin/python -m pytest tests -q`：259 项通过，保留一条 Starlette 上游弃用警告；React 生产构建、格式与 diff 检查通过。新增测试覆盖坏权重／静态标记无效、归档链接越界、占用端口拒绝、失败不复用旧回答、复核存储失败恢复、元数据失效与模型内部矛盾。打包包含运行时来源清单，不含二进制／权重／数据库；未重建历史 PPT。
+- 首次结构化复核 10.30 秒，加载 2.80 秒，输出 31.93 token/s；属于单次首次加载记录，不能作为冷启动分布。
+- `scripts/validate_local_review.py` 调用前冻结门槛：≥3 次结构化成功，每次 ≤30 秒且视觉采集增长 ≥1 帧；状态接口 p95 ≤1 秒；权重／4096 上下文一致；失败不得生成成功记录，恢复后可重试；人工结论／冻结事件／导出一致且服务重启可读。
+- 实测三次 8.65／7.73／7.74 秒，帧增长 12／11／10，状态接口 p95 11.68ms；观察到的视觉提交至结果耗时约 26–37ms（轮询重复采样，不作为独立帧延迟分布）。上述工程门槛通过。
+- 前台服务退出实测：Ctrl+C 后应用 8503／模型 11435 端口关闭，模型 receipt 标记 `stopped`；权重与运行包保留，重新启动无需下载。
+- HTTP 故障为显式测试注入：loopback 中继转发真实服务元数据，推理请求返回 503；保存 `model_error`、冻结快照与提示词，无假答案；回到真实端点后成功复核。没有切断物理网络或终止真实模型服务来模拟故障。
+- 整机可用内存最低约 4.0GiB，swap 当时约 22.6–23.1GiB；既有其他应用负载未关闭，不把变化归因于模型。只报告短时容量与并行表现，不证明长期稳定、峰值独占资源或功耗。
+- Chrome 真实复核通过合成事件桌面／手机流程；`scripts/test_visual_live_ui.py --model-review` 通过公开 PCB 图像的真实 PaDiM → Spark → 人工记录 → 事件 JSON 下载，保留姿态拒绝及下一帧恢复。公开图像桌面、390px 复核截图与手机模型配置区域已实际查看；控制台无错误，无横向文档溢出。
+- 实测模型曾在配准响应 0.2 时选机械变化，另一次 `drift_detected=true` 但分类为 `none`；保留原始输出，新增内部矛盾提示和漏报核查，不改写为正确原因。没有原因准确率或用户收益验收。
+
+复现需已准备 `artifacts/pose-study-pcb1/manifest.json` 及 `data/models/padim-pcb1-aligned-runtime`，按[视觉接入](vision-validation.md)生成；保持独立模型服务运行：
+
+```sh
+python scripts/start_model.py --size 4b
+# 另一个终端：必须使用新输出目录
+python scripts/validate_local_review.py --output artifacts/local-review-new
+# 浏览器使用独立临时 DB，完成后关闭服务
+python scripts/serve_acceptance.py --port 8503
+# 再另一个终端
+python scripts/test_visual_live_ui.py --url http://127.0.0.1:8503 \
+  --model data/models/padim-pcb1-aligned-runtime --model-review \
+  --output artifacts/ui-public-review-new
+```
+
+本轮完整资源与门槛报告位于忽略目录 `artifacts/local-review-4b-verified/`；真实公开图像浏览器证据在 `artifacts/ui-local-public-review/`，最终合成场景真实 4B 回归在 `artifacts/ui-local-spark4b-verified/`。首次加载证据为 `artifacts/local-spark4b-smoke.json`。测试夹具、公开图像和现场证据分别保留，不把本轮短时工程通过当成生产验收。
+
 ## Isolated live visual inference — 2026-10-09
 
 macOS arm64、Python 3.12、torch 2.8.0、torchvision 0.23.0、Chrome 155.0.8059.39。最终后端 233 项通过，保留一条 Starlette 上游弃用警告；实时专项 7 项覆盖独立进程、协议拒绝、进程退出、超时终止、显式重载边界、单帧在途、查询响应、暂停、模型快照隔离、逐帧恢复、基线失败保留旧版本与关闭清理。后续观测与模型方法摘要分别留存；模型统计归档展开大小限制及重复拟合／标定身份拒绝已纳入最终实现。

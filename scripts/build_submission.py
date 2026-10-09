@@ -103,7 +103,7 @@ def submission_files() -> list[Path]:
         "docs/sources/spark-official-readme.md", "docs/sources/spark-gguf-files.json",
         "docs/sources/spark-4b-gguf-files.json",
         "models/manifest.json", "models/manifest-4b.json", "models/Modelfile",
-        "models/Modelfile-4b", "artifacts/ui-test.json",
+        "models/Modelfile-4b", "models/runtime-macos.json", "artifacts/ui-test.json",
         "artifacts/thinking-comparison.json", "artifacts/thinking-comparison-2048-failures.json",
         "artifacts/device-camera.json",
     ]
@@ -258,7 +258,8 @@ def main():
     block(slide, 8.0, 1.65, 4.5, 4.8, "E5ECEB")
     text(slide, "真实性链路", 8.35, 2.0, 3.8, .55, 25, True, TEAL)
     source_status = "仓库版本：见基准清单" if manifest.get("revision") else "模型来源清单待提供"
-    sha_status = "清单标记 SHA-256 已核验" if manifest.get("verified") is True else "SHA-256 核验待完成"
+    sha_status = ("历史基准权重摘要与清单一致" if runtime.get("weight_sha256") == manifest.get("sha256")
+                  and manifest.get("sha256") else "基准权重摘要核验待完成")
     ps_status = "基准含 /api/ps 运行记录" if loaded else "/api/ps 记录待提供"
     text(slide, f"{source_status}\n{sha_status}\n{ps_status}\n原始响应与计时：见基准", 8.35, 2.9, 3.8, 3, 20)
     sha = manifest.get("sha256")

@@ -18,6 +18,9 @@ def main():
     parser.add_argument('--model', type=Path, default=ROOT / 'data/models/padim-pcb1-aligned')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'artifacts/pose-study-pcb1/manifest.json')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-visual-live')
+    parser.add_argument('--model-review', action='store_true', help='Requires real local Spark; never uses a response fixture')
+    parser.add_argument('--spark-model', default='spark-drift:4b-q4')
+    parser.add_argument('--endpoint', default='http://127.0.0.1:11435')
     args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
     declared = json.loads(args.manifest.read_bytes())
     reference = cv2.imread(str(args.manifest.parent / declared['samples'][0]['path']))
@@ -84,6 +87,38 @@ def main():
         assert not errors, errors
         evidence = page.request.get(args.url + '/api/export').json()
         (args.output/'evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2))
+        if args.model_review:
+            page.set_viewport_size({'width':1440,'height':1100})
+            current = page.request.get(args.url + '/api/state').json()
+            event = page.request.post(args.url + '/api/capture',data={'action':'bookmark'}).json()['id']
+            event_url = args.url + f"/api/sessions/{current['session']}/incidents/{event}"
+            frozen = page.request.get(event_url).json()['event']
+            assert frozen['payload']['snapshot']['inspection_source']['kind'] == 'local_visual'
+            page.goto(args.url + '/#settings')
+            page.get_by_label('模型名称',exact=True).fill(args.spark_model)
+            page.get_by_label('本地服务',exact=True).fill(args.endpoint)
+            page.get_by_role('button',name='核验连接',exact=True).click()
+            expect(page.get_by_text('官方模型已连接',exact=True)).to_be_visible(timeout=15000)
+            page.goto(args.url + '/#review')
+            page.get_by_role('button',name='请求模型复核',exact=True).click()
+            page.get_by_text('竞争解释与验证',exact=True).wait_for(timeout=180000)
+            page.get_by_label('复核记录',exact=True).fill('公开图像真实视觉与语言模型推理；没有现场原因真值，记录证据不足。')
+            page.get_by_role('button',name='记录人工复核',exact=True).click()
+            expect(page.get_by_text('已记录：证据不足',exact=True)).to_be_visible()
+            with page.expect_download() as downloaded:
+                page.get_by_role('button',name='导出事件证据',exact=True).click()
+            downloaded.value.save_as(args.output/'real-model-incident.json')
+            bundle = json.loads((args.output/'real-model-incident.json').read_bytes())
+            assert bundle['event'] == frozen and bundle['assessments'] and bundle['reviews']
+            result = bundle['reviews'][-1]['payload']
+            assert result['snapshot'] == frozen['payload']['snapshot']
+            assert result['provenance'] == 'local_official_model' and result['inference']['runtime']['weight_sha256']
+            page.locator('.toast').wait_for(state='detached')
+            page.screenshot(path=str(args.output/'real-review-desktop.png'),full_page=True)
+            page.set_viewport_size({'width':390,'height':844})
+            page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.screenshot(path=str(args.output/'real-review-mobile.png'),full_page=True)
         # End-of-video preserves the last observation and explicitly pauses acquisition.
         ended = page.request.post(args.url + '/api/capture',data={'action':'sample'})
         assert ended.status == 409
@@ -107,7 +142,8 @@ def main():
         assert page.request.post(args.url + '/api/baseline',data={'count':20}).ok
         report = {'scope':'Actual ResNet18/PaDiM process; generated MJPG from public images, repeated baseline frames and synthetic blank; no physical camera or factory validation',
                   'checks':['model load','visual baseline','live video frame identity','alignment rejection remains unavailable','next-frame recovery','null confidence','continuous inference across navigation','video EOF pauses capture','model switch resets baseline','desktop/390px layout'],
-                  'statuses':[r['status'] for r in records],'console_errors':errors}
+                  'statuses':[r['status'] for r in records],'console_errors':errors,
+                  'real_spark_review':args.model_review}
         (args.output/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
         browser.close(); print(json.dumps(report,ensure_ascii=False))
 
