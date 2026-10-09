@@ -57,6 +57,8 @@ python scripts/run_padim.py --output artifacts/padim-visa-pcb1
 
 ## 权重与验证
 
+后续扩展到新增 120 张原图，两个姿态组都包含正常与缺陷：原图模型召回 95%、误报 58.3%，对齐模型召回 50%、误报 3.3%。两版仍不推荐为生产默认。新样本排除、姿态分组与固定旋转配对见[视觉验证](vision-validation.md)；上文 80 张保留为初始实验记录。
+
 官方 URL：`https://download.pytorch.org/models/resnet18-f37072fd.pth`。固定完整 SHA-256：`f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec`。下载失败清理临时文件，加载前重验摘要，并使用 `torch.load(weights_only=True)`；既有损坏权重拒绝覆盖。运行实验不会隐式联网下载权重。
 
 ```sh

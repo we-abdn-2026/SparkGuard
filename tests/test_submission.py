@@ -22,7 +22,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 def workspace(tmp_path, monkeypatch):
     for name in [
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
-        "docs/composition.md", "docs/public-data.md", "docs/visual-detector.md", "requirements-vision.txt",
+        "docs/composition.md", "docs/public-data.md", "docs/visual-detector.md", "docs/vision-validation.md", "requirements-vision.txt",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
         "models/manifest.json", "models/Modelfile", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",

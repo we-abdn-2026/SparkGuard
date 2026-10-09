@@ -1,5 +1,9 @@
 # Implementation Verification
 
+## Expanded pose study — 2026-10-09
+
+macOS arm64、Python 3.12、ResNet18／PaDiM CPU。后端 222 项通过，保留 Starlette 上游弃用警告；姿态与统计加载专项 3 项，联合视觉专项 9 项通过。新增 120 张原图按身份和归一化像素排除此前观察与训练样本，两个姿态组均包含正常和缺陷。固定参数下原图模型召回 95%、误报 58.3%；对齐模型召回 50%、误报 3.3%。固定 180° 配对变换引起 33／3 个判定翻转，不作为额外独立样本。没有测试阈值调整、相机采集或现场验收。报告及复现步骤见[视觉验证](vision-validation.md)。
+
 ## PaDiM anomaly results and pose alignment — 2026-10-09
 
 验证环境为 macOS arm64、Python 3.12、torch 2.8.0、torchvision 0.23.0 和 Chrome 155.0.8059.39。在本机执行 ResNet18／PaDiM CPU 推理，输入为 VisA PCB1 真实公开图像；没有打开真实摄像头、执行 Spark 语言模型推理或连接产线。

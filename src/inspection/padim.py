@@ -67,3 +67,19 @@ class PaDiM:
 
     def save(self, path):
         np.savez_compressed(path, mean=self.mean, precision=self.precision)
+
+    @classmethod
+    def load(cls, path):
+        with np.load(path, allow_pickle=False) as document:
+            if set(document.files) != {'mean', 'precision'}:
+                raise ValueError('PaDiM 模型统计字段无效')
+            mean, precision = document['mean'], document['precision']
+        if (mean.ndim != 3 or precision.shape != (*mean.shape, mean.shape[-1])
+                or not 1 <= mean.shape[-1] <= 100 or mean.size > 56 * 56 * 100
+                or not np.isfinite(mean).all() or not np.isfinite(precision).all()
+                or not np.allclose(precision, precision.swapaxes(-1, -2), rtol=1e-4, atol=1e-4)):
+            raise ValueError('PaDiM 模型统计尺寸、有限值或对称性无效')
+        np.linalg.cholesky(precision)
+        model = cls()
+        model.mean, model.precision = mean, precision
+        return model

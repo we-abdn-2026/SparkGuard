@@ -86,6 +86,7 @@ python scripts/test_ui.py --url http://127.0.0.1:8501 --channel chrome
 - [跨批次数据集编排](docs/composition.md)
 - [公开数据实验与验证边界](docs/public-data.md)
 - [PaDiM 离线检测与姿态对齐](docs/visual-detector.md)
+- [姿态验证、成像条件与实时接入](docs/vision-validation.md)
 - [界面与交互设计](docs/ui-design.md)
 - [部署与故障排查](docs/deployment.md)
 - [验证记录与已知限制](docs/verification.md)
