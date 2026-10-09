@@ -305,11 +305,14 @@ def test_ambient_darkening_never_reflects_black(image):
 
 
 def test_dark_capture_cannot_be_used_as_baseline(monitor, monkeypatch):
+    previous = monitor.baseline
+    generation = monitor.baseline_generation
     monkeypatch.setattr(monitor, "read", lambda: np.zeros((480, 640, 3), dtype=np.uint8))
     with pytest.raises(CalibrationError) as error:
         monitor.calibrate()
     assert error.value.metrics["brightness"] == 0
-    assert monitor.baseline is None
+    assert monitor.baseline is previous
+    assert monitor.baseline_generation == generation
 
 
 def test_mechanical_answer_requires_reliable_registration(monitor):

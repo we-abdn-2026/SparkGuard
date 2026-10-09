@@ -157,11 +157,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             if s.replay is not None:
                 raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
             s.running = False
-            try:
-                s.monitor.calibrate(command.count, command.note)
-            except (RuntimeError, ValueError) as exc:
-                s.monitor.capture_error = str(exc)
-                raise
+            s.monitor.calibrate(command.count, command.note)
         return {"ok": True}
 
     @app.delete("/api/baseline")
@@ -276,15 +272,39 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
 
     @app.get("/api/sessions/{session}/incidents")
     def incidents(session: str, request: Request):
-        store = station(request).monitor.store
-        assessments = {e["payload"]["incident_id"]: e["payload"]
-                       for e in store.events(session, limit=10000, kind="incident_assessment")}
-        events = store.events(session, limit=200, kind="incident")
-        return [{"id": e["id"], "created": e["created"], "frame": e["payload"]["frame"],
-                 "source": e["payload"]["source"], "injected": e["payload"]["injected"],
-                 "drift_type": e["payload"]["rule_report"]["drift_type"],
-                 "baseline_generation": e["payload"]["baseline_generation"],
-                 "assessment": assessments.get(e["id"])} for e in reversed(events)]
+        s = station(request)
+        with s.lock:
+            store = s.monitor.store
+            assessments = {e["payload"]["incident_id"]: e["payload"]
+                           for e in store.events(session, limit=10000, kind="incident_assessment")}
+            lifecycle = lifecycle_events(store, session)
+            events = store.events(session, limit=200, kind="incident")
+            return [{"id": e["id"], "created": e["created"], "frame": e["payload"]["frame"],
+                     "source": e["payload"]["source"], "injected": e["payload"]["injected"],
+                     "drift_type": e["payload"]["rule_report"]["drift_type"],
+                     "baseline_generation": e["payload"]["baseline_generation"],
+                     "trigger": e["payload"]["trigger"],
+                     "lifecycle": incident_lifecycle(s, session, e, lifecycle),
+                     "assessment": assessments.get(e["id"])} for e in reversed(events)]
+
+    def lifecycle_events(store, session: str):
+        events = [*store.events(session, limit=10000, kind="incident_recovered"),
+                  *store.events(session, limit=10000, kind="incident_closed")]
+        return sorted(events, key=lambda e: e["id"])
+
+    def incident_lifecycle(s: Workstation, session: str, event: dict, lifecycle: list):
+        related = [e for e in lifecycle if e["payload"]["incident_id"] == event["id"]]
+        if related:
+            latest = related[-1]
+            return {"state": "recovered" if latest["kind"] == "incident_recovered" else "closed",
+                    "reason": latest["payload"]["reason"], "frame": latest["payload"]["frame"],
+                    "created": latest["created"]}
+        if event["payload"]["trigger"] == "operator_bookmark":
+            return {"state": "bookmark"}
+        alert = s.monitor.alerts.snapshot()
+        active = (session == s.monitor.session and alert["active"] and
+                  alert["episode"]["incident_id"] == event["id"])
+        return {"state": "active" if active else "unresolved"}
 
     def bundle(s: Workstation, session: str, event_id: int):
         store = s.monitor.store
@@ -296,13 +316,19 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             raise HTTPException(404, "Not an incident")
         related = {kind: [e for e in store.events(session, limit=10000, kind=kind)
                           if e["payload"].get("incident_id") == event_id]
-                   for kind in ("incident_assessment", "model_review", "model_error")}
+                   for kind in ("incident_assessment", "model_review", "model_error", "incident_updated")}
+        lifecycle = lifecycle_events(store, session)
         return {"event": event, "assessments": related["incident_assessment"],
-                "reviews": related["model_review"], "errors": related["model_error"]}
+                "reviews": related["model_review"], "errors": related["model_error"],
+                "updates": related["incident_updated"],
+                "lifecycle": incident_lifecycle(s, session, event, lifecycle),
+                "lifecycle_events": [e for e in lifecycle if e["payload"]["incident_id"] == event_id]}
 
     @app.get("/api/sessions/{session}/incidents/{event_id}")
     def incident(session: str, event_id: int, request: Request):
-        return bundle(station(request), session, event_id)
+        s = station(request)
+        with s.lock:
+            return bundle(s, session, event_id)
 
     @app.post("/api/sessions/{session}/incidents/{event_id}/assessment")
     def assessment(session: str, event_id: int, command: AssessmentCommand, request: Request):

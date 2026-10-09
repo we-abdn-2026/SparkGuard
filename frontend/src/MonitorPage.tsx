@@ -13,6 +13,7 @@ import { Badge, ImageView, Metric, Panel, Trend } from "./components";
 import { driftLabels, metrics, scenarios, stamp } from "./types";
 import type { State, Incident } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
+import { AlertEvidence } from "./AlertEvidence";
 
 export type Act = (
   path: string,
@@ -282,6 +283,7 @@ export function MonitorPage({
               availability={latest?.detection_availability}
             />
           </Panel>
+          <AlertEvidence alert={s.alert} ready={ready} />
           <Panel
             title="待复核事件"
             eyebrow="REVIEW QUEUE"

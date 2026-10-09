@@ -75,16 +75,24 @@ def main():
             expect(page.locator('.observation-status')).to_have_class('observation-status warning')
         screenshot('unavailable-desktop.png')
         navigate('事件复核')
-        expect(page.locator('.inspection-evidence')).to_contain_text('合成测试：推理失败')
+        expect(page.locator('.inspection-evidence')).to_contain_text('检测状态缺失')
+        expect(page.get_by_text('合成测试：推理失败', exact=False)).to_be_visible()
         expect(page.get_by_role('button', name='请求模型复核', exact=True)).to_be_disabled()
         with page.expect_download() as download:
             page.get_by_role('button', name='导出事件证据', exact=True).click()
         event_path = args.output / 'event.json'
         download.value.save_as(str(event_path))
-        event = json.loads(event_path.read_text())['event']['payload']
-        assert event['detection']['status'] == 'error'
+        bundle = json.loads(event_path.read_text())
+        event = bundle['event']['payload']
+        assert event['detection']['status'] == 'missing'
+        assert [update['payload']['detection']['status'] for update in bundle['updates']] == ['timeout', 'error']
+        assert bundle['updates'][-1]['payload']['detection']['metadata']['result']['error'] == '合成测试：推理失败'
+        session = page.request.get(args.url + '/api/state').json()['session']
+        assert len(page.request.get(args.url + f'/api/sessions/{session}/incidents').json()) == 1
         assert event['inspection_source']['result_id'] == result_id
         assert '合成测试' not in json.dumps(event['snapshot'], ensure_ascii=False)
+        assert all('合成测试' not in json.dumps(update['payload']['snapshot'], ensure_ascii=False)
+                   for update in bundle['updates'])
         screenshot('review-desktop.png')
         navigate('监测工作台')
         page.get_by_role('button', name='采样一帧', exact=True).click()
@@ -132,7 +140,7 @@ def main():
         assert not errors, errors
         report = {'observed': time.time(), 'scope': 'Synthetic images and predictions; no model or camera',
                   'checks': ['UI import and aligned sample preview', 'missing/timeout/error stay unavailable',
-                             'frozen failure event and isolated model snapshot', 'high-confidence NG',
+                             'frozen missing event, additive failure evidence and isolated model snapshots', 'high-confidence NG',
                              'active version selection and result read failure/recovery',
                              'full package export', 'explicit proxy switch and historical evidence',
                              '390px monitor/settings layout'], 'result_id': result_id, 'console_errors': errors}

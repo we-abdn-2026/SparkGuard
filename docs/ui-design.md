@@ -12,6 +12,8 @@ Spark Guard 使用 React、TypeScript 与 Recharts 实现本地工业视觉旁�
 
 默认合成 PCB 无需摄像头或模型。图像由 DummyCamera 生成，指标由真实视觉链路计算；没有伪造的模型输出。故障保留错误，窗口预热保留“证据不足”，重建基线不会改写历史事件。
 
+监测与基线页面展示告警周期、连续异常与恢复计数；基线页面另列逐帧质量门和拒绝原因，失败保留旧基线。事件详情区分初始冻结证据、周期内新增证据、规则恢复和切换导致的终止，人工结论单独保留。见[基线与告警可靠性](reliability.md)。
+
 ## 前后端职责
 
 - React 管理页面、表单、筛选、图像放大与图表交互；约 900ms 轮询状态，事件详情约 1.5s 刷新。离线时保留最后数据并明确提示可能过期。
@@ -49,3 +51,5 @@ Spark Guard 使用 React、TypeScript 与 Recharts 实现本地工业视觉旁�
 ## 验收
 
 `tests/test_api.py` 验证 API、采集生命周期、事件与错误边界；`scripts/test_ui.py` 验证真实浏览器交互、下载和 390px 布局。默认浏览器验收不调用模型，真实模型须显式传入 `--model-review`。新证据写入 `artifacts/ui-react/`，不覆盖历史 Windows 模型截图。
+
+基线与告警专项使用 `scripts/test_reliability_ui.py`，覆盖候选拒绝、旧基线保留、周期去重、连续恢复、新增证据导出、视频结束和检测缺失；证据写入 `artifacts/ui-reliability/`。

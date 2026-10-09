@@ -1,5 +1,17 @@
 # Implementation Verification
 
+## Baseline and alert reliability — 2026-10-09
+
+验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。输入为合成 PCB、生成的 MJPG 视频与脚本检测结果；没有执行真实摄像头采集或模型推理。
+
+- `.venv/bin/python -m pytest tests -q`：150 项通过，保留一条 Starlette `TestClient` 上游弃用警告。覆盖单帧过暗／过曝／无纹理、尺寸不一致、采集／编码／检测失败、基线原子发布、SQLite 写入故障、告警类型抖动、恢复中断、不可用窗口、人工标记隔离和重启后的历史恢复证据。
+- `npm run build --prefix frontend` 和 `npm run format:check --prefix frontend` 通过。
+- `scripts/test_reliability_ui.py` 验证基线拒绝后保留旧版本、告警去重、连续恢复、检测不可用、事件新增／恢复证据导出和 1440px／390px 布局。使用独立临时数据库与本地单 worker 服务，未覆盖运行数据库。
+- 原工作台、检测结果接入、回放评估、样本管理四组浏览器脚本回归通过，控制台无错误。新增证据与终止／恢复记录按事件顺序展示；桌面复核与手机基线截图已实际查看，并修复拒绝详情横向挤压和旧成功提示残留。
+- 当前截图与 JSON 位于本地 `artifacts/ui-reliability/`，回归证据位于 `artifacts/ui-reliability-{regression,inspection,evaluation,dataset}/`，均未纳入 Git。机制及复现命令见[基线与告警可靠性](reliability.md)。
+
+SQLite 失败通过测试触发器注入，未验证真实断电、磁盘耐久性、产线误报或不同采样率下的恢复时间。逐帧质量门也不证明基线稳定或产品正常。
+
 ## External inspection results — 2026-10-08
 
 验证环境为 macOS arm64、Python 3.12 和本机 Chrome。输入为合成 PCB 图像与人工构造的检测结果文件，没有执行真实缺陷模型、摄像头采集或产线准确率评估。

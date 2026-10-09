@@ -1,11 +1,13 @@
 """Local measurement pipeline. Model review never controls a physical device."""
 
 from collections import deque
+from copy import deepcopy
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict
 import base64
 import hashlib
 import json
+import sqlite3
 from pathlib import Path
 import threading
 import time
@@ -21,6 +23,7 @@ from src.llm import SparkXClient, ResponseParser
 from src.llm.schema import ANALYSIS_SCHEMA
 from src.llm.evidence_guard import evidence_warnings
 from src.monitoring import DetectionRecord, DriftDetector
+from src.monitoring.alert_tracker import AlertTracker
 from src.storage import EvidenceStore
 from src.config import load_settings
 
@@ -154,7 +157,8 @@ class Monitor:
         self.pending_generation = 0
         self.pending_incident_id: int | None = None
         self.previous_frame: np.ndarray | None = None
-        self.incident_signature = None
+        self.alerts = AlertTracker(self.settings["monitoring"]["alert_recovery_samples"])
+        self.baseline_attempt: dict[str, Any] | None = None
         self.inspection_source = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
 
     def open_source(self, mode: str, device: int = 0, video: Path | None = None,
@@ -167,13 +171,28 @@ class Monitor:
         if not candidate.open():
             candidate.close()
             raise RuntimeError("Cannot open the selected camera/video source")
+        try:
+            self.reset_baseline("source_changed")
+        except Exception:
+            candidate.close()
+            raise
         if self.camera:
             self.camera.close()
         self.camera = candidate
         self.source = mode
-        self.reset_baseline()
 
-    def reset_baseline(self) -> None:
+    def alert_closure(self, reason: str) -> list[tuple[str, float, dict]]:
+        if not self.alerts.active:
+            return []
+        return [("incident_closed", time.time(), {**self.alerts.snapshot(),
+                 "incident_id": self.alerts.episode["incident_id"], "reason": reason,
+                 "frame": self.frame_count, "baseline_generation": self.baseline_generation})]
+
+    def reset_baseline(self, reason: str = "baseline_reset") -> None:
+        self.store.append_many(self.session, self.alert_closure(reason))
+        self._clear_baseline()
+
+    def _clear_baseline(self) -> None:
         self.baseline_generation += 1
         self.baseline = None
         self.baseline_frame = None
@@ -185,7 +204,8 @@ class Monitor:
         self.capture_error = ""
         self.assessment = None
         self.previous_frame = None
-        self.incident_signature = None
+        self.alerts = AlertTracker(self.settings["monitoring"]["alert_recovery_samples"])
+        self.baseline_attempt = None
         self.history.clear()
         self.reference_gray = None
         self.detector = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
@@ -202,8 +222,12 @@ class Monitor:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if self.reference_gray is None:
             self.reference_gray = gray.copy()
+        return self._reference_detection(gray, self.reference_gray)
+
+    @staticmethod
+    def _reference_detection(gray: np.ndarray, reference: np.ndarray) -> DetectionRecord:
         # Full-frame reference residual is a demo proxy, not a trained defect classifier.
-        delta = float(np.mean(cv2.absdiff(gray, self.reference_gray))) / 255
+        delta = float(np.mean(cv2.absdiff(gray, reference))) / 255
         score = float(np.clip(1 - delta * 4, 0, 1))
         return DetectionRecord(time.time(), score >= 0.75, score, score < 0.75,
                                {"detector": "reference_residual_demo", "residual": delta})
@@ -220,38 +244,87 @@ class Monitor:
             raise ValueError("外部基线结果必须逐样本对齐且全部成功")
         if self.inspection_source["kind"] == "external_results" and reference_records is None:
             raise ValueError("外部检测模式必须提供基线检测结果")
-        images, records, sample_metrics = [], [], []
-        self.reset_baseline()
-        for index in range(count):
-            image = self.read() if reference_images is None else reference_images[index]
-            images.append(image)
-            records.append(self.detection(image) if reference_records is None else reference_records[index])
-            sample_metrics.append(self.detector.image_analyzer.analyze(image).to_dict())
-        baseline_quality = self.detector.image_analyzer.set_baseline(images)
-        if baseline_quality.contrast < 1 or not 10 < baseline_quality.brightness < 245:
-            self.reference_gray = None
-            raise CalibrationError(
-                "基线过暗、过曝或缺少纹理；检查镜头遮挡、曝光与工位取景后重新采集。",
-                baseline_quality.to_dict(),
-            )
-        self.detector.set_baseline(images, records)
-        self.baseline_frame = images[0].copy()
-        self.last_frame = images[-1].copy()
-        ok, encoded = cv2.imencode(".png", images[0])
-        if not ok:
-            raise RuntimeError("Unable to encode baseline")
-        self.baseline = {
+        images, records, sample_metrics, rejected = [], [], [], []
+        candidate = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
+        attempt = {"created": time.time(), "requested_samples": count, "valid_samples": 0,
+                   "rejected_samples": rejected, "status": "rejected", "error": "",
+                   "retained_generation": self.baseline_generation if self.baseline else None}
+        try:
+            for index in range(count):
+                image = self.read() if reference_images is None else reference_images[index]
+                if image is None or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3 or not image.size:
+                    raise ValueError("Baseline requires non-empty uint8 BGR images")
+                if images and image.shape != images[0].shape:
+                    raise ValueError("Baseline frame dimensions must match")
+                image = image.copy()
+                quality = candidate.image_analyzer.analyze(image).to_dict()
+                reasons = []
+                if not all(np.isfinite(value) for value in quality.values()):
+                    reasons.append("non_finite_metrics")
+                if quality["brightness"] <= 10:
+                    reasons.append("underexposure")
+                if quality["brightness"] >= 245:
+                    reasons.append("overexposure")
+                if quality["contrast"] < 1:
+                    reasons.append("no_texture")
+                if reasons:
+                    rejected.append({"index": index + 1, "reasons": reasons, "image_quality": quality})
+                else:
+                    attempt["valid_samples"] += 1
+                images.append(image)
+                sample_metrics.append(quality)
+            if rejected:
+                raise CalibrationError(
+                    f"基线质量门拒绝 {len(rejected)}/{count} 帧：过暗、过曝或缺少纹理；旧基线保持不变。",
+                    rejected[0]["image_quality"],
+                )
+            reference_gray = cv2.cvtColor(images[0], cv2.COLOR_BGR2GRAY)
+            records = (reference_records if reference_records is not None else
+                       [self._reference_detection(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), reference_gray)
+                        for image in images])
+            candidate.set_baseline(images, records)
+            ok, encoded = cv2.imencode(".png", images[0])
+            if not ok:
+                raise RuntimeError("Unable to encode baseline")
+        except (RuntimeError, ValueError, cv2.error) as exc:
+            attempt["error"] = str(exc)
+            self.baseline_attempt = attempt
+            try:
+                self.store.append(self.session, "baseline_rejected", attempt["created"], attempt)
+            except (sqlite3.Error, OSError) as storage_error:
+                attempt["error"] += f"；拒绝记录无法保存：{storage_error}"
+                raise RuntimeError(attempt["error"]) from exc
+            raise
+        baseline = {
             "sample_count": len(images), "source": self.source, "injected": False,
-            "image_quality": self.detector.image_analyzer.baseline.to_dict(),
-            "consistency": self.detector.consistency_tracker.baseline.to_dict(),
+            "image_quality": candidate.image_analyzer.baseline.to_dict(),
+            "consistency": candidate.consistency_tracker.baseline.to_dict(),
             "frame_sha256": hashlib.sha256(encoded.tobytes()).hexdigest(),
-            "created": time.time(), "generation": self.baseline_generation,
+            "created": time.time(), "generation": self.baseline_generation + 1,
             "quality_samples": sample_metrics, "operator_note": note.strip()[:2000],
             "inspection_source": self.inspection_source,
+            "quality_gate": {"status": "passed", "valid_samples": count, "rejected_samples": 0,
+                             "policy": "all_samples", "brightness_range_exclusive": [10, 245],
+                             "minimum_contrast": 1},
         }
         if provenance is not None:
-            self.baseline["replay"] = provenance
-        self.store.append(self.session, "baseline", time.time(), self.baseline)
+            baseline["replay"] = provenance
+        # Persist the candidate and supersession together before publishing live state.
+        try:
+            self.store.append_many(self.session, self.alert_closure("baseline_replaced") +
+                                   [("baseline", baseline["created"], baseline)])
+        except (sqlite3.Error, OSError) as exc:
+            attempt["error"] = f"基线证据保存失败，旧基线保持不变：{exc}"
+            self.baseline_attempt = attempt
+            raise RuntimeError(attempt["error"]) from exc
+        self._clear_baseline()
+        self.detector = candidate
+        self.reference_gray = reference_gray.copy()
+        self.baseline_frame = images[0]
+        self.last_frame = images[-1]
+        self.baseline = baseline
+        self.baseline_attempt = {**attempt, "status": "passed", "retained_generation": None,
+                                 "generation": self.baseline_generation}
 
     def process(self, frame: np.ndarray, scenario: str = "none", intensity: float = 0.5,
                 *, sample: dict[str, Any] | None = None,
@@ -274,6 +347,8 @@ class Monitor:
         record = self.detection(frame) if detection_record is None else detection_record
         report = self.detector.analyze(frame, record)
         availability = self.detector.consistency_tracker.availability()
+        previous = (self.frame_count, self.previous_frame, self.last_frame, self.latest)
+        previous_alerts = deepcopy(self.alerts)
         self.frame_count += 1
         self.previous_frame = self.last_frame
         self.last_frame = frame
@@ -295,16 +370,43 @@ class Monitor:
         if sample is not None:
             # Metadata and labels are retained separately from the model snapshot.
             self.latest["sample"] = sample
-        self.store.append(self.session, "frame", self.latest["created"], self.latest)
+        transition = self.alerts.observe(self.frame_count, self.baseline_generation, report.drift_type.value,
+                                         report.drift_detected, record.status, availability["ready"])
+        self.latest["alert"] = self.alerts.snapshot()
+        try:
+            with self.store.connect() as db:
+                if transition == "opened":
+                    trigger = "inspection_unavailable" if record.status != "ok" else "rule_transition"
+                    incident_id = self.capture_incident(trigger, connection=db)
+                    self.alerts.episode["incident_id"] = incident_id
+                    self.latest["alert"] = self.alerts.snapshot()
+                elif transition == "recovered":
+                    self.store.append(self.session, "incident_recovered", self.latest["created"], {
+                        "incident_id": self.alerts.episode["incident_id"], "frame": self.frame_count,
+                        "baseline_generation": self.baseline_generation, "reason": "consecutive_clear_frames",
+                        "alert": self.alerts.snapshot(), "snapshot": self.snapshot(),
+                    }, connection=db)
+                elif transition == "updated":
+                    self.store.append(self.session, "incident_updated", self.latest["created"], {
+                        "incident_id": self.alerts.episode["incident_id"], "frame": self.frame_count,
+                        "baseline_generation": self.baseline_generation, "reason": "new_evidence_kind",
+                        "trigger": "inspection_unavailable" if record.status != "ok" else "rule_transition",
+                        "alert": self.alerts.snapshot(), "snapshot": self.snapshot(),
+                        "rule_report": self.latest["rule_report"], "detection": self.latest["detection"],
+                    }, connection=db)
+                self.store.append(self.session, "frame", self.latest["created"], self.latest, connection=db)
+        except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
+            self.frame_count, self.previous_frame, self.last_frame, self.latest = previous
+            self.alerts = previous_alerts
+            self.alerts.interrupt()
+            # A failed observation breaks continuity; do not reuse its window as complete evidence.
+            self.detector.consistency_tracker.records.clear()
+            raise RuntimeError(f"测量证据保存失败，监测已暂停：{exc}") from exc
         self.history.append(self.latest)
-        signature = (self.baseline_generation, report.drift_type.value, self.injected, record.status)
-        noteworthy = report.drift_detected or record.status != "ok"
-        if noteworthy and signature != self.incident_signature:
-            self.capture_incident("inspection_unavailable" if record.status != "ok" else "rule_transition")
-        self.incident_signature = signature if noteworthy else None
         return self.latest
 
-    def capture_incident(self, trigger: str = "operator_bookmark") -> int:
+    def capture_incident(self, trigger: str = "operator_bookmark", *,
+                         connection: sqlite3.Connection | None = None) -> int:
         if self.latest is None or self.baseline is None:
             raise RuntimeError("A measured frame and baseline are required")
         def encode(frame):
@@ -318,7 +420,7 @@ class Monitor:
             "trigger": trigger, "frame": self.latest["frame"],
             "baseline_generation": self.baseline_generation,
             "source": self.source, "synthetic": self.latest["synthetic"],
-            "injected": self.injected, "scenario": self.latest["scenario"],
+            "injected": self.latest["injected"], "scenario": self.latest["scenario"],
             "snapshot": self.snapshot(), "rule_report": self.latest["rule_report"],
             "detection": self.latest["detection"], "inspection_source": self.inspection_source,
             "detection_availability": self.latest["detection_availability"],
@@ -327,7 +429,7 @@ class Monitor:
         }
         if "sample" in self.latest:
             payload["sample"] = self.latest["sample"]
-        return self.store.append(self.session, "incident", time.time(), payload)
+        return self.store.append(self.session, "incident", time.time(), payload, connection=connection)
 
     def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
         incident = self.store.event(session, incident_id)
@@ -367,7 +469,8 @@ class Monitor:
             {"frame": item["frame"], "confidence": item["detection"]["confidence"],
              "sharpness": item["rule_report"]["metrics"]["image_quality"]["sharpness"],
              "brightness": item["rule_report"]["metrics"]["image_quality"]["brightness"]}
-            for item in list(self.history)[-5:]
+            for item in (list(self.history) if self.history and self.history[-1] is self.latest
+                         else [*self.history, self.latest])[-5:]
         ]
         safe["limitation"] = ("Imported upstream predictions, not independent ground truth; no environmental sensors."
                               if self.inspection_source["kind"] == "external_results" else

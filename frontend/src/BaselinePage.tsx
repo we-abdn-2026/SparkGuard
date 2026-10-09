@@ -5,6 +5,14 @@ import { api } from "./api";
 import type { Baseline, EvidenceEvent, State } from "./types";
 import { metrics, sourceLabels } from "./types";
 import type { Act } from "./MonitorPage";
+import { AlertEvidence } from "./AlertEvidence";
+
+const qualityReasons: Record<string, string> = {
+  underexposure: "过暗",
+  overexposure: "过曝",
+  no_texture: "缺少纹理",
+  non_finite_metrics: "指标无效",
+};
 
 export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [metric, setMetric] = useState("sharpness"),
@@ -36,6 +44,35 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
         </Badge>
       </div>
       {error && <div className="notice danger">{error}</div>}
+      {s.baseline_attempt?.status === "rejected" && (
+        <div
+          className="notice danger baseline-rejection"
+          role="alert"
+          data-testid="baseline-rejected"
+        >
+          <strong>基线未替换</strong> · {s.baseline_attempt.error}
+          <p>
+            已通过质量门 {s.baseline_attempt.valid_samples}/
+            {s.baseline_attempt.requested_samples} 帧。
+            {s.baseline_attempt.retained_generation !== null
+              ? `当前继续保留 B${s.baseline_attempt.retained_generation}，监测已暂停，可检查取景后重试。`
+              : "当前仍无基线，请检查取景后重试。"}
+          </p>
+          {s.baseline_attempt.rejected_samples.length > 0 && (
+            <details>
+              <summary>查看拒绝样本</summary>
+              {s.baseline_attempt.rejected_samples.map((sample) => (
+                <p key={sample.index}>
+                  第 {sample.index} 帧：
+                  {sample.reasons
+                    .map((reason) => qualityReasons[reason] ?? reason)
+                    .join(" / ")}
+                </p>
+              ))}
+            </details>
+          )}
+        </div>
+      )}
       {!b && (
         <div className="notice">
           未建立基线。请先确认取景与工况，再采集正常参考样本。
@@ -198,6 +235,42 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
         </div>
         <aside>
           <Panel
+            title="基线质量门"
+            eyebrow="REFERENCE VALIDATION"
+            action={
+              <Badge tone={b?.quality_gate ? "blue" : "orange"}>
+                {b?.quality_gate
+                  ? "全部样本通过"
+                  : b
+                    ? "历史基线无逐帧质量记录"
+                    : "等待基线"}
+              </Badge>
+            }
+          >
+            <dl className="fact-list">
+              <div>
+                <dt>有效参考样本</dt>
+                <dd>
+                  {b?.quality_gate
+                    ? `${b.quality_gate.valid_samples}/${b.sample_count}`
+                    : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>亮度门限</dt>
+                <dd>10 &lt; 均值 &lt; 245</dd>
+              </div>
+              <div>
+                <dt>对比度门限</dt>
+                <dd>≥ 1</dd>
+              </div>
+            </dl>
+            <p className="muted small">
+              逐帧检查，任一帧拒绝则不发布新基线。检测结果必须全部成功；这些是演示取景质量门，不验证产品正常、基线稳定性或现场适用性。
+            </p>
+          </Panel>
+          <AlertEvidence alert={s.alert} ready={!!b} />
+          <Panel
             title="建立参考基线"
             eyebrow="BASELINE MANAGEMENT"
             action={<Layers size={18} />}
@@ -205,7 +278,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
             <p className="muted small">
               {s.replay
                 ? "回放基线由数据集清单固定。重新建立回放会创建新会话，历史证据保留。"
-                : "采集期间暂停监测，不应用软件扰动。历史事件仍保留原基线。"}
+                : "采集期间暂停监测，不应用软件扰动。候选基线通过校验并保存后才替换；失败保留旧基线与告警周期。"}
             </p>
             <form
               onSubmit={async (e) => {
