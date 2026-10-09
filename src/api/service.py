@@ -3,6 +3,7 @@
 from pathlib import Path
 import hashlib
 import platform
+import sqlite3
 import threading
 import time
 
@@ -74,8 +75,19 @@ class Workstation:
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
             self.monitor.capture_error = ""
-        except (RuntimeError, ValueError, cv2.error) as exc:
+        except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
+            self.monitor.alerts.interrupt()
+            try:
+                if self.monitor.capture_error != str(exc):
+                    self.monitor.store.append(self.monitor.session, "capture_error", time.time(), {
+                        "error": str(exc), "frame": self.monitor.frame_count,
+                        "baseline_generation": self.monitor.baseline_generation,
+                        "alert": self.monitor.alerts.snapshot(),
+                    })
+            except (sqlite3.Error, OSError) as storage_error:
+                self.monitor.capture_error = f"{exc}；失败记录也无法保存：{storage_error}"
+                raise RuntimeError(self.monitor.capture_error) from exc
             self.monitor.capture_error = str(exc)
             raise RuntimeError(str(exc)) from exc
 
@@ -113,6 +125,8 @@ class Workstation:
             "dataset_id": dataset_id, "baseline_ids": [s["id"] for s in references],
             "evaluation_ids": [s["id"] for s in evaluations],
             "window_size": candidate.settings["monitoring"]["window_size"],
+            "alert_policy": {"recovery_samples": candidate.settings["monitoring"]["alert_recovery_samples"],
+                             "complete_detection_window_required": True},
             "thresholds": candidate.detector.thresholds,
             "detector": candidate.inspection_source["kind"], "inspection_source": candidate.inspection_source,
             "normalization": manifest["normalization"],
@@ -123,6 +137,11 @@ class Workstation:
         try:
             candidate.calibrate(reference_images=images, reference_records=reference_records,
                                 provenance={"config": config, "fingerprint": fingerprint})
+        except Exception:
+            candidate.close()
+            raise
+        try:
+            self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("replay_replaced"))
         except Exception:
             candidate.close()
             raise
@@ -140,6 +159,7 @@ class Workstation:
             candidate = Monitor(self.monitor.store.path)
             try:
                 candidate.open_source(mode, device, path)
+                self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("source_changed"))
             except Exception:
                 candidate.close()
                 raise
@@ -210,6 +230,7 @@ class Workstation:
             "history": list(m.history), "capture_error": m.capture_error,
             "replay": self.replay_state(),
             "inspection_source": m.inspection_source,
+            "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
             "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,
                       "error": self.model_error, "pending": m.pending is not None,

@@ -23,14 +23,28 @@ class EvidenceStore:
     def connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
-    def append(self, session: str, kind: str, created: float, payload: dict[str, Any]) -> int:
-        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+    def append(self, session: str, kind: str, created: float, payload: dict[str, Any], *,
+               connection: sqlite3.Connection | None = None) -> int:
+        return self.append_many(session, [(kind, created, payload)], connection=connection)[0]
+
+    def append_many(self, session: str, events: list[tuple[str, float, dict[str, Any]]], *,
+                    connection: sqlite3.Connection | None = None) -> list[int]:
+        """Publish related evidence together, or leave the journal unchanged."""
+        encoded = [(kind, created, json.dumps(payload, ensure_ascii=False, allow_nan=False))
+                   for kind, created, payload in events]
+        def insert(db):
+            ids = []
+            for kind, created, payload in encoded:
+                cursor = db.execute(
+                    "INSERT INTO events(session,kind,created,payload) VALUES (?,?,?,?)",
+                    (session, kind, created, payload),
+                )
+                ids.append(int(cursor.lastrowid))
+            return ids
+        if connection is not None:
+            return insert(connection)
         with self.connect() as db:
-            cursor = db.execute(
-                "INSERT INTO events(session,kind,created,payload) VALUES (?,?,?,?)",
-                (session, kind, created, encoded),
-            )
-            return int(cursor.lastrowid)
+            return insert(db)
 
     def events(self, session: str, limit: int = 1000, kind: str | None = None) -> list[dict[str, Any]]:
         filter_sql = " AND kind=?" if kind is not None else ""

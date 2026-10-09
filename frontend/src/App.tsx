@@ -109,6 +109,7 @@ export default function App() {
     busyRef.current = true;
     setBusy(true);
     setError("");
+    setToast("");
     try {
       await api(path, method, body);
       await refresh();

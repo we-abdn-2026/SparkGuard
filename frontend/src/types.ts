@@ -86,6 +86,7 @@ export interface Report {
   };
 }
 export interface Frame {
+  alert: Alert;
   detection: Detection;
   inspection_source: InspectionSource;
   detection_availability: DetectionAvailability;
@@ -101,6 +102,11 @@ export interface Frame {
   rule_report: Report;
 }
 export interface Baseline {
+  quality_gate?: {
+    status: "passed";
+    valid_samples: number;
+    rejected_samples: number;
+  };
   generation: number;
   sample_count: number;
   created: number;
@@ -110,6 +116,8 @@ export interface Baseline {
   operator_note: string;
 }
 export interface State {
+  alert: Alert;
+  baseline_attempt: BaselineAttempt | null;
   inspection_source: InspectionSource;
   replay: {
     dataset_id: string;
@@ -146,6 +154,8 @@ export interface Assessment {
   created?: number;
 }
 export interface Incident {
+  trigger: string;
+  lifecycle: IncidentLifecycle;
   id: number;
   created: number;
   frame: number;
@@ -192,11 +202,81 @@ export interface Review {
   raw_response: string;
 }
 export interface Bundle {
+  updates: EvidenceEvent<{
+    frame: number;
+    baseline_generation: number;
+    rule_report: Report;
+    detection: Detection;
+  }>[];
+  lifecycle: IncidentLifecycle;
+  lifecycle_events: EvidenceEvent<{
+    reason: string;
+    frame: number;
+    baseline_generation: number;
+  }>[];
   event: EvidenceEvent<IncidentPayload>;
   assessments: EvidenceEvent<Assessment>[];
   reviews: EvidenceEvent<Review>[];
   errors: EvidenceEvent<{ error: string }>[];
 }
+export interface Alert {
+  state:
+    | "warming"
+    | "active"
+    | "blocked"
+    | "recovering"
+    | "recovered"
+    | "clear"
+    | "unavailable";
+  observation: "unavailable" | "drift" | "clear" | "insufficient";
+  active: boolean;
+  recovery_samples: number;
+  recovery_streak: number;
+  abnormal_streak: number;
+  episode: {
+    number: number;
+    incident_id: number | null;
+    baseline_generation: number;
+    started_frame: number;
+    last_abnormal_frame: number;
+    ended_frame: number | null;
+    drift_types: string[];
+    unavailable_statuses: string[];
+  } | null;
+}
+export interface BaselineAttempt {
+  created: number;
+  status: "passed" | "rejected";
+  requested_samples: number;
+  valid_samples: number;
+  error: string;
+  retained_generation: number | null;
+  rejected_samples: {
+    index: number;
+    reasons: string[];
+    image_quality: Quality;
+  }[];
+}
+export interface IncidentLifecycle {
+  state: "active" | "recovered" | "closed" | "unresolved" | "bookmark";
+  reason?: string;
+  frame?: number;
+  created?: number;
+}
+export const lifecycleLabels: Record<IncidentLifecycle["state"], string> = {
+  active: "告警持续",
+  recovered: "规则已恢复",
+  closed: "周期已终止",
+  unresolved: "无恢复记录",
+  bookmark: "人工标记",
+};
+export const closureLabels: Record<string, string> = {
+  consecutive_clear_frames: "连续帧满足恢复规则",
+  baseline_replaced: "基线已替换，原周期终止",
+  baseline_reset: "基线已清空，原周期终止",
+  source_changed: "采集源已切换，原周期终止",
+  replay_replaced: "回放会话已切换，原周期终止",
+};
 export interface Session {
   session: string;
   started: number;

@@ -95,7 +95,11 @@ def test_missing_failure_timeout_keep_null_and_do_not_reuse_statistics(setup, mo
         assert latest['rule_report']['metrics']['consistency'] == {}
         assert latest['rule_report']['confidence_score'] is None
         assert latest['warmup']
-    incident = monitor.store.events(monitor.session, kind='incident')[-1]['payload']
+    # Unavailable statuses enrich the ongoing episode instead of creating duplicate incidents.
+    incidents = monitor.store.events(monitor.session, kind='incident')
+    assert len(incidents) == 1
+    incident = monitor.store.events(monitor.session, kind='incident_updated')[-1]['payload']
+    assert incident['incident_id'] == incidents[0]['id']
     assert incident['trigger'] == 'inspection_unavailable'
     assert incident['detection']['metadata']['result']['error'] == 'untrusted SENTINEL'
     assert 'SENTINEL' not in json.dumps(incident['snapshot'])

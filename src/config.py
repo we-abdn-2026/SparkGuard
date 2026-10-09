@@ -17,6 +17,9 @@ def load_settings() -> dict:
         raise ValueError("Invalid baseline sample count")
     if not 0.2 <= settings["monitoring"]["refresh_seconds"] <= 10:
         raise ValueError("Invalid monitoring refresh interval")
+    recovery_samples = settings["monitoring"]["alert_recovery_samples"]
+    if type(recovery_samples) is not int or not 1 <= recovery_samples <= 100:
+        raise ValueError("Invalid alert recovery sample count")
     database = (ROOT / settings["storage"]["database"]).resolve()
     if not database.is_relative_to(ROOT):
         raise ValueError("Database must be within this project")

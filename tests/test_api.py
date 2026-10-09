@@ -3,8 +3,10 @@ import time
 
 from fastapi.testclient import TestClient
 import pytest
+import numpy as np
 
 from src.api.app import create_app
+from src.monitoring import DetectionRecord
 
 
 @pytest.fixture
@@ -71,3 +73,102 @@ def test_capture_error_does_not_return_normal(client, monkeypatch):
     state = client.get('/api/state').json()
     assert state['latest'] == previous
     assert state['capture_error'] == 'camera disconnected'
+    assert state['alert']['state'] == 'unavailable'
+
+
+def test_rejected_baseline_keeps_old_evidence_and_can_retry(client, monkeypatch):
+    station = client.app.state.station
+    client.post('/api/scenario', json={'scenario': 'focus_change', 'intensity': .8})
+    client.post('/api/capture', json={'action': 'sample'})
+    before = client.get('/api/state').json()
+    original = station.monitor.read
+    monkeypatch.setattr(station.monitor, 'read', lambda: np.zeros((480, 640, 3), np.uint8))
+    response = client.post('/api/baseline', json={'count': 10})
+    assert response.status_code == 409
+    after = client.get('/api/state').json()
+    for key in ('baseline', 'baseline_generation', 'latest', 'history', 'alert', 'capture_error'):
+        assert after[key] == before[key]
+    assert after['baseline_attempt']['valid_samples'] == 0
+    assert after['baseline_attempt']['status'] == 'rejected'
+    assert not after['running']
+    monkeypatch.setattr(station.monitor, 'read', original)
+    assert client.post('/api/baseline', json={'count': 10}).status_code == 200
+    after = client.get('/api/state').json()
+    assert after['baseline_attempt']['status'] == 'passed'
+    assert after['baseline_generation'] == before['baseline_generation'] + 1
+    assert not after['alert']['active']
+    events = client.get(f"/api/sessions/{before['session']}/incidents").json()
+    assert events[0]['lifecycle']['state'] == 'closed'
+    assert events[0]['lifecycle']['reason'] == 'baseline_replaced'
+
+
+def test_capture_gap_breaks_recovery_and_lifecycle_survives_restart(client, monkeypatch, tmp_path):
+    monitor = client.app.state.station.monitor
+    # Keep synthetic detector records stable to isolate image and lifecycle behavior.
+    monkeypatch.setattr(monitor, 'detection', lambda frame: DetectionRecord(0, True, 1, False))
+    session = monitor.session
+    client.post('/api/scenario', json={'scenario': 'focus_change', 'intensity': .8})
+    client.post('/api/capture', json={'action': 'sample'})
+    events = client.get(f'/api/sessions/{session}/incidents').json()
+    incident_id = events[0]['id']
+    url = f'/api/sessions/{session}/incidents/{incident_id}'
+    frozen = client.get(url).json()['event']
+    assert events[0]['lifecycle']['state'] == 'active'
+    bookmark = client.post('/api/capture', json={'action': 'bookmark'}).json()['id']
+    assert monitor.alerts.episode['incident_id'] == incident_id
+    assert client.get(f'/api/sessions/{session}/incidents/{bookmark}').json()['lifecycle']['state'] == 'bookmark'
+    client.post('/api/scenario', json={'scenario': 'none'})
+    for _ in range(2):
+        client.post('/api/capture', json={'action': 'sample'})
+    assert monitor.alerts.recovery_streak == 2
+    original = monitor.read
+    def fail():
+        raise RuntimeError('camera gap fixture')
+    monkeypatch.setattr(monitor, 'read', fail)
+    for _ in range(2):
+        assert client.post('/api/capture', json={'action': 'sample'}).status_code == 409
+    assert monitor.alerts.recovery_streak == 0
+    assert len(monitor.store.events(session, kind='capture_error')) == 1
+    monkeypatch.setattr(monitor, 'read', original)
+    for _ in range(3):
+        client.post('/api/capture', json={'action': 'sample'})
+    bundle = client.get(url).json()
+    assert bundle['event'] == frozen
+    assert bundle['lifecycle']['state'] == 'recovered'
+    assert len(bundle['lifecycle_events']) == 1
+    assert bundle['lifecycle_events'][0]['payload']['snapshot']['detection_availability']['ready']
+    assert client.get('/api/state').json()['capture_error'] == ''
+    with TestClient(create_app(monitor.store.path, serve_frontend=False)) as restarted:
+        assert restarted.get(url).json() == bundle
+        assert restarted.get(f'/api/sessions/{session}/incidents').json()[-1]['lifecycle']['state'] == 'recovered'
+
+
+def test_switching_source_closes_episode_without_recovery(client):
+    session = client.get('/api/state').json()['session']
+    client.post('/api/scenario', json={'scenario': 'light_fade', 'intensity': .8})
+    client.post('/api/capture', json={'action': 'sample'})
+    event = client.get(f'/api/sessions/{session}/incidents').json()[0]
+    assert client.post('/api/source', json={'mode': 'synthetic'}).status_code == 200
+    bundle = client.get(f"/api/sessions/{session}/incidents/{event['id']}").json()
+    assert bundle['lifecycle'] == {**bundle['lifecycle'], 'state': 'closed', 'reason': 'source_changed'}
+    assert not client.app.state.station.monitor.store.events(session, kind='incident_recovered')
+
+
+def test_storage_failure_also_prevents_error_journal_without_hiding_state(client):
+    monitor = client.app.state.station.monitor
+    previous = client.get('/api/state').json()['latest']
+    with monitor.store.connect() as db:
+        db.execute("""CREATE TRIGGER fail_all BEFORE INSERT ON events
+                      BEGIN SELECT RAISE(ABORT, 'read-only fixture'); END""")
+    response = client.post('/api/capture', json={'action': 'sample'})
+    assert response.status_code == 409 and '失败记录也无法保存' in response.text
+    state = client.get('/api/state').json()
+    assert state['latest'] == previous
+    assert state['alert']['state'] == 'unavailable'
+    assert state['capture_error'] and not state['running']
+    with monitor.store.connect() as db:
+        db.execute('DROP TRIGGER fail_all')
+    assert client.post('/api/capture', json={'action': 'sample'}).status_code == 200
+    state = client.get('/api/state').json()
+    assert state['latest']['warmup'] and state['alert']['state'] == 'warming'
+    assert not state['capture_error']

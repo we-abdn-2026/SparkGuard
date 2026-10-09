@@ -9,6 +9,7 @@ monitoring:
   baseline_samples: 20
   window_size: 30
   refresh_seconds: 0.7
+  alert_recovery_samples: 3
 storage:
   database: "data/db/drift_monitor.db"
 safety:

@@ -2020,3 +2020,23 @@ ul {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.baseline-rejection {
+  display: block;
+}
+.baseline-rejection > p {
+  margin: 8px 0;
+}
+.baseline-rejection details {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.baseline-rejection details p {
+  margin: 8px 0;
+}
+.episode-timeline {
+  margin: 16px 18px;
+  overflow-wrap: anywhere;
+}
+.episode-timeline p {
+  margin: 12px 0;
+}

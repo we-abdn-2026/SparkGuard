@@ -17,6 +17,9 @@ import {
   outcomes,
   sourceLabels,
   stamp,
+  lifecycleLabels,
+  closureLabels,
+  inspectionStatuses,
 } from "./types";
 import type { Act } from "./MonitorPage";
 import { InspectionEvidence } from "./InspectionResults";
@@ -109,6 +112,16 @@ export function ReviewPage({
     review = bundle?.reviews.at(-1)?.payload,
     assessment = bundle?.assessments.at(-1)?.payload;
   const base = `/sessions/${session}/incidents/${selected}`;
+  const timeline = [
+    ...(bundle?.lifecycle_events ?? []).map((event) => ({
+      ...event,
+      text: closureLabels[event.payload.reason] ?? event.payload.reason,
+    })),
+    ...(bundle?.updates ?? []).map((event) => ({
+      ...event,
+      text: `新增证据 · ${driftLabels[event.payload.rule_report.drift_type]} · 检测${inspectionStatuses[event.payload.detection.status]}${event.payload.detection.metadata?.result?.error ? ` · ${event.payload.detection.metadata.result.error}` : ""}`,
+    })),
+  ].sort((left, right) => left.id - right.id);
   return (
     <>
       <div className="page-heading">
@@ -203,6 +216,7 @@ export function ReviewPage({
                   </span>
                 </p>
                 <small>
+                  {lifecycleLabels[e.lifecycle.state]} ·{" "}
                   {sourceLabels[e.source]}
                   {e.injected ? " / 软件扰动" : ""}
                 </small>
@@ -240,6 +254,34 @@ export function ReviewPage({
                     : "真实采集"}
                 </Badge>
               </div>
+              <Panel
+                title="告警生命周期"
+                eyebrow="EPISODE EVIDENCE"
+                action={
+                  <Badge
+                    tone={
+                      bundle?.lifecycle.state === "active" ? "orange" : "blue"
+                    }
+                  >
+                    {bundle && lifecycleLabels[bundle.lifecycle.state]}
+                  </Badge>
+                }
+              >
+                <div
+                  className="episode-timeline"
+                  data-testid="episode-timeline"
+                >
+                  {timeline.map((event) => (
+                    <p key={event.id} className="muted small">
+                      {stamp(event.created)} · 帧 {event.payload.frame} · B
+                      {event.payload.baseline_generation}：{event.text}
+                    </p>
+                  ))}
+                </div>
+                <p className="muted small">
+                  规则恢复与周期终止独立于人工复核。更换基线或采集源仅终止原周期，不能据此认定异常已消失；无恢复记录的历史事件保留未确认状态。
+                </p>
+              </Panel>
               {payload.sample && (
                 <div className="notice">
                   样本 {payload.sample.id} · 批次 {payload.sample.batch} ·
