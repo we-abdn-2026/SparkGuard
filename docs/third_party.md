@@ -31,6 +31,8 @@ VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training
 
 ## 视觉异常检测来源
 
+成像域本地入口通过 GitHub 读取上述 MMR 固定版本的 `datasets/aebad_S.py`，核对 `good`、异常子目录以及 `same`／`background`／`illumination`／`view` 的 PNG 布局；未复制实现。新脚本独立准备本地文件并使用本项目 PaDiM；真实 AeBAD 数据仍未取得，夹具验证不能称域偏移实测。
+
 - PaDiM 方法来源：[Defard 等，PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization](https://arxiv.org/abs/2011.08785)。本地独立实现空间多元高斯与 Mahalanobis 距离，不宣称论文算法原创。
 - 通过 GitHub 阅读 [taikiinoue45/PaDiM，固定提交 e67fae9a4c029180dbd8c747a3e0cf842a0f01e3](https://github.com/taikiinoue45/PaDiM/tree/e67fae9a4c029180dbd8c747a3e0cf842a0f01e3) 的 `README.md`、`LICENSE`、`padim/runner/runner.py`，核对空间统计、特征组合和距离计算思路。仓库 MIT；未克隆或复制其实现。本项目使用 ResNet18、Gaussian 平滑及独立正常阈值，不声称复现该仓库的 WideResNet 结果。
 - 可选依赖固定为 torch 2.8.0、torchvision 0.23.0，分别核对发行包许可证；torchvision 为 BSD-3-Clause。ResNet 定义通过安装的 torchvision API 使用，权重 URL 来自该版本 `torchvision/models/resnet.py` 的 `ResNet18_Weights.IMAGENET1K_V1`，完整 SHA 见[检测说明](visual-detector.md)。权重不随源码分发。

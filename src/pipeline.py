@@ -62,7 +62,7 @@ def review_snapshot(snapshot: dict[str, Any], context: str, model: str, endpoint
     registration = metrics["registration"]
     def number(value, digits=3, scale=1):
         return None if value is None else round(value * scale, digits)
-    external = snapshot.get("inspection_source", {}).get("kind") == "external_results"
+    external = snapshot.get("inspection_source", {}).get("kind") in ("external_results", "local_visual")
     evidence = {
         "清晰度当前与基线": [round(quality["sharpness"], 2), round(baseline["image_quality"]["sharpness"], 2)],
         "清晰度变化百分数": round(changes["sharpness_change"] * 100, 2),
@@ -85,7 +85,10 @@ def review_snapshot(snapshot: dict[str, Any], context: str, model: str, endpoint
             for item in snapshot.get("recent_trend", [])
         ],
         "传感器": "无温湿度及光强传感器",
-        "检测器": "外部文件中的上游判定，未独立核验，不等于真实缺陷标签" if external else "参考图像残差演示代理，NG并非真实缺陷",
+        "检测器": ("本地固定视觉模型判定，未现场核验，不等于真实缺陷标签"
+                   if snapshot.get('inspection_source', {}).get('kind') == 'local_visual' else
+                   "外部文件中的上游判定，未独立核验，不等于真实缺陷标签" if external else
+                   "参考图像残差演示代理，NG并非真实缺陷"),
         "检测结果来源声明": snapshot.get("inspection_source", {}).get("provenance", "synthetic_fixture"),
         "上游分数语义": snapshot.get("inspection_source", {}).get("score_semantics", "decision_confidence"),
     }
@@ -163,6 +166,7 @@ class Monitor:
         self.alerts = AlertTracker(self.settings["monitoring"]["alert_recovery_samples"])
         self.baseline_attempt: dict[str, Any] | None = None
         self.inspection_source = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
+        self.vision = None
 
     def open_source(self, mode: str, device: int = 0, video: Path | None = None,
                     backend: str = "auto") -> None:
@@ -222,6 +226,8 @@ class Monitor:
         return cv2.resize(image, (640, 480), interpolation=cv2.INTER_AREA)
 
     def detection(self, frame: np.ndarray) -> DetectionRecord:
+        if self.vision is not None:
+            return self.vision.infer(frame)
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if self.reference_gray is None:
             self.reference_gray = gray.copy()
@@ -275,8 +281,11 @@ class Monitor:
                 )
             reference_gray = cv2.cvtColor(images[0], cv2.COLOR_BGR2GRAY)
             records = (reference_records if reference_records is not None else
+                       [self.detection(image) for image in images] if self.vision is not None else
                        [self._reference_detection(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), reference_gray)
                         for image in images])
+            if any(record.status != 'ok' for record in records):
+                raise RuntimeError('视觉基线检测失败／超时，旧基线保持不变；核验模型后重试')
             candidate.set_baseline(images, records)
             ok, encoded = cv2.imencode(".png", images[0])
             if not ok:
@@ -328,6 +337,8 @@ class Monitor:
             raise RuntimeError("A baseline is required")
         if self.inspection_source["kind"] == "external_results" and detection_record is None:
             raise RuntimeError("外部检测结果不可用，禁止回退至演示代理")
+        if self.vision is not None and scenario != 'none':
+            raise RuntimeError('实时视觉模式不允许叠加未对齐的演示扰动')
         start = time.perf_counter()
         self.injected = scenario != "none" and intensity > 0
         if self.injected:
@@ -470,7 +481,7 @@ class Monitor:
                          else [*self.history, self.latest])[-5:]
         ]
         safe["limitation"] = ("Imported upstream predictions, not independent ground truth; no environmental sensors."
-                              if self.inspection_source["kind"] == "external_results" else
+                              if self.inspection_source["kind"] in ("external_results", "local_visual") else
                               "Reference-residual demo detector; no product defect ground truth or environmental sensors.")
         return json.loads(json.dumps(safe, allow_nan=False))
 
@@ -533,5 +544,7 @@ class Monitor:
         return json.dumps(bundle, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
 
     def close(self) -> None:
+        if self.vision is not None:
+            self.vision.close()
         if self.camera:
             self.camera.close()

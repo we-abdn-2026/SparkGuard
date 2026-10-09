@@ -234,19 +234,24 @@ export function InspectionEvidence({
   detection?: Detection;
   availability?: DetectionAvailability;
 }) {
-  const external = source?.kind === "external_results";
+  const live = source?.kind === "local_visual";
+  const external = live || source?.kind === "external_results";
   const anomaly = source?.producer?.score_semantics === "anomaly_score";
   return (
     <div className="inspection-evidence">
       <div className="actions">
         <Badge tone={external ? "blue" : "orange"}>
-          {external ? "外部质检结果" : "参考残差演示代理"}
+          {live
+            ? "本地视觉推理"
+            : external
+              ? "外部质检结果"
+              : "参考残差演示代理"}
         </Badge>
         {source?.producer?.provenance === "synthetic_fixture" && (
           <Badge tone="orange">合成结果夹具</Badge>
         )}
         {source?.producer?.provenance === "upstream" && (
-          <Badge>上游输出（声明）</Badge>
+          <Badge>{live ? "固定视觉模型" : "上游输出（声明）"}</Badge>
         )}
       </div>
       {source?.producer && (
@@ -257,6 +262,12 @@ export function InspectionEvidence({
       {source?.result_id && (
         <p className="muted small">结果版本 {source.result_id.slice(0, 12)}</p>
       )}
+      {live && detection?.metadata.elapsed_ms != null && (
+        <p className="muted small">
+          检测观测耗时 {detection.metadata.elapsed_ms.toFixed(1)}{" "}
+          ms（含进程通信与调度）
+        </p>
+      )}
       <dl className="fact-list">
         <div>
           <dt>检测状态</dt>
@@ -265,7 +276,7 @@ export function InspectionEvidence({
           </dd>
         </div>
         <div>
-          <dt>{external ? "上游判定" : "代理判定"}</dt>
+          <dt>{live ? "视觉判定" : external ? "上游判定" : "代理判定"}</dt>
           <dd>
             {detection?.status === "ok"
               ? detection.is_ng

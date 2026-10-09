@@ -21,6 +21,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     experiment = json.loads((args.experiment / 'experiment.json').read_bytes())
+    total = experiment['variants']['raw']['metrics']['planned']
     with tempfile.TemporaryDirectory(prefix='spark-anomaly-ui-') as temporary, sync_playwright() as pw:
         browser = pw.chromium.launch(channel=None if args.channel == 'chromium' else args.channel, headless=True)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100})
@@ -44,8 +45,8 @@ def main():
             expect(page.get_by_label('检测结果来源', exact=True)).to_have_value(result_id)
             expect(page.get_by_text('异常分数不是置信度，高于阈值判 NG。', exact=False)).to_be_visible()
             page.get_by_role('button', name='建立回放', exact=True).click()
-            expect(page.get_by_test_id('replay-progress')).to_contain_text('0/80')
-            for _ in range(80):
+            expect(page.get_by_test_id('replay-progress')).to_contain_text(f'0/{total}')
+            for _ in range(total):
                 response = page.request.post(args.url + '/api/capture', data={'action': 'sample'})
                 assert response.ok, response.text()
             replay = page.request.get(args.url + '/api/replay/export').json()
@@ -61,7 +62,7 @@ def main():
         page.goto(args.url + '/#evaluation')
         page.get_by_label('评估会话', exact=True).select_option(sessions['aligned'])
         page.get_by_label('对比会话', exact=True).select_option(sessions['raw'])
-        expect(page.get_by_text('已配对 80 个', exact=True)).to_be_visible()
+        expect(page.get_by_text(f'已配对 {total} 个', exact=True)).to_be_visible()
         page.get_by_label('核对筛选', exact=True).select_option('issue')
         fn = next(r['sample_id'] for r in reports['aligned']['samples'] if r['defect_label'] == 'defect' and r['is_ng'] is False)
         page.get_by_role('button', name=fn, exact=True).click()

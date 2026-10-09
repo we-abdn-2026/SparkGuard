@@ -18,7 +18,7 @@
 - **场景验证**：支持合成样本、USB 摄像头与本地视频，提供七类软件扰动及测试、基准脚本。
 - **固定回放**：导入带批次与独立标签的图像、视频帧清单，分离基线和评估样本，按固定顺序回放并导出测量结果。使用方法见[样本管理](docs/datasets.md)。
 - **质检结果接入**：导入上游检测结果文件，按样本和图像摘要对齐回放，保留检测器版本、判定与缺失／失败／超时状态。见[接入说明](docs/inspection-results.md)。
-- **视觉异常检测**：可选 ResNet18／PaDiM 端侧离线推理，正常样本拟合与独立阈值标定；比较原图与姿态对齐版本，异常分数和置信度分别处理。见[检测说明](docs/visual-detector.md)。
+- **视觉异常检测**：可选 ResNet18／PaDiM 正常样本拟合与独立阈值标定，支持离线结果回放及本地视频／摄像头的独立进程推理；保留对齐质量、异常分数、超时与失败。见[检测说明](docs/visual-detector.md)和[接入说明](docs/vision-validation.md)。
 - **回放评估**：核对独立标签、覆盖率与混淆矩阵，按批次和数据来源分组，检查重复图像并比较同条件版本差异。见[评估说明](docs/evaluation.md)。
 
 ## 技术架构
@@ -86,6 +86,7 @@ python scripts/test_ui.py --url http://127.0.0.1:8501 --channel chrome
 - [跨批次数据集编排](docs/composition.md)
 - [公开数据实验与验证边界](docs/public-data.md)
 - [PaDiM 离线检测与姿态对齐](docs/visual-detector.md)
+- [姿态验证、成像条件与实时接入](docs/vision-validation.md)
 - [界面与交互设计](docs/ui-design.md)
 - [部署与故障排查](docs/deployment.md)
 - [验证记录与已知限制](docs/verification.md)

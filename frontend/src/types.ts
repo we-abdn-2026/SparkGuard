@@ -7,9 +7,10 @@ export interface InspectionProducer {
   decision_threshold?: number | null;
 }
 export interface InspectionSource {
-  kind: "reference_residual_demo" | "external_results";
+  kind: "reference_residual_demo" | "external_results" | "local_visual";
   provenance: "upstream" | "synthetic_fixture";
   result_id?: string;
+  model_id?: string;
   producer?: InspectionProducer;
 }
 export interface InspectionResult {
@@ -39,7 +40,7 @@ export interface Detection {
   status: InspectionResult["status"];
   confidence: number | null;
   is_ng: boolean | null;
-  metadata: { result?: InspectionResult };
+  metadata: { result?: InspectionResult; elapsed_ms?: number };
 }
 export interface DetectionAvailability {
   total: number;
@@ -137,6 +138,15 @@ export interface Baseline {
   operator_note: string;
 }
 export interface State {
+  vision_runtime: {
+    status: "disabled" | "loading" | "ready" | "processing" | "failed";
+    model_id?: string;
+    mode?: "raw" | "aligned";
+    timeout_seconds?: number;
+    pending: boolean;
+    last_ms?: number | null;
+    error: string;
+  };
   acquisition: {
     preview: CapturePreview | null;
     error: string;

@@ -1,5 +1,23 @@
 # Implementation Verification
 
+## Isolated live visual inference — 2026-10-09
+
+macOS arm64、Python 3.12、torch 2.8.0、torchvision 0.23.0、Chrome 155.0.8059.39。最终后端 233 项通过，保留一条 Starlette 上游弃用警告；实时专项 7 项覆盖独立进程、协议拒绝、进程退出、超时终止、显式重载边界、单帧在途、查询响应、暂停、模型快照隔离、逐帧恢复、基线失败保留旧版本与关闭清理。后续观测与模型方法摘要分别留存；模型统计归档展开大小限制及重复拟合／标定身份拒绝已纳入最终实现。
+
+React 生产构建和格式检查通过。`scripts/test_visual_live_ui.py` 使用实际隔离的 ResNet18／PaDiM 模型进程和公开 PCB 图像生成 MJPG 视频；基线使用 10 张重复正常帧，仅验工程机制。单帧结果为 `ok/ok/ok/error/ok`，合成空白帧实际拒绝对齐，没有判定或分数，下一帧正常处理。重新连接视频后连续后台处理的状态一致，切到基线页面不暂停推理，视频结束自动暂停并留存错误。模型切回代理清除基线，置信度保持空；桌面与 390px 页面无横向溢出，无控制台错误，失败截图与手机设置截图已实际查看。
+
+最终浏览器证据保存在忽略的 `artifacts/ui-visual-live-final/`，当前方法模型配方在 `data/models/padim-pcb1-aligned-runtime/`，验收实例使用 `scripts/serve_acceptance.py` 的独立临时数据库。120 张两版离线回放与原工作台浏览器回归通过，无控制台错误；证据位于 `artifacts/ui-vision-{offline,workstation}-regression/`。默认工作台在禁止导入 torch／torchvision 时仍可采样。没有打开真实摄像头、执行 Spark 推理或验证产线准确率／吞吐／功耗／断网；生成视频不作为新增独立现场标签。使用步骤、计时范围与错误语义见[视觉验证](vision-validation.md)。
+
+## Fixed imaging conditions and model recipes — 2026-10-09
+
+后端 226 项通过，保留 Starlette 上游弃用警告；成像条件／AeBAD 入口／模型导出专项 4 项通过。用真实 PCB1 新增 120 张原图，各执行原始、亮度 ×0.7／×1.3、5×5 模糊和平移 12px，原图／对齐两版分别固定正常标定阈值，实际 CPU 推理重跑一致。对齐变亮有 21/120 不可用（正常 4、缺陷 17），按全部缺陷计找到 28/60，报告保留成功子集与全部标签分母。姿态各组的两类原图拼图已查看。模型导出、摘要损坏拒绝、标签翻转不改变预测、域训练末批隔离、重复像素拒绝与失败清理均验证。
+
+AeBAD 官方 Google Drive 在沙箱内外超时，天翼只有分享元信息，未取得图像；用户没有本地数据。本地准备与域评估仅以生成夹具验证，不能称 AeBAD 实测。MVTec AD 2 未下载。当前软件变换不等于物理成像变化，回放提示不等于真实每小时告警率，也未执行相机或 Spark 推理。实际报告位于忽略的 `artifacts/conditions-pcb1-{raw,aligned}-verified/`；模型配方位于 `data/models/padim-pcb1-{raw,aligned}/`，不分发权重。步骤与完整分母见[视觉验证](vision-validation.md)。
+
+## Expanded pose study — 2026-10-09
+
+macOS arm64、Python 3.12、ResNet18／PaDiM CPU。后端 222 项通过，保留 Starlette 上游弃用警告；姿态与统计加载专项 3 项，联合视觉专项 9 项通过。新增 120 张原图按身份和归一化像素排除此前观察与训练样本，两个姿态组均包含正常和缺陷。固定参数下原图模型召回 95%、误报 58.3%；对齐模型召回 50%、误报 3.3%。固定 180° 配对变换引起 33／3 个判定翻转，不作为额外独立样本。没有测试阈值调整、相机采集或现场验收。报告及复现步骤见[视觉验证](vision-validation.md)。
+
 ## PaDiM anomaly results and pose alignment — 2026-10-09
 
 验证环境为 macOS arm64、Python 3.12、torch 2.8.0、torchvision 0.23.0 和 Chrome 155.0.8059.39。在本机执行 ResNet18／PaDiM CPU 推理，输入为 VisA PCB1 真实公开图像；没有打开真实摄像头、执行 Spark 语言模型推理或连接产线。

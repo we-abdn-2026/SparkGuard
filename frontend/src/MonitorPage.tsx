@@ -56,7 +56,13 @@ export function MonitorPage({
         </div>
         <div className="actions">
           <button
-            disabled={!ready || s.running || complete}
+            disabled={
+              !ready ||
+              s.running ||
+              complete ||
+              s.vision_runtime.pending ||
+              s.vision_runtime.status === "loading"
+            }
             onClick={() => act("/capture", { action: "sample" })}
           >
             <ScanLine size={16} />
@@ -64,7 +70,13 @@ export function MonitorPage({
           </button>
           <button
             className="primary"
-            disabled={!ready || complete}
+            disabled={
+              !ready ||
+              complete ||
+              (!s.running &&
+                (s.vision_runtime.pending ||
+                  s.vision_runtime.status === "loading"))
+            }
             onClick={() =>
               act("/capture", { action: s.running ? "pause" : "start" })
             }
@@ -74,16 +86,29 @@ export function MonitorPage({
           </button>
         </div>
       </div>
+      {s.vision_runtime.status === "failed" && (
+        <div className="notice danger" role="alert">
+          {s.vision_runtime.error}。历史观测保留，当前视觉服务不可用。
+        </div>
+      )}
       <div className="source-strip">
         <span>
           <span className={`status-dot ${s.running ? "live" : ""}`} />
-          {complete ? "回放完成" : s.running ? "持续观测中" : "采集已暂停"}
+          {s.vision_runtime.pending
+            ? "当前帧视觉推理中"
+            : complete
+              ? "回放完成"
+              : s.running
+                ? "持续观测中"
+                : "采集已暂停"}
         </span>
         <span>
           {s.replay ? (
             <Badge tone="blue">数据集回放</Badge>
           ) : s.source === "synthetic" ? (
             <Badge tone="orange">MOCK</Badge>
+          ) : s.source === "video" ? (
+            <Badge>视频输入</Badge>
           ) : (
             <Badge>真实采集</Badge>
           )}{" "}

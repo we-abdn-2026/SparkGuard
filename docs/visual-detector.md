@@ -1,6 +1,6 @@
 # PaDiM 离线检测与姿态对齐
 
-本模块用 ImageNet 预训练 ResNet18 提取真实图像特征，按 PaDiM 方法仅拟合正常样本，导出可导入工作台的固定检测结果。原图成像指标、检测器异常分数和独立标签分别保留；不训练基础模型，不自动控制设备，也没有将检测器接入实时摄像头。
+本模块用 ImageNet 预训练 ResNet18 提取真实图像特征，按 PaDiM 方法仅拟合正常样本，导出可导入工作台的固定检测结果。原图成像指标、检测器异常分数和独立标签分别保留；不训练基础模型，不自动控制设备。后续通过固定配方接入本地视频／摄像头，实际验收使用生成视频；步骤见[视觉验证与实时接入](vision-validation.md)。
 
 ## 复现与工作台
 
@@ -57,6 +57,8 @@ python scripts/run_padim.py --output artifacts/padim-visa-pcb1
 
 ## 权重与验证
 
+后续扩展到新增 120 张原图，两个姿态组都包含正常与缺陷：原图模型召回 95%、误报 58.3%，对齐模型召回 50%、误报 3.3%。两版仍不推荐为生产默认。新样本排除、姿态分组与固定旋转配对见[视觉验证](vision-validation.md)；上文 80 张保留为初始实验记录。
+
 官方 URL：`https://download.pytorch.org/models/resnet18-f37072fd.pth`。固定完整 SHA-256：`f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec`。下载失败清理临时文件，加载前重验摘要，并使用 `torch.load(weights_only=True)`；既有损坏权重拒绝覆盖。运行实验不会隐式联网下载权重。
 
 ```sh
@@ -64,4 +66,4 @@ python -m pytest tests/test_anomaly_results.py tests/test_visual_detector.py tes
 python scripts/test_anomaly_ui.py --url http://127.0.0.1:8501 --manifest artifacts/public-data-visa-pcb1-final/manifest.json --experiment artifacts/padim-visa-pcb1-verified
 ```
 
-浏览器脚本只对专用实例执行，回放真实两版输出，另注入明确标记为合成夹具的对齐拒绝记录，验证错误呈现；注入记录不参与实际准确率。当前完成端侧离线推理与固定回放接入，未验证实时摄像头吞吐、现场误报、功耗或工业设备协议。来源及权重使用边界见[第三方说明](third_party.md)。
+浏览器脚本只对专用实例执行，回放真实两版输出，另注入明确标记为合成夹具的对齐拒绝记录，验证错误呈现；注入记录不参与实际准确率。后续已完成独立进程的视频推理链路，未验证真实摄像头吞吐、现场误报、功耗或工业设备协议。来源及权重使用边界见[第三方说明](third_party.md)。
