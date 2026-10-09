@@ -7,6 +7,7 @@ import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
+import { VisionPanel } from "./VisionPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -146,7 +147,12 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                 固定回放期间禁止叠加扰动，请先切换采集源。
               </p>
             )}
-            <button type="submit" disabled={!!s.replay}>
+            <button
+              type="submit"
+              disabled={
+                !!s.replay || s.inspection_source.kind === "local_visual"
+              }
+            >
               <FlaskConical size={15} />
               应用演示场景
             </button>
@@ -155,6 +161,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         <AcquisitionPanel state={s} act={act} />
         <CompositionPanel state={s} />
         <DatasetPanel state={s} act={act} />
+        <VisionPanel state={s} act={act} />
         <Panel
           title="本地模型"
           eyebrow="OPTIONAL INTELLIGENCE"

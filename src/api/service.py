@@ -25,6 +25,7 @@ MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.p
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
 MEASUREMENT_FILES.append(ROOT / "src/inspection/results.py")
 MEASUREMENT_FILES.append(ROOT / "src/inspection/quality_gate.py")
+MEASUREMENT_FILES.extend(ROOT / path for path in ('src/inspection/runtime.py', 'src/inspection/vision_model.py'))
 MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                     for p in MEASUREMENT_FILES})
 
@@ -51,6 +52,8 @@ class Workstation:
         self.acquisition_revision = 0
         self.results = ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets)
         self.replay = None
+        self.vision_frame = None
+        self.vision_loading = False
         self.monitor.open_source("synthetic")
         self.monitor.calibrate()
         for _ in range(12):
@@ -63,10 +66,15 @@ class Workstation:
     def _loop(self):
         interval = self.monitor.settings["monitoring"]["refresh_seconds"]
         next_capture = time.monotonic()
-        while not self.stop.wait(0.15):
+        while not self.stop.wait(0.03):
             with self.lock:
                 self.monitor.poll_review()
-                if self.running and time.monotonic() >= next_capture:
+                if self.vision_frame is not None:
+                    try:
+                        self.finish_vision()
+                    except (RuntimeError, ValueError, cv2.error):
+                        self.running = False
+                if self.running and self.vision_frame is None and time.monotonic() >= next_capture:
                     try:
                         self.sample()
                     except (RuntimeError, ValueError, cv2.error):
@@ -74,10 +82,17 @@ class Workstation:
                     next_capture = time.monotonic() + interval
 
     def sample(self):
+        if self.vision_loading or self.vision_frame is not None:
+            raise RuntimeError('视觉模型加载或上一帧推理进行中，请等待完成')
         self.clear_preview()
         try:
             if self.replay is None:
-                self.monitor.process(self.monitor.read(), self.scenario, self.intensity)
+                frame = self.monitor.read()
+                if self.monitor.vision is not None:
+                    self.monitor.vision.submit(frame)
+                    self.vision_frame = frame.copy()
+                else:
+                    self.monitor.process(frame, self.scenario, self.intensity)
             else:
                 replay = self.replay
                 if replay["position"] >= len(replay["samples"]):
@@ -107,6 +122,38 @@ class Workstation:
             self.monitor.capture_error = str(exc)
             raise RuntimeError(str(exc)) from exc
 
+    def finish_vision(self):
+        record = self.monitor.vision.poll()
+        if record is None: return
+        frame, self.vision_frame = self.vision_frame, None
+        try:
+            self.monitor.process(frame, detection_record=record)
+            self.monitor.capture_error = ''
+        except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
+            self.running = False
+            self.monitor.capture_error = str(exc)
+            self.monitor.alerts.interrupt()
+            raise RuntimeError(str(exc)) from exc
+
+    def require_vision_idle(self):
+        if self.vision_loading or self.vision_frame is not None:
+            raise RuntimeError('请等待当前视觉模型加载／推理完成后操作')
+
+    def activate_vision(self, runtime):
+        self.require_vision_idle()
+        if self.running or self.replay is not None:
+            raise RuntimeError('请暂停监测并切回普通采集源，再连接视觉模型')
+        if self.monitor.pending is not None:
+            raise RuntimeError('语言模型复核进行中，请等待完成')
+        self.monitor.reset_baseline('visual_detector_changed')
+        previous = self.monitor.vision
+        self.monitor.vision = runtime
+        self.monitor.inspection_source = ({'kind': 'local_visual', 'provenance': runtime.producer['provenance'],
+            'producer': runtime.producer, 'model_id': runtime.id} if runtime else
+            {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'})
+        self.scenario = 'none'; self.clear_preview()
+        if previous is not None: previous.close()
+
     def clear_preview(self):
         self.preview = None
         self.preview_content = None
@@ -114,6 +161,7 @@ class Workstation:
         self.preview_error = ""
 
     def preview_capture(self):
+        self.require_vision_idle()
         if self.running or self.replay is not None:
             raise RuntimeError("请暂停监测并切回普通采集源，再进行取景预检")
         self.clear_preview()
@@ -163,6 +211,7 @@ class Workstation:
 
     def prepare_replay(self, dataset_id: str, result_id: str | None = None):
         """Validate before replacing the workstation; failure leaves the old session usable."""
+        self.require_vision_idle()
         if self.running:
             raise RuntimeError("请先暂停当前监测，再建立回放")
         self.monitor.poll_review()
@@ -223,6 +272,7 @@ class Workstation:
                        "position": 0, "config": config, "fingerprint": fingerprint, "inspection_results": package}
 
     def open_source(self, mode: str, device: int, path: Path | None):
+        self.require_vision_idle()
         if self.replay is not None:
             self.monitor.poll_review()
             if self.monitor.pending is not None:
@@ -302,6 +352,8 @@ class Workstation:
             "history": list(m.history), "capture_error": m.capture_error,
             "replay": self.replay_state(),
             "inspection_source": m.inspection_source,
+            "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
+                              m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
             "acquisition": {"preview": None if self.preview is None else {
                                 **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
                             "error": self.preview_error,

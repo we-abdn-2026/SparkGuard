@@ -48,6 +48,8 @@ def validated_files(root):
         raise ValueError('视觉方法版本或官方权重身份不匹配，请重新导出配方')
     if set(recipe['fit_ids']).intersection(recipe['calibration_ids']):
         raise ValueError('视觉拟合与标定身份不能交叉')
+    if any(len(set(recipe[key])) != len(recipe[key]) for key in ('fit_ids', 'calibration_ids')):
+        raise ValueError('视觉拟合／标定身份不能重复')
     for name, key, maximum in [('weights.pth', 'weights_sha256', 64 * 1024**2),
                               ('statistics.npz', 'statistics_sha256', 160 * 1024**2),
                               ('reference.png', 'reference_sha256', 4 * 1024**2)]:

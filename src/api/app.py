@@ -61,6 +61,12 @@ class DatasetImportCommand(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class VisionCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    path: str = Field(min_length=1, max_length=4096)
+    timeout_seconds: float = Field(default=2., ge=.1, le=10, allow_inf_nan=False)
+
+
 class ReplayCommand(BaseModel):
     dataset_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     result_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -144,6 +150,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             if command.action == "pause":
                 s.running = False
             else:
+                s.require_vision_idle()
                 if s.monitor.baseline is None:
                     raise RuntimeError("请先采集正常基线")
                 if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:
@@ -163,6 +170,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def scenario(command: ScenarioCommand, request: Request):
         s = station(request)
         with s.lock:
+            s.require_vision_idle()
+            if s.monitor.vision is not None:
+                raise RuntimeError('实时视觉模式不允许叠加演示扰动；请使用显式标记的视频输入')
             if s.replay is not None:
                 raise RuntimeError("固定回放不允许叠加软件扰动；请切换采集源后操作")
             s.scenario, s.intensity = command.scenario, command.intensity
@@ -182,6 +192,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def baseline(command: BaselineCommand, request: Request):
         s = station(request)
         with s.lock:
+            s.require_vision_idle()
             if s.replay is not None:
                 raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
             s.running = False
@@ -193,6 +204,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def reset(request: Request):
         s = station(request)
         with s.lock:
+            s.require_vision_idle()
             if s.replay is not None:
                 raise RuntimeError("回放基线由清单固定，请切换采集源后操作")
             s.running = False
@@ -205,6 +217,39 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         s = station(request)
         with s.lock:
             return s.preview_capture()
+
+    @app.post('/api/vision/connect')
+    def connect_vision(command: VisionCommand, request: Request):
+        from src.inspection.runtime import VisionRuntime
+        s = station(request)
+        with s.lock:
+            s.require_vision_idle()
+            if s.running or s.replay is not None or s.monitor.pending is not None:
+                raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
+            token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)
+            s.vision_loading = True
+        candidate = None
+        try:
+            candidate = VisionRuntime(Path(command.path).expanduser(), command.timeout_seconds)
+            with s.lock:
+                if token != (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count):
+                    raise RuntimeError('工作站状态已变化，请重新连接视觉模型')
+                s.vision_loading = False
+                s.activate_vision(candidate)
+                candidate = None
+                return s.monitor.vision.state()
+        except (OSError, EOFError, ValueError) as exc:
+            raise ValueError(f'视觉模型连接失败：{exc}') from exc
+        finally:
+            if candidate is not None: candidate.close()
+            with s.lock: s.vision_loading = False
+
+    @app.delete('/api/vision')
+    def disconnect_vision(request: Request):
+        s = station(request)
+        with s.lock:
+            s.activate_vision(None)
+            return {'status': 'disabled'}
 
     @app.get("/api/acquisition/preview/image")
     def preview_image(request: Request, token: str = Query(pattern=r"^[a-f0-9]{32}$")):

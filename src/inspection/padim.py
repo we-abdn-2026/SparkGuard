@@ -6,6 +6,7 @@ full per-location covariance, Mahalanobis distance and Gaussian-smoothed image m
 
 import hashlib
 from pathlib import Path
+from zipfile import ZipFile
 
 import cv2
 import numpy as np
@@ -70,6 +71,11 @@ class PaDiM:
 
     @classmethod
     def load(cls, path):
+        with ZipFile(path) as archive:
+            entries = archive.infolist()
+            if (len(entries) != 2 or {entry.filename for entry in entries} != {'mean.npy', 'precision.npy'}
+                    or sum(entry.file_size for entry in entries) > 140 * 1024**2):
+                raise ValueError('PaDiM 模型统计归档字段或展开大小无效')
         with np.load(path, allow_pickle=False) as document:
             if set(document.files) != {'mean', 'precision'}:
                 raise ValueError('PaDiM 模型统计字段无效')

@@ -1,6 +1,6 @@
 # PaDiM 离线检测与姿态对齐
 
-本模块用 ImageNet 预训练 ResNet18 提取真实图像特征，按 PaDiM 方法仅拟合正常样本，导出可导入工作台的固定检测结果。原图成像指标、检测器异常分数和独立标签分别保留；不训练基础模型，不自动控制设备，也没有将检测器接入实时摄像头。
+本模块用 ImageNet 预训练 ResNet18 提取真实图像特征，按 PaDiM 方法仅拟合正常样本，导出可导入工作台的固定检测结果。原图成像指标、检测器异常分数和独立标签分别保留；不训练基础模型，不自动控制设备。后续通过固定配方接入本地视频／摄像头，实际验收使用生成视频；步骤见[视觉验证与实时接入](vision-validation.md)。
 
 ## 复现与工作台
 
@@ -66,4 +66,4 @@ python -m pytest tests/test_anomaly_results.py tests/test_visual_detector.py tes
 python scripts/test_anomaly_ui.py --url http://127.0.0.1:8501 --manifest artifacts/public-data-visa-pcb1-final/manifest.json --experiment artifacts/padim-visa-pcb1-verified
 ```
 
-浏览器脚本只对专用实例执行，回放真实两版输出，另注入明确标记为合成夹具的对齐拒绝记录，验证错误呈现；注入记录不参与实际准确率。当前完成端侧离线推理与固定回放接入，未验证实时摄像头吞吐、现场误报、功耗或工业设备协议。来源及权重使用边界见[第三方说明](third_party.md)。
+浏览器脚本只对专用实例执行，回放真实两版输出，另注入明确标记为合成夹具的对齐拒绝记录，验证错误呈现；注入记录不参与实际准确率。后续已完成独立进程的视频推理链路，未验证真实摄像头吞吐、现场误报、功耗或工业设备协议。来源及权重使用边界见[第三方说明](third_party.md)。

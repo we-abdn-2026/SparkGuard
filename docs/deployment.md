@@ -58,7 +58,7 @@ PowerShell 模型部署脚本尚未迁移到 macOS；当前设备尚未完成 Sp
 
 ## 可选离线视觉检测
 
-ResNet18／PaDiM 在独立脚本中执行 CPU 特征提取和异常检测，不加入默认 API 的运行依赖。安装 `requirements-vision.txt`，用 `scripts/fetch_vision_weights.py` 下载并校验固定权重，按[视觉检测说明](visual-detector.md)准备正常拟合／标定与测试划分，再执行 `scripts/run_padim.py`。实验后在工作台导入 v2 结果包，可离线回放，不需要运行 PyTorch 服务。安装和权重下载需要网络，推理脚本本身不隐式下载；没有完成全设备断网或功耗验证。
+ResNet18／PaDiM 不加入默认工作台运行依赖。安装 `requirements-vision.txt`，用 `scripts/fetch_vision_weights.py` 下载并校验固定权重，按[视觉检测说明](visual-detector.md)准备正常拟合／标定与测试划分，再执行 `scripts/run_padim.py`。实验后可导入 v2 结果包回放，或导出固定配方，在设置中连接独立视觉推理进程处理本地视频／摄像头，见[实时接入](vision-validation.md)。模型连接／重载及切回代理均需重新建立工位基线；推理超时须显式重载，不能回退正常结果。安装和权重下载需要网络，推理本身不隐式下载；没有完成真实摄像头吞吐、全设备断网或功耗验证。
 
 ## 故障恢复
 
