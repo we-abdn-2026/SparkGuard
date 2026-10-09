@@ -19,6 +19,7 @@ import numpy as np
 
 from src.inspection.camera import Camera, CameraConfig, DummyCamera, VideoFileCamera
 from src.inspection.simulator import DriftScenario, create_simulator
+from src.inspection.quality_gate import quality_reasons
 from src.llm import SparkXClient, ResponseParser
 from src.llm.schema import ANALYSIS_SCHEMA
 from src.llm.evidence_guard import evidence_warnings
@@ -258,15 +259,7 @@ class Monitor:
                     raise ValueError("Baseline frame dimensions must match")
                 image = image.copy()
                 quality = candidate.image_analyzer.analyze(image).to_dict()
-                reasons = []
-                if not all(np.isfinite(value) for value in quality.values()):
-                    reasons.append("non_finite_metrics")
-                if quality["brightness"] <= 10:
-                    reasons.append("underexposure")
-                if quality["brightness"] >= 245:
-                    reasons.append("overexposure")
-                if quality["contrast"] < 1:
-                    reasons.append("no_texture")
+                reasons = quality_reasons(quality)
                 if reasons:
                     rejected.append({"index": index + 1, "reasons": reasons, "image_quality": quality})
                 else:

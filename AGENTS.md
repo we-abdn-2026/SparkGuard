@@ -12,6 +12,7 @@
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
 - 采集与处理：`src/inspection/`、`src/pipeline.py`、`src/monitoring/`。
+- 采集预检与留存：`src/acquisition.py`、`frontend/src/AcquisitionPanel.tsx`、`docs/acquisition.md`；预览不计入监测，显式留存保存像素，发布不修改既有版本。
 - 样本与回放：`src/datasets.py`、`src/api/service.py`、`docs/datasets.md`；独立标签与采集描述不得进入模型快照。
 - 外部质检：`src/inspection/results.py`、`docs/inspection-results.md`；按样本和图像摘要对齐，缺失／失败／超时不得回退代理或补成正常。
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。

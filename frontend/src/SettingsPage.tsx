@@ -5,6 +5,7 @@ import type { State } from "./types";
 import { scenarios } from "./types";
 import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
+import { AcquisitionPanel } from "./AcquisitionPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -29,14 +30,13 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         </Badge>
       </div>
       <div className="settings-grid">
-        <DatasetPanel state={s} act={act} />
         <Panel
           title="采集源"
           eyebrow="ACQUISITION"
           action={<Camera size={19} />}
         >
           <p className="muted small">
-            切换采集源后需要重新建立基线。未连接摄像头时可使用合成样本。
+            连接后先在下方预检取景，再建立正常基线。未连接摄像头时可使用合成样本。
           </p>
           <form
             onSubmit={(e) => {
@@ -44,7 +44,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
               void act(
                 "/source",
                 { mode, device, video },
-                "采集源已连接，请建立正常基线。",
+                "采集源已连接，请先预检取景，再建立正常基线。",
               );
             }}
           >
@@ -151,6 +151,8 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </button>
           </form>
         </Panel>
+        <AcquisitionPanel state={s} act={act} />
+        <DatasetPanel state={s} act={act} />
         <Panel
           title="本地模型"
           eyebrow="OPTIONAL INTELLIGENCE"

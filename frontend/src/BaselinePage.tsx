@@ -3,16 +3,9 @@ import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
 import { Badge, Distribution, Panel, Trend } from "./components";
 import { api } from "./api";
 import type { Baseline, EvidenceEvent, State } from "./types";
-import { metrics, sourceLabels } from "./types";
+import { metrics, sourceLabels, qualityReasons } from "./types";
 import type { Act } from "./MonitorPage";
 import { AlertEvidence } from "./AlertEvidence";
-
-const qualityReasons: Record<string, string> = {
-  underexposure: "过暗",
-  overexposure: "过曝",
-  no_texture: "缺少纹理",
-  non_finite_metrics: "指标无效",
-};
 
 export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [metric, setMetric] = useState("sharpness"),

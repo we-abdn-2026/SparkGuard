@@ -2040,3 +2040,34 @@ ul {
 .episode-timeline p {
   margin: 12px 0;
 }
+.acquisition-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.acquisition-body {
+  padding: 18px;
+}
+.acquisition-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin: 18px 0;
+}
+.acquisition-grid > div,
+.acquisition-grid > form {
+  min-width: 0;
+}
+.acquisition-grid .image-view {
+  margin-top: 16px;
+}
+.capture-quality {
+  margin-top: 16px;
+}
+.acquisition-body .notice {
+  display: block;
+}
+@media (max-width: 850px) {
+  .acquisition-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
