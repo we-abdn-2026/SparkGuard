@@ -2071,3 +2071,35 @@ ul {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.composition-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.composition-list {
+  margin: 16px 0;
+  max-height: 340px;
+  overflow: auto;
+}
+.composition-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.composition-row > span,
+.composition-row > .text-button {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.composition-row select {
+  width: 80px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.composition-panel .notice {
+  display: block;
+}

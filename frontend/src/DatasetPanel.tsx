@@ -335,6 +335,14 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                     <p className="muted small">
                       {sample.label.note || "未填写标签依据"}
                     </p>
+                    {sample.lineage && (
+                      <p className="muted small">
+                        根来源 {sample.lineage.kind} ·{" "}
+                        {sample.lineage.source_id.slice(0, 12)} /{" "}
+                        {sample.lineage.sample_id} · 批次{" "}
+                        {sample.lineage.batch_key}
+                      </p>
+                    )}
                     <p className="muted small">
                       来源和标签由导入者声明，尚未独立核验。
                     </p>

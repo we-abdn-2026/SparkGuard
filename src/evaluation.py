@@ -5,9 +5,11 @@ import hashlib
 from pathlib import Path
 
 from src.datasets import digest
+from src.dataset_checks import partition_checks
 
 CAUSES = ("none", "optical", "illumination", "mechanical", "product")
-EVALUATION_SOURCE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+EVALUATION_SOURCE_SHA256 = digest({path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                   for path in [Path(__file__), Path(__file__).with_name('dataset_checks.py')]})
 
 
 def ratio(numerator: int, denominator: int) -> float | None:
@@ -99,13 +101,10 @@ def evaluate_replay(replay: dict) -> dict:
             "rule_mismatch": bool(prediction in CAUSES and sample["label"]["cause"] in CAUSES
                                   and prediction != sample["label"]["cause"]),
         })
-    references = [s for s in manifest["samples"] if s["split"] == "baseline"]
-    hashes = {s["sha256"] for s in references}
-    baseline_batches = {s["batch"] for s in references}
-    duplicates = [s["id"] for s in samples if s["sha256"] in hashes]
-    eval_counts = Counter(s["sha256"] for s in samples)
-    repeated = [s["id"] for s in samples if eval_counts[s["sha256"]] > 1]
-    shared_batches = sorted(baseline_batches.intersection(s["batch"] for s in samples))
+    checks = partition_checks(manifest['samples'])
+    duplicates = checks['baseline_duplicate_ids']
+    repeated = checks['evaluation_duplicate_ids']
+    shared_batches = checks['shared_batches']
     warnings = ["标签为导入者声明，匹配率只描述当前样本；相邻帧和重复图像不构成独立试验。"]
     if not replay["replay"]["completed"]:
         warnings.append("回放未完成；报告包含未运行样本，不能作为完整评估结论。")
@@ -113,7 +112,7 @@ def evaluate_replay(replay: dict) -> dict:
         warnings.append(f"{len(duplicates)} 个评估样本与基线图像摘要重复；不能据此宣称盲测效果。")
     if repeated:
         warnings.append(f"{len(repeated)} 个评估样本存在重复图像，样本数量不等于独立观测数量。")
-    if shared_batches:
+    if checks['shared_batch_keys']:
         warnings.append("基线与评估样本存在共同批次，尚未证明按采集批次隔离。")
     if not external:
         warnings.append("参考残差为演示代理，不计算独立缺陷标签的分类指标。")
@@ -132,7 +131,8 @@ def evaluate_replay(replay: dict) -> dict:
                    if (subset := [r for r in rows if r["batch"] == batch and r["cohort"] == group])],
         "leakage": {"baseline_duplicate_ids": duplicates, "evaluation_duplicate_ids": repeated,
                     "shared_batches": shared_batches,
-                    "unique_evaluation_images": len(eval_counts)},
+                    "shared_batch_keys": checks['shared_batch_keys'],
+                    "unique_evaluation_images": checks['unique_evaluation_images']},
         "warnings": warnings, "samples": rows,
     }
     return {**report, "report_sha256": digest(report)}

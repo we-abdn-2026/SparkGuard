@@ -55,3 +55,5 @@ Spark Guard 使用 React、TypeScript 与 Recharts 实现本地工业视觉旁�
 基线与告警专项使用 `scripts/test_reliability_ui.py`，覆盖候选拒绝、旧基线保留、周期去重、连续恢复、新增证据导出、视频结束和检测缺失；证据写入 `artifacts/ui-reliability/`。
 
 采集专项使用 `scripts/test_acquisition_ui.py`，覆盖无基线预览、保存当前像素、独立标注、不可变发布与回放、失败反馈和 390px 布局。操作流程按采集源、预检留存、样本回放组织，详见[采集说明](acquisition.md)。
+
+跨批次编排位于采集和样本回放之间，按来源选择、图像核对、参考／评估列表、发布前检查组织。检查后的表单或源记录变化会失效；发布生成固定版本，不切换会话。`scripts/test_composition_ui.py` 验证过期检查拒绝与根身份保留；公开图像另用 `scripts/test_public_data_ui.py --manifest <清单>` 验证，不自动下载数据或调用模型。

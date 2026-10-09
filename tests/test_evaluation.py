@@ -22,7 +22,7 @@ def replay():
                 ('unknown', None, 'missing'), ('unknown', True, 'ok')]
     cause_labels = ['product', 'optical', 'none', 'none', 'mechanical', 'illumination', 'unknown', 'none']
     predictions = ['product', 'none', 'product', 'none', 'unknown', 'illumination', 'none', 'none']
-    samples = [{'id': 'baseline', 'sha256': 'b' * 64, 'split': 'baseline', 'batch': 'reference'}]
+    samples = [{'id': 'baseline', 'sha256': 'b' * 64, 'split': 'baseline', 'batch': 'reference', 'origin': 'real', 'perturbation': 'none'}]
     results = []
     for i, ((label, ng, status), expected, predicted) in enumerate(zip(outcomes, cause_labels, predictions)):
         sample = {'id': f's{i}', 'sha256': str(i) * 64, 'split': 'evaluation',

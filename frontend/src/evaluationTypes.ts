@@ -74,6 +74,7 @@ export interface EvaluationReport {
     baseline_duplicate_ids: string[];
     evaluation_duplicate_ids: string[];
     shared_batches: string[];
+    shared_batch_keys: string[];
     unique_evaluation_images: number;
   };
   warnings: string[];

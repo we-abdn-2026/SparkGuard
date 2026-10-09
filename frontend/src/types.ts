@@ -52,6 +52,12 @@ export interface DatasetSample {
     note: string;
   };
   dataset_id?: string;
+  lineage?: {
+    kind: string;
+    source_id: string;
+    sample_id: string;
+    batch_key: string;
+  };
 }
 export interface DatasetSummary {
   id: string;

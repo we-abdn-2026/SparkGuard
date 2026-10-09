@@ -414,7 +414,9 @@ export function EvaluationPage({ state: s }: { state: State }) {
               <p className="muted small">
                 评估图像摘要共 {report.leakage.unique_evaluation_images}{" "}
                 个；与基线重复 {report.leakage.baseline_duplicate_ids.length}{" "}
-                个，共同批次 {report.leakage.shared_batches.join("、") || "无"}
+                个，共同批次名称{" "}
+                {report.leakage.shared_batches.join("、") || "无"}；共同来源批次{" "}
+                {report.leakage.shared_batch_keys.join("、") || "无"}
                 。来源由导入者声明。
               </p>
             </div>

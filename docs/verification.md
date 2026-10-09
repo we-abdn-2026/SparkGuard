@@ -1,5 +1,20 @@
 # Implementation Verification
 
+## Cross-batch composition and public images — 2026-10-09
+
+验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。工程验收使用合成采集与生成视频，另以 VisA PCB1 真实公开图像验证导入和回放；没有打开真实摄像头、执行 Spark 推理或连接产线。
+
+- `.venv/bin/python -m pytest tests -q`：200 项通过，保留一条 Starlette `TestClient` 上游弃用警告。跨批次专项 13 项；公开数据与下载专项 7 项。覆盖根来源追溯、跨版本重复原样本拒绝、同名批次区分、过期标签／配置拒绝、坏像素、写入回滚、幂等发布、服务重启、标签隔离、固定 HTTP 范围与版本、缓存损坏重取、失败清理与重试、测试标签不影响预测。
+- React 生产构建、格式检查与 `git diff --check` 通过；打包测试确认编排与公开数据文档纳入源码 ZIP，运行数据和本地报告仍排除。
+- `scripts/test_composition_ui.py` 通过跨来源选择、图像预览、重复提示、编辑失效、另一标签页修改后的 409 拒绝、重新检查发布、根身份保留、固定回放和 1440px／390px 布局。采集、样本管理与回放评估浏览器回归通过；控制台无错误。
+- `scripts/test_public_data_ui.py` 通过真实公开图像显示、80/80 完整回放、演示代理指标隔离与桌面／手机布局。编排桌面、真实图像桌面及手机评估截图已实际查看；验收实例使用独立临时数据库，不覆盖默认运行库。
+- VisA PCB1 下载 60 张正常训练图、40 张正常测试图和 40 张异常测试图。独立手工 Lab patch 对角高斯基线用 40 张拟合、20 张标定，image AUROC 0.993125、TP/TN/FP/FN=40/31/9/0。最终脚本重跑指标与数据集 ID 一致，未调整阈值。正常误报 22.5%，实际图像存在朝向差异；不代表完整算法基准、缺陷语义识别或现场可靠性。
+- 工作台参考代理处理 80/80，无检测缺失／失败／超时；40 张正常测试图有 20 张机械规则提示。没有原因真值，不计算原因准确率，也不将代理判定作为缺陷准确率。MVTec AD 2 仅研究官方要求，未下载；AeBAD 的 Google Drive 请求超时，天翼分享页可访问但数据未获得，两者均未实测。
+
+本地工程报告位于 `artifacts/ui-composition/`、`artifacts/ui-composition-{acquisition,dataset,evaluation}/`；公开图像 UI 位于 `artifacts/ui-public-data/`，算法重跑位于 `artifacts/public-data-visa-pcb1-final/`，初始实验与独立工作台回放位于 `artifacts/public-data-visa-pcb1/`。均未纳入 Git。来源、数据许可、固定版本和复现步骤见[公开数据实验](public-data.md)，工程操作见[跨批次编排](composition.md)。
+
+来源摘要与批次检查不证明统计独立；公开 train/test 不等于现场采集批次。本轮仍未验证真机成像参数、环境读数、独立工位标签、告警误报率、模型收益或断电耐久性。
+
 ## Acquisition preflight and captured datasets — 2026-10-09
 
 验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。输入为合成 PCB 和生成的 MJPG 视频；相机属性通过测试替身验证，没有打开真实摄像头，也没有执行模型推理。

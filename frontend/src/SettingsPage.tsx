@@ -6,6 +6,7 @@ import { scenarios } from "./types";
 import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
+import { CompositionPanel } from "./CompositionPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -152,6 +153,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
           </form>
         </Panel>
         <AcquisitionPanel state={s} act={act} />
+        <CompositionPanel state={s} />
         <DatasetPanel state={s} act={act} />
         <Panel
           title="本地模型"
