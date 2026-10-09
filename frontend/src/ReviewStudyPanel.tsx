@@ -289,7 +289,7 @@ export function ReviewStudyPanel() {
             尚无复核实验。按部署文档准备固定题库并运行本地模型对照后导入。
           </p>
         )}
-        {report && (
+        {report && report.report_sha256 === selected && !busy && (
           <>
             <div className="actions">
               <Badge tone={report.accepted ? "green" : "orange"}>

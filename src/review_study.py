@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from src.acquisition import write_json
 from src.datasets import digest, Text
 from src.llm.evidence_guard import evidence_warnings
-from src.llm.prompt_builder import build_review_prompt, review_measurements
+from src.llm.prompt_builder import build_review_prompt, review_input_measurements
 from src.llm.response_parser import ResponseParser
 from src.llm.spark_client import OFFICIAL_WEIGHT_DIGESTS
 
@@ -178,7 +178,8 @@ def validate_pack(value):
             if r['prompt'] or r['raw_response'] or (r['status'] == 'ok' and r['analysis'] != case['rule_analysis']):
                 raise ValueError('规则结果必须保留测量时的原始观测')
         elif r['status'] != 'not_run':
-            prompt = build_review_prompt(case['snapshot'], case['context'] if candidate['context'] else '')
+            prompt = build_review_prompt(case['snapshot'], case['context'] if candidate['context'] else '',
+                                         suite['prompt_recipe_sha256'])
             if prompt != r['prompt'] or hashlib.sha256(prompt.encode()).hexdigest() != r['prompt_sha256']:
                 raise ValueError('模型提示词与封存输入不匹配')
             if r['status'] == 'ok':
@@ -213,7 +214,8 @@ def blind_cards(pack):
     for r in pack['results']:
         if r['status'] != 'ok': continue
         case = cases[r['case_id']]; candidate = candidates[r['candidate_id']]
-        cards.append({'card_id': card_id(study_id, r), 'snapshot': review_measurements(case['snapshot']),
+        cards.append({'card_id': card_id(study_id, r), 'snapshot': review_input_measurements(
+                          case['snapshot'], pack['sealed_suite']['suite']['prompt_recipe_sha256']),
                       'operator_context': case['context'] if candidate['context'] else '',
                       'analysis': r['analysis']})
     cards.sort(key=lambda c: c['card_id'])

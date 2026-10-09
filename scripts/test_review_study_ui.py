@@ -29,6 +29,7 @@ def main():
             page.get_by_role('button', name='导入复核实验', exact=True).click()
         assert imported.value.ok, imported.value.text()
         report = imported.value.json(); initial_id = report['report_sha256']
+        expect(page.get_by_label('复核报告版本', exact=True)).to_have_value(initial_id)
         expect(panel.get_by_text('效果尚未验收', exact=True)).to_be_visible()
         expect(panel.get_by_text('规则观测', exact=True)).to_be_visible()
         expect(panel.get_by_text('Spark 4B · 有上下文', exact=True)).to_be_visible()
