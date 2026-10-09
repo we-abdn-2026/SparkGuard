@@ -18,6 +18,7 @@
 - **场景验证**：支持合成样本、USB 摄像头与本地视频，提供七类软件扰动及测试、基准脚本。
 - **固定回放**：导入带批次与独立标签的图像、视频帧清单，分离基线和评估样本，按固定顺序回放并导出测量结果。使用方法见[样本管理](docs/datasets.md)。
 - **质检结果接入**：导入上游检测结果文件，按样本和图像摘要对齐回放，保留检测器版本、判定与缺失／失败／超时状态。见[接入说明](docs/inspection-results.md)。
+- **视觉异常检测**：可选 ResNet18／PaDiM 端侧离线推理，正常样本拟合与独立阈值标定；比较原图与姿态对齐版本，异常分数和置信度分别处理。见[检测说明](docs/visual-detector.md)。
 - **回放评估**：核对独立标签、覆盖率与混淆矩阵，按批次和数据来源分组，检查重复图像并比较同条件版本差异。见[评估说明](docs/evaluation.md)。
 
 ## 技术架构
@@ -67,7 +68,7 @@ python run.py
 
 现有合成场景基准分别记录视觉处理与模型复核耗时，并保留错误样例。真实产线效果、断网运行与功耗尚待验证；完整记录和限制见[验证说明](docs/verification.md)。
 
-公开图像验证已使用 VisA PCB1 有界子集，独立异常基线与工作台残差代理分别评估；高 AUROC 不代表现场可靠性，当前阈值误报和姿态差异仍需处理。数据选择、指标及复现命令见[公开数据实验](docs/public-data.md)。
+公开图像验证已使用 VisA PCB1 有界子集，并将真实 PaDiM 输出接入固定回放。原图与对齐版分别存在误报和漏检，姿态与标签在当前子集中混杂；高 AUROC 不代表现场可靠性。数据选择、指标及复现命令见[公开数据实验](docs/public-data.md)。
 
 验证源码与前端构建：
 
@@ -84,6 +85,7 @@ python scripts/test_ui.py --url http://127.0.0.1:8501 --channel chrome
 - [采集预检与样本留存](docs/acquisition.md)
 - [跨批次数据集编排](docs/composition.md)
 - [公开数据实验与验证边界](docs/public-data.md)
+- [PaDiM 离线检测与姿态对齐](docs/visual-detector.md)
 - [界面与交互设计](docs/ui-design.md)
 - [部署与故障排查](docs/deployment.md)
 - [验证记录与已知限制](docs/verification.md)

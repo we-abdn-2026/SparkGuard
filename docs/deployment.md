@@ -43,7 +43,7 @@ npm run dev --prefix frontend
 
 前端没有 CDN 与远程字体依赖，构建后运行无需 Node.js 服务。构建与首次依赖安装需要网络或预先准备的缓存，这不等于已经完成断网模型验证。
 
-## 可选本地模型
+## 可选 Spark 语言模型
 
 Windows 下执行：
 
@@ -54,7 +54,11 @@ powershell -ExecutionPolicy Bypass -File scripts/start_model.ps1
 
 Ollama 至少 0.34.1，服务默认 `127.0.0.1:11435`。在“设置与演示”核验服务、Spark 架构与官方权重 blob，然后在“事件复核”请求分析。首次 GPU 加载较慢；历史会话保留人工核验，模型请求仅支持当前会话。
 
-PowerShell 模型部署脚本尚未迁移到 macOS；本轮只验证 macOS 的无模型工作台，没有当前设备的真模型或摄像头实测。
+PowerShell 模型部署脚本尚未迁移到 macOS；当前设备尚未完成 Spark 推理或摄像头实测。后续 PaDiM 视觉模型的本机离线实验单独记录，不能替代语言模型或真机采集验收。
+
+## 可选离线视觉检测
+
+ResNet18／PaDiM 在独立脚本中执行 CPU 特征提取和异常检测，不加入默认 API 的运行依赖。安装 `requirements-vision.txt`，用 `scripts/fetch_vision_weights.py` 下载并校验固定权重，按[视觉检测说明](visual-detector.md)准备正常拟合／标定与测试划分，再执行 `scripts/run_padim.py`。实验后在工作台导入 v2 结果包，可离线回放，不需要运行 PyTorch 服务。安装和权重下载需要网络，推理脚本本身不隐式下载；没有完成全设备断网或功耗验证。
 
 ## 故障恢复
 

@@ -95,6 +95,8 @@ def evaluate_replay(replay: dict) -> dict:
             "processed": result is not None, "detection_status": detection.get("status", "ok") if detection else None,
             "is_ng": detection["is_ng"] if detection else None,
             "confidence": detection["confidence"] if detection else None, "rule_prediction": prediction,
+            "anomaly_score": detection.get('metadata', {}).get('result', {}).get('anomaly_score') if detection else None,
+            "alignment": detection.get('metadata', {}).get('result', {}).get('alignment') if detection else None,
             "inspection_mismatch": bool(external and detection and detection.get("status", "ok") == "ok"
                                         and sample["label"]["defect"] != "unknown"
                                         and detection["is_ng"] != (sample["label"]["defect"] == "defect")),

@@ -17,11 +17,35 @@ SHA = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 
 
 class Producer(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     name: Text
     version: Text
     provenance: Literal["upstream", "synthetic_fixture"]
-    score_semantics: Literal["decision_confidence"]
+    score_semantics: Literal["decision_confidence", "anomaly_score"]
+    decision_threshold: float | None = Field(default=None, ge=0, strict=True)
+
+
+class Alignment(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    status: Literal['passed', 'disabled', 'rejected']
+    angle_deg: float | None = None
+    shift_x: float | None = None
+    shift_y: float | None = None
+    scale: float | None = Field(default=None, gt=0)
+    inliers: int = Field(default=0, ge=0)
+    inlier_ratio: float | None = Field(default=None, ge=0, le=1)
+    reprojection_error: float | None = Field(default=None, ge=0)
+    coverage: float | None = Field(default=None, ge=0, le=1)
+    error: str = Field(default='', max_length=2000)
+
+    @model_validator(mode='after')
+    def complete_evidence(self):
+        if self.status == 'passed' and (self.error.strip() or self.inliers == 0 or any(value is None for value in
+                (self.angle_deg, self.shift_x, self.shift_y, self.scale, self.inlier_ratio, self.reprojection_error, self.coverage))):
+            raise ValueError('对齐通过必须保留完整变换与质量证据')
+        if self.status == 'rejected' and not self.error.strip():
+            raise ValueError('对齐拒绝必须说明原因')
+        return self
 
 
 class InspectionResult(BaseModel):
@@ -31,6 +55,8 @@ class InspectionResult(BaseModel):
     status: Literal["ok", "error", "timeout", "missing"]
     detected: bool | None = Field(default=None, strict=True)
     confidence: float | None = Field(default=None, ge=0, le=1, strict=True)
+    anomaly_score: float | None = Field(default=None, ge=0, strict=True)
+    alignment: Alignment | None = None
     is_ng: bool | None = Field(default=None, strict=True)
     defect_types: list[Text] = Field(default_factory=list, max_length=30)
     error: str = Field(default="", max_length=2000)
@@ -38,23 +64,25 @@ class InspectionResult(BaseModel):
     @model_validator(mode="after")
     def validate_outcome(self):
         if self.status == "ok":
-            if self.detected is None or self.confidence is None or self.is_ng is None:
-                raise ValueError("成功结果必须提供 detected、confidence 和 is_ng")
+            if self.detected is None or self.is_ng is None:
+                raise ValueError("成功结果必须提供 detected 和 is_ng")
             if self.error.strip() or (not self.is_ng and self.defect_types):
                 raise ValueError("成功结果不能含错误；OK 判定不能含缺陷类别")
-        elif (self.detected is not None or self.confidence is not None
+        elif (self.detected is not None or self.confidence is not None or self.anomaly_score is not None
               or self.is_ng is not None or self.defect_types):
             raise ValueError("失败、超时或缺失结果不能携带判定、分数或缺陷类别")
         elif self.status in ("error", "timeout") and not self.error.strip():
             raise ValueError("失败或超时必须保留错误说明")
         if len(set(self.defect_types)) != len(self.defect_types):
             raise ValueError("缺陷类别不能重复")
+        if self.status == 'ok' and self.alignment and self.alignment.status == 'rejected':
+            raise ValueError('对齐拒绝不能携带成功判定')
         return self
 
 
 class ResultPackage(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     dataset_id: SHA
     producer: Producer
     results: list[InspectionResult] = Field(max_length=500)
@@ -63,6 +91,22 @@ class ResultPackage(BaseModel):
     def unique_samples(self):
         if len({r.sample_id for r in self.results}) != len(self.results):
             raise ValueError("检测结果 sample_id 不能重复")
+        anomaly = self.producer.score_semantics == 'anomaly_score'
+        if self.schema_version == 1 and (anomaly or self.producer.decision_threshold is not None
+                or any(r.anomaly_score is not None or r.alignment is not None for r in self.results)):
+            raise ValueError('异常分数与对齐证据必须使用 schema_version=2')
+        if anomaly != (self.producer.decision_threshold is not None):
+            raise ValueError('异常分数必须声明判定阈值；置信度模式不能声明异常阈值')
+        for result in self.results:
+            if result.status != 'ok':
+                continue
+            if anomaly:
+                if result.confidence is not None or result.anomaly_score is None:
+                    raise ValueError('异常分数模式必须提供 anomaly_score，confidence 保持 null')
+                if result.is_ng != (result.anomaly_score > self.producer.decision_threshold):
+                    raise ValueError('NG 判定必须与 anomaly_score > decision_threshold 一致')
+            elif result.confidence is None or result.anomaly_score is not None:
+                raise ValueError('置信度模式必须提供 confidence，不能混入异常分数')
         return self
 
 
@@ -124,7 +168,12 @@ class ResultStore:
         try:
             if not path.is_file() or path.stat().st_size > 2 * 1024 * 1024:
                 raise ValueError("检测结果须为不超过 2 MiB 的本地 JSON 文件")
-            package = ResultPackage.model_validate_json(path.read_bytes()).model_dump()
+            validated = ResultPackage.model_validate_json(path.read_bytes())
+            # Preserve canonical v1 hashes for already published confidence packages.
+            excluded = ({'producer': {'decision_threshold'},
+                         'results': {'__all__': {'anomaly_score', 'alignment'}}}
+                        if validated.schema_version == 1 else None)
+            package = validated.model_dump(exclude=excluded)
             samples = self.datasets.load(package["dataset_id"])["samples"]
             by_id = {s["id"]: s for s in samples}
             for result in package["results"]:

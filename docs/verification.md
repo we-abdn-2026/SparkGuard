@@ -1,5 +1,19 @@
 # Implementation Verification
 
+## PaDiM anomaly results and pose alignment — 2026-10-09
+
+验证环境为 macOS arm64、Python 3.12、torch 2.8.0、torchvision 0.23.0 和 Chrome 155.0.8059.39。在本机执行 ResNet18／PaDiM CPU 推理，输入为 VisA PCB1 真实公开图像；没有打开真实摄像头、执行 Spark 语言模型推理或连接产线。
+
+- `.venv/bin/python -m pytest tests -q`：219 项通过，其中本模块专项 19 项；保留一条 Starlette `TestClient` 上游弃用警告。覆盖 v1 内容寻址 ID 不变、v2 分数／阈值约束、非有限值与混合语义拒绝、不可用分母、空置信度统计、模型输入隔离、完整协方差数值、受控 180° 对齐、无特征拒绝、训练末批隔离、标签翻转不改变预测、逐图推理失败、存储回滚及坏权重拒绝。
+- React 生产构建、格式检查与 `git diff --check` 通过。默认工作台在禁止导入 torch／torchvision 的条件下仍可采样，视觉依赖保持可选；打包测试确认视觉文档和可选依赖清单纳入源码包，运行数据与权重仍排除。
+- `scripts/test_anomaly_ui.py` 完成两版真实结果导入、各 80 张完整回放、离线／工作台混淆矩阵一致、空置信度、版本对比、姿态证据及 1440px／390px 布局。另以独立合成夹具注入对齐拒绝，验证失败仍为不可用，不混入真实指标。最终显示调整后重跑通过，桌面／手机与手机拒绝截图已实际查看，页面无横向溢出。
+- `scripts/test_inspection_ui.py`、`scripts/test_evaluation_ui.py`、`scripts/test_reliability_ui.py` 浏览器回归通过；四组脚本控制台均无错误。验收服务使用独立临时数据库，没有覆盖默认运行库。
+- 固定 40 张正常拟合、20 张正常标定、40 张正常测试与 40 张异常测试，未按测试结果调整阈值。原图 PaDiM：AUROC 1.0000，TP/TN/FP/FN=40/31/9/0，召回 100%，正常误报 22.5%；对齐 PaDiM：AUROC 0.9625，TP/TN/FP/FN=21/38/2/19，召回 52.5%，正常误报 5%。当前代码重跑指标一致，140 张对齐均通过质量门。
+
+本子集正常测试图全部接近参考方向，异常测试图全部旋转约 180°；姿态分组各缺少另一类，组内 AUROC 无法计算。原图高 AUROC 不能证明缺陷语义能力，对齐降低误报但增加 19 张漏检，不能推荐为生产默认。已查看漏检、命中和误报热图，未获取像素真值或计算定位准确率。尚缺同姿态的正常／异常样本、现场标签、真实相机吞吐、功耗与断网验证；MVTec AD 2 和 AeBAD 仍未实测。
+
+最终实验保存在本地 `artifacts/padim-visa-pcb1-verified/`，浏览器证据位于 `artifacts/ui-anomaly/` 和 `artifacts/ui-anomaly-{inspection,evaluation,reliability}/`，均未纳入 Git。方法、参数、权重摘要与复现步骤见[视觉检测](visual-detector.md)。
+
 ## Cross-batch composition and public images — 2026-10-09
 
 验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。工程验收使用合成采集与生成视频，另以 VisA PCB1 真实公开图像验证导入和回放；没有打开真实摄像头、执行 Spark 推理或连接产线。

@@ -29,4 +29,11 @@
 
 VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training for Anomaly Detection and Segmentation*，ECCV 2022。来源摘要、逐图文件身份和实测边界见[公开数据实验](public-data.md)。
 
+## 视觉异常检测来源
+
+- PaDiM 方法来源：[Defard 等，PaDiM: a Patch Distribution Modeling Framework for Anomaly Detection and Localization](https://arxiv.org/abs/2011.08785)。本地独立实现空间多元高斯与 Mahalanobis 距离，不宣称论文算法原创。
+- 通过 GitHub 阅读 [taikiinoue45/PaDiM，固定提交 e67fae9a4c029180dbd8c747a3e0cf842a0f01e3](https://github.com/taikiinoue45/PaDiM/tree/e67fae9a4c029180dbd8c747a3e0cf842a0f01e3) 的 `README.md`、`LICENSE`、`padim/runner/runner.py`，核对空间统计、特征组合和距离计算思路。仓库 MIT；未克隆或复制其实现。本项目使用 ResNet18、Gaussian 平滑及独立正常阈值，不声称复现该仓库的 WideResNet 结果。
+- 可选依赖固定为 torch 2.8.0、torchvision 0.23.0，分别核对发行包许可证；torchvision 为 BSD-3-Clause。ResNet 定义通过安装的 torchvision API 使用，权重 URL 来自该版本 `torchvision/models/resnet.py` 的 `ResNet18_Weights.IMAGENET1K_V1`，完整 SHA 见[检测说明](visual-detector.md)。权重不随源码分发。
+- [torchvision v0.23.0 官方权重说明](https://github.com/pytorch/vision/blob/v0.23.0/docs/source/models.rst)指出预训练权重可能受训练数据的独立条款约束。代码许可证不等同权重的商业使用授权；本轮使用固定 ImageNet 权重作本地算法实验，未将其标为 CC BY 的 VisA 数据或宣称商用授权已核验。
+
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。

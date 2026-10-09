@@ -136,6 +136,8 @@ class DriftDetector:
 
         # 5. 计算可信度评分
         confidence_score = self._calculate_confidence_score(img_metrics, cons_metrics)
+        confidence_missing = ((detection_record is not None and detection_record.metadata.get('producer', {}).get('score_semantics') == 'anomaly_score')
+                              or (cons_metrics is not None and cons_metrics.confidence_mean is None))
         if drift_detected:
             changes = img_drift.get("changes", {})
             severity = max(abs(changes.get("brightness_change", 0)),
@@ -155,6 +157,9 @@ class DriftDetector:
         urgency = self._assess_urgency(confidence_score, drift_type, cons_drift)
 
         availability = self.consistency_tracker.availability()
+        if confidence_missing:
+            confidence_score = None
+            evidence.append('上游提供未标定异常分数，未提供判定置信度；NG率可用，置信度与综合评分不计算')
         if availability["unavailable"]:
             confidence_score = None
             evidence.append(f"当前窗口检测结果不可用 {availability['unavailable']}/{availability['total']}，一致性统计暂停")
@@ -245,7 +250,7 @@ class DriftDetector:
             scores.append(('image', img_score, self.scoring_weights['image_quality']))
 
         # 检测一致性评分
-        if cons_metrics:
+        if cons_metrics and cons_metrics.confidence_mean is not None:
             # 置信度评分
             conf_score = cons_metrics.confidence_mean * 100
 
