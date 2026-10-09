@@ -9,12 +9,14 @@ import cv2
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
 from src.evaluation import evaluate_replay, compare_replays
 from src.llm import SparkXClient
+from src.datasets import Label, Text
+from src.acquisition import acquisition_io
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,6 +63,30 @@ class DatasetImportCommand(BaseModel):
 class ReplayCommand(BaseModel):
     dataset_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     result_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class CaptureBatchCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Text
+    description: str = Field(default="", max_length=2000)
+
+
+class CaptureAnnotation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    split: Literal["baseline", "evaluation"]
+    conditions: dict[Text, Text] = Field(default_factory=dict, max_length=27)
+    label: Label = Field(default_factory=Label)
+
+    @model_validator(mode="after")
+    def reserved_conditions(self):
+        if {"capture_source", "capture_batch_id", "capture_session"}.intersection(self.conditions):
+            raise ValueError("采集条件不能使用 capture_source、capture_batch_id 或 capture_session 系统字段")
+        return self
+
+
+class SavePreviewCommand(CaptureAnnotation):
+    token: str = Field(pattern=r"^[a-f0-9]{32}$")
+    origin: Literal["real", "synthetic"]
 
 
 def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
@@ -122,6 +148,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                 if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:
                     raise RuntimeError("回放已完成，请在样本管理中重新建立回放")
                 if command.action == "start":
+                    s.clear_preview()
                     s.running = True
                 elif command.action == "sample":
                     if s.running:
@@ -157,6 +184,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             if s.replay is not None:
                 raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
             s.running = False
+            s.clear_preview()
             s.monitor.calibrate(command.count, command.note)
         return {"ok": True}
 
@@ -167,8 +195,71 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             if s.replay is not None:
                 raise RuntimeError("回放基线由清单固定，请切换采集源后操作")
             s.running = False
+            s.clear_preview()
             s.monitor.reset_baseline()
         return {"ok": True}
+
+    @app.post("/api/acquisition/preview")
+    def acquisition_preview(request: Request):
+        s = station(request)
+        with s.lock:
+            return s.preview_capture()
+
+    @app.get("/api/acquisition/preview/image")
+    def preview_image(request: Request, token: str = Query(pattern=r"^[a-f0-9]{32}$")):
+        s = station(request)
+        with s.lock:
+            if s.preview is None or s.preview["token"] != token or s.preview_content is None:
+                raise HTTPException(404, "预览已失效")
+            return Response(s.preview_content, media_type="image/png")
+
+    @app.get("/api/acquisition/batches")
+    def capture_batches(request: Request):
+        s = station(request)
+        with s.lock:
+            return s.acquisition.catalog()
+
+    @app.post("/api/acquisition/batches")
+    def create_capture_batch(command: CaptureBatchCommand, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            batch = s.acquisition.create(command.name, command.description)
+            s.acquisition_revision += 1
+            return batch
+
+    @app.get("/api/acquisition/batches/{batch_id}")
+    def capture_batch(batch_id: str, request: Request):
+        s = station(request)
+        with s.lock:
+            return s.acquisition.load(batch_id)
+
+    @app.post("/api/acquisition/batches/{batch_id}/samples")
+    def save_capture(batch_id: str, command: SavePreviewCommand, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            return s.save_preview(batch_id, **command.model_dump())
+
+    @app.patch("/api/acquisition/batches/{batch_id}/samples/{sample_id}")
+    def annotate_capture(batch_id: str, sample_id: str, command: CaptureAnnotation, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            record = s.acquisition.annotate(batch_id, sample_id, **command.model_dump())
+            s.acquisition_revision += 1
+            return record
+
+    @app.get("/api/acquisition/batches/{batch_id}/samples/{sample_id}/image")
+    def capture_image(batch_id: str, sample_id: str, request: Request):
+        s = station(request)
+        with s.lock:
+            return Response(s.acquisition.image_bytes(batch_id, sample_id), media_type="image/png")
+
+    @app.post("/api/acquisition/batches/{batch_id}/publish")
+    def publish_capture(batch_id: str, request: Request):
+        s = station(request)
+        with s.lock, acquisition_io():
+            result = s.acquisition.publish(batch_id)
+            s.acquisition_revision += 1
+            return result
 
     @app.get("/api/datasets")
     def datasets(request: Request):

@@ -1,5 +1,17 @@
 # Implementation Verification
 
+## Acquisition preflight and captured datasets — 2026-10-09
+
+验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。输入为合成 PCB 和生成的 MJPG 视频；相机属性通过测试替身验证，没有打开真实摄像头，也没有执行模型推理。
+
+- `.venv/bin/python -m pytest tests -q`：180 项通过，其中采集专项 30 项。保留一条 Starlette `TestClient` 上游弃用警告。覆盖无基线预检、监测状态隔离、确切预览像素与摘要、来源强制标记、过期与跨会话失效、系统时钟回拨、坏帧参考拒绝、500 帧与条件字段限制、损坏记录、写入故障回滚、独立标注、不可变发布、服务重启与模型标签隔离。
+- React 生产构建、格式检查与 `git diff --check` 通过。打包测试确认新文档随源码打包，采集图像与运行草稿不进入源码包。
+- `scripts/test_acquisition_ui.py` 验证预览无需基线、保存显示的当前像素、未标注初始状态、重复留存禁用、独立标注、发布后数据集列表刷新、旧版本不变、草稿刷新恢复及发布数据集回放。暗场可留作评估而不能参考；视频结束清除旧预览；注入 API 留存失败后无成功提示。
+- 样本回放、基线与告警、原工作台三个浏览器脚本回归通过，控制台无错误。原工作台初次在重置按钮滚动定位时超时，完整重跑通过。专项桌面与 390px 手机截图已实际查看；手机截图等待侧栏收起动画结束后拍摄，页面无横向溢出。
+- 本轮使用独立临时数据库和本地单 worker 服务，未覆盖运行数据库或历史证据。报告与截图位于 `artifacts/ui-acquisition/`，回归报告位于 `artifacts/ui-acquisition-{dataset,reliability,regression}/`，均未纳入 Git。复现步骤见[采集说明](acquisition.md)。
+
+留存图像为 640 × 480 归一化像素；没有验证原分辨率留存、真实设备参数可用性、断电文件耐久性、现场标签或基线稳定性。摄像头来源标为真实采集不证明真实缺陷，合成验收也不代表产线效果。
+
 ## Baseline and alert reliability — 2026-10-09
 
 验证环境为 macOS arm64、Python 3.12 和 Chrome 155.0.8059.39。输入为合成 PCB、生成的 MJPG 视频与脚本检测结果；没有执行真实摄像头采集或模型推理。

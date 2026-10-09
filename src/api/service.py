@@ -1,22 +1,29 @@
 """One local workstation per process, with serialized capture and explicit lifecycle."""
 
 from pathlib import Path
+from datetime import datetime, timezone
 import hashlib
+import math
 import platform
 import sqlite3
 import threading
 import time
+import uuid
 
 import cv2
 import numpy as np
 
 from src.pipeline import Monitor, ROOT
 from src.datasets import DatasetStore, digest
+from src.acquisition import AcquisitionStore
 from src.inspection.results import ResultStore, detection_record
+from src.inspection.quality_gate import quality_reasons
+from src.monitoring.image_analyzer import ImageQualityAnalyzer
 
 MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
 MEASUREMENT_FILES.append(ROOT / "src/inspection/results.py")
+MEASUREMENT_FILES.append(ROOT / "src/inspection/quality_gate.py")
 MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                     for p in MEASUREMENT_FILES})
 
@@ -34,6 +41,12 @@ class Workstation:
         self.model_connected = False
         self.model_error = ""
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
+        self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
+        self.preview = None
+        self.preview_content: bytes | None = None
+        self.preview_deadline = 0.0
+        self.preview_error = ""
+        self.acquisition_revision = 0
         self.results = ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets)
         self.replay = None
         self.monitor.open_source("synthetic")
@@ -59,6 +72,7 @@ class Workstation:
                     next_capture = time.monotonic() + interval
 
     def sample(self):
+        self.clear_preview()
         try:
             if self.replay is None:
                 self.monitor.process(self.monitor.read(), self.scenario, self.intensity)
@@ -90,6 +104,60 @@ class Workstation:
                 raise RuntimeError(self.monitor.capture_error) from exc
             self.monitor.capture_error = str(exc)
             raise RuntimeError(str(exc)) from exc
+
+    def clear_preview(self):
+        self.preview = None
+        self.preview_content = None
+        self.preview_deadline = 0.0
+        self.preview_error = ""
+
+    def preview_capture(self):
+        if self.running or self.replay is not None:
+            raise RuntimeError("请暂停监测并切回普通采集源，再进行取景预检")
+        self.clear_preview()
+        try:
+            frame = self.monitor.read()
+            quality = ImageQualityAnalyzer().analyze(frame).to_dict()
+            reasons = quality_reasons(quality)
+            if any(not math.isfinite(value) for value in quality.values()):
+                raise RuntimeError("取景指标无效")
+            ok, encoded = cv2.imencode(".png", frame)
+            if not ok:
+                raise RuntimeError("预检图像编码失败")
+            properties = self.monitor.camera.get_properties()
+            properties = {key: value if isinstance(value, (int, float)) and math.isfinite(value) else None
+                          for key, value in properties.items()}
+            preview = {"token": uuid.uuid4().hex, "created": datetime.now(timezone.utc).isoformat(),
+                       "captured_timestamp": time.time(), "session": self.monitor.session,
+                       "generation": self.monitor.baseline_generation, "source": self.monitor.source,
+                       "source_properties": properties, "image_quality": quality,
+                       "quality_reasons": reasons, "usable_for_baseline": not reasons,
+                       "remaining_seconds": 60.0,
+                       "normalization": "640x480 BGR; INTER_AREA; PNG"}
+            self.preview_content = encoded.tobytes()
+            self.preview_deadline = time.monotonic() + 60
+            self.preview = preview
+            return preview
+        except (RuntimeError, ValueError, cv2.error, OSError) as exc:
+            self.preview_error = str(exc)
+            raise RuntimeError(str(exc)) from exc
+
+    def save_preview(self, batch_id: str, token: str, split: str, origin: str, conditions: dict, label: dict):
+        if self.running or self.replay is not None:
+            raise RuntimeError("请暂停监测并切回普通采集源，再留存预览")
+        preview = self.preview
+        if (preview is None or token != preview["token"] or self.preview_content is None or
+                preview["session"] != self.monitor.session or preview["generation"] != self.monitor.baseline_generation
+                or time.monotonic() > self.preview_deadline):
+            raise RuntimeError("预览已失效，请重新采集一帧再留存")
+        if preview["source"] == "synthetic":
+            origin = "synthetic"
+        elif preview["source"] == "camera":
+            origin = "real"
+        record = self.acquisition.save(batch_id, preview, self.preview_content, split=split,
+                                       origin=origin, conditions=conditions, label=label)
+        self.acquisition_revision += 1
+        return record
 
     def prepare_replay(self, dataset_id: str, result_id: str | None = None):
         """Validate before replacing the workstation; failure leaves the old session usable."""
@@ -147,6 +215,7 @@ class Workstation:
             raise
         self.monitor.close()
         self.monitor = candidate
+        self.clear_preview()
         self.scenario = "none"
         self.replay = {"dataset_id": dataset_id, "manifest": manifest, "samples": evaluations,
                        "position": 0, "config": config, "fingerprint": fingerprint, "inspection_results": package}
@@ -168,6 +237,7 @@ class Workstation:
         else:
             self.monitor.open_source(mode, device, path)
         self.running = False
+        self.clear_preview()
         self.replay = None
         self.scenario = "none"
 
@@ -230,6 +300,10 @@ class Workstation:
             "history": list(m.history), "capture_error": m.capture_error,
             "replay": self.replay_state(),
             "inspection_source": m.inspection_source,
+            "acquisition": {"preview": None if self.preview is None else {
+                                **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
+                            "error": self.preview_error,
+                            "revision": self.acquisition_revision},
             "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
             "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,

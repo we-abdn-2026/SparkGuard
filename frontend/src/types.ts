@@ -116,6 +116,11 @@ export interface Baseline {
   operator_note: string;
 }
 export interface State {
+  acquisition: {
+    preview: CapturePreview | null;
+    error: string;
+    revision: number;
+  };
   alert: Alert;
   baseline_attempt: BaselineAttempt | null;
   inspection_source: InspectionSource;
@@ -147,6 +152,49 @@ export interface State {
     review_error: string;
   };
 }
+export interface CapturePreview {
+  token: string;
+  created: string;
+  captured_timestamp: number;
+  remaining_seconds: number;
+  source: string;
+  session: string;
+  generation: number;
+  image_quality: Quality;
+  quality_reasons: string[];
+  usable_for_baseline: boolean;
+  source_properties: Record<string, number | null>;
+}
+export interface CapturedSample extends DatasetSample {
+  sha256: string;
+  capture_token: string;
+  source: string;
+  source_properties: Record<string, number | null>;
+  image_quality: Quality;
+  quality_reasons: string[];
+}
+export interface CaptureBatch {
+  id: string;
+  name: string;
+  description: string;
+  created: string;
+  samples: CapturedSample[];
+}
+export interface CaptureBatchSummary {
+  id: string;
+  name: string;
+  sample_count: number;
+  baseline_count: number;
+  evaluation_count: number;
+  duplicate_images: number;
+  error?: string;
+}
+export const qualityReasons: Record<string, string> = {
+  underexposure: "过暗",
+  overexposure: "过曝",
+  no_texture: "缺少纹理",
+  non_finite_metrics: "指标无效",
+};
 export interface Assessment {
   outcome: string;
   note: string;

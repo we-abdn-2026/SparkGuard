@@ -53,7 +53,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, s.acquisition.revision]);
   useEffect(() => {
     setManifest(null);
     setSampleIndex(0);
