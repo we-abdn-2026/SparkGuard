@@ -1,5 +1,11 @@
 # Implementation Verification
 
+## Fixed imaging conditions and model recipes — 2026-10-09
+
+后端 226 项通过，保留 Starlette 上游弃用警告；成像条件／AeBAD 入口／模型导出专项 4 项通过。用真实 PCB1 新增 120 张原图，各执行原始、亮度 ×0.7／×1.3、5×5 模糊和平移 12px，原图／对齐两版分别固定正常标定阈值，实际 CPU 推理重跑一致。对齐变亮有 21/120 不可用（正常 4、缺陷 17），按全部缺陷计找到 28/60，报告保留成功子集与全部标签分母。姿态各组的两类原图拼图已查看。模型导出、摘要损坏拒绝、标签翻转不改变预测、域训练末批隔离、重复像素拒绝与失败清理均验证。
+
+AeBAD 官方 Google Drive 在沙箱内外超时，天翼只有分享元信息，未取得图像；用户没有本地数据。本地准备与域评估仅以生成夹具验证，不能称 AeBAD 实测。MVTec AD 2 未下载。当前软件变换不等于物理成像变化，回放提示不等于真实每小时告警率，也未执行相机或 Spark 推理。实际报告位于忽略的 `artifacts/conditions-pcb1-{raw,aligned}-verified/`；模型配方位于 `data/models/padim-pcb1-{raw,aligned}/`，不分发权重。步骤与完整分母见[视觉验证](vision-validation.md)。
+
 ## Expanded pose study — 2026-10-09
 
 macOS arm64、Python 3.12、ResNet18／PaDiM CPU。后端 222 项通过，保留 Starlette 上游弃用警告；姿态与统计加载专项 3 项，联合视觉专项 9 项通过。新增 120 张原图按身份和归一化像素排除此前观察与训练样本，两个姿态组均包含正常和缺陷。固定参数下原图模型召回 95%、误报 58.3%；对齐模型召回 50%、误报 3.3%。固定 180° 配对变换引起 33／3 个判定翻转，不作为额外独立样本。没有测试阈值调整、相机采集或现场验收。报告及复现步骤见[视觉验证](vision-validation.md)。

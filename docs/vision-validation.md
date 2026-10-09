@@ -26,6 +26,44 @@ python scripts/run_pose_study.py
 
 结果位于忽略的 `artifacts/pose-study-pcb1/`，包括清单、两版真实结果、空间统计和 `pose-study.json`。这 120 张在本轮评估后已成为观察数据，后续优化须另留最终评估集，不能继续称它们为未查看的盲测集。
 
+## 固定成像条件
+
+导出包含固定权重、统计、参考图与摘要的本地模型，再对全部 120 张原图执行相同变换：
+
+```sh
+python scripts/export_vision_model.py --mode raw --output data/models/padim-pcb1-raw
+python scripts/export_vision_model.py --mode aligned --output data/models/padim-pcb1-aligned
+python scripts/run_condition_study.py --model data/models/padim-pcb1-raw --output artifacts/conditions-pcb1-raw-verified
+python scripts/run_condition_study.py --model data/models/padim-pcb1-aligned --output artifacts/conditions-pcb1-aligned-verified
+```
+
+固定亮度乘 0.7／1.3、5×5 Gaussian 模糊和横向平移 12px（reflect padding）；不重新拟合、标定或按测试选择参数。变换仍有同一根图像身份，不增加独立真实样本数，也不是物理曝光、真实失焦或工位移动。
+
+| 条件 | 原图模型召回／误报 | 对齐模型召回／误报 | 对齐不可用 |
+| --- | --- | --- | --- |
+| 原始 | 95% / 58.3% | 50% / 3.3% | 0/120 |
+| 亮度 ×0.7 | 93.3% / 58.3% | 43.3% / 3.3% | 0/120 |
+| 亮度 ×1.3 | 95% / 63.3% | 65.1% / 10.7% | 21/120 |
+| 模糊 5×5 | 93.3% / 58.3% | 43.3% / 3.3% | 0/120 |
+| 平移 12px | 98.3% / 71.7% | 45% / 1.7% | 0/120 |
+
+表中召回／误报的分母为成功且有标签的样本。变亮对齐版失败包含 17 张缺陷和 4 张正常；其找到缺陷占全部 60 张缺陷为 28/60=46.7%，不能把可用子集的 65.1% 解释为收益。JSON 同时保留覆盖率、两类不可用数量、全部缺陷分母、逐图错误、规则观测和相对原始输入的判定翻转。
+
+正常原图已有 17/60 张出现图像规则提示；变暗、变亮或模糊后为 60/60，位移后为 22/60。提示说明指标越过规则门限，不证明设备故障或原因正确；固定回放没有真实时间基准，不报告每小时告警率。原图正常组还会因检测窗口的 NG率提示产品变化，不能将综合规则提示直接当作独立成像检出率。
+
+## AeBAD-S 本地入口
+
+本轮官方 Google Drive 下载在沙箱内外超时；天翼分享元信息可访问，但未获得图像，用户也没有本地数据。**AeBAD 与 MVTec AD 2 仍未实测。** 未用仓库演示 GIF 代替官方训练／测试集。
+
+获得官方 AeBAD_S 本地目录后可执行：
+
+```sh
+python scripts/prepare_aebad.py --source /path/to/AeBAD_S --output data/public-datasets/aebad-bounded
+python scripts/run_domain_study.py --source data/public-datasets/aebad-bounded --output artifacts/aebad-domains
+```
+
+入口读取 `train/good/*/*.png`，固定排序前 40 张拟合／后 20 张正常标定；test 中的 `same`、`background`、`illumination`、`view` 各保留最多正常／异常 30 张，不以标签选择处理方向。准备阶段验证两类存在、归一化像素不重复、路径边界、逐图摘要和原文件身份。摘要记录用户提供字节，不冒称权威发布摘要。评估使用原图 PaDiM，一次拟合与标定，各域保持同一阈值，报告可用分母及原图规则提示；不是官方 MMR 实现、像素定位指标或 PCB 现场验证。
+
 ## 验证边界
 
 姿态研究是固定参数的扩展评估，没有新基础模型、像素定位准确率或现场验收。独立模型统计重新加载时验证字段、形状、有限值、对称性及正定性，不允许 pickle。方法来源与权重条款沿用[视觉检测](visual-detector.md)和[第三方说明](third_party.md)。
