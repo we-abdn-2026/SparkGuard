@@ -173,11 +173,17 @@ def freeze(source, protocol):
             raise OSError('Cannot save fixed normal reference')
         if 'roi' in method:
             shutil.copyfile(protocol/'validation'/method/'normal-only-roi.png', root/'roi.png')
+        # Preserve the precise implementation, not just a digest that becomes opaque after edits.
+        for path in ('src/acceptance.py', 'src/inspection/methods.py', 'src/inspection/padim.py',
+                     'src/inspection/alignment.py', 'scripts/compare_visual_methods.py', 'scripts/validate_visual_release.py'):
+            destination = root/'method-source'/path
+            destination.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(ROOT/path,destination)
         recipe = {'schema_version': 1, 'method': method, 'threshold': selected['candidates'][method]['selected']['threshold'],
                   'method_source_sha256': code_digest(), 'split_sha256': sha(protocol/'split.json'),
                   'validation_sha256': sha(protocol/'validation-selection.json'), 'source_sha256': sha(source/'source.json'),
                   'weights_sha256': WEIGHTS_SHA256, 'policy': dict(POLICY),
-                  'files': {p.name: sha(p) for p in root.iterdir()},
+                  'files': {p.relative_to(root).as_posix(): sha(p) for p in root.rglob('*') if p.is_file()},
                   'software': {p:version(p) for p in ('numpy','scipy','opencv-python-headless','torch','torchvision')}}
         write_json(root/'recipe.json', recipe)
         root.rename(protocol/'frozen')

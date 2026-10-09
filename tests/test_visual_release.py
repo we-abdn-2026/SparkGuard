@@ -137,6 +137,7 @@ def test_validation_freeze_and_final_end_to_end_preserve_threshold(tmp_path,monk
     selection = release.validate(source,protocol,tmp_path/'unused',Features())
     assert selection['status'] == 'passed'
     recipe = release.freeze(source,protocol)
+    assert (protocol/'frozen/method-source/scripts/validate_visual_release.py').is_file()
     with pytest.raises(ValueError,match='exists'): release.freeze(source,protocol)
     report = release.final(source,protocol,tmp_path/'unused',Features())
     assert report['threshold'] == recipe['threshold']

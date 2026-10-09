@@ -53,7 +53,7 @@ python scripts/run_condition_study.py --model data/models/padim-pcb1-aligned --o
 
 ## AeBAD-S 本地入口
 
-本轮官方 Google Drive 下载在沙箱内外超时；天翼分享元信息可访问，但未获得图像，用户也没有本地数据。**AeBAD 与 MVTec AD 2 仍未实测。** 未用仓库演示 GIF 代替官方训练／测试集。
+官方 Google Drive 下载在沙箱内外仍超时；天翼分享元信息可访问，但未获得图像，用户也没有本地数据。**AeBAD 尚未实测。** MVTec AD 2 已通过官方直接类别归档完成 vial 公共照明实验，当前方法零召回且各域样本不足；详细门槛与实测见[研发验收](vision-acceptance.md)。未用仓库演示 GIF 代替官方训练／测试集。
 
 获得官方 AeBAD_S 本地目录后可执行：
 

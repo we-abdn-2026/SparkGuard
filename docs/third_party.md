@@ -23,11 +23,13 @@
 
 | 来源与固定版本 | 核对文件／页面 | 使用方式与许可 |
 | --- | --- | --- |
-| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 原始图像与官方划分用于离线实验；数据 CC BY 4.0。本地 Lab patch 高斯基线独立编写，不复制 Spot-the-Difference 代码。 |
+| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 开发对照和 PCB2 独立最终评估；数据 CC BY 4.0。本地方法独立编写，不复制 Spot-the-Difference 代码。 |
 | [zhangzilongc/MMR](https://github.com/zhangzilongc/MMR/tree/22d1b171687509024e6f5b53b5a5e772d653d32b) | `README.md`、`datasets/aebad_S.py`、`LICENSE-DATASET` | 仅研究 AeBAD 域偏移设计和读取约定，尚未获得数据或运行 MMR；代码 Apache-2.0、数据 CC BY 4.0。 |
-| [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2) | 数据设计、划分、下载表单与许可条款，2026-10-09 访问 | 仅评估适用性，未下载、运行或复制实现；数据 CC BY-NC-SA 4.0，官方明确不得商用。 |
+| [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2)及[直接下载页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2/downloads) | 官方 vial 归档 ETag `67e6a011-3067295c`、`readme.txt`、`license.txt`、train／validation／test_public 目录；2026-10-09 访问 | 下载并运行公共真实照明实验，未复制上游算法实现或提交私有评测。数据 CC BY-NC-SA 4.0，官方明确不得商用。字节摘要、局限和命令见[研发验收](vision-acceptance.md)。 |
 
 VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training for Anomaly Detection and Segmentation*，ECCV 2022。来源摘要、逐图文件身份和实测边界见[公开数据实验](public-data.md)。
+
+MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Rebecca König、Carsten Steger，*The MVTec AD 2 Dataset: Advanced Scenarios for Unsupervised Anomaly Detection*，arXiv:2503.21622，2025。归档内 README 要求科学研究引用此文；本项目保留原始归档于本地，不将数据或派生图片放入源码包。
 
 ## 视觉异常检测来源
 

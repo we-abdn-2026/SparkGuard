@@ -73,3 +73,36 @@ def evaluate(predictions, *, evidence='development', groups=()):
     status = 'failed' if 'failed' in states else 'insufficient_evidence' if 'insufficient_evidence' in states else 'passed'
     return {'policy': dict(POLICY), 'evidence': evidence, 'status': status, 'overall': overall,
             'groups': grouped, 'accepted': status == 'passed' and evidence in ('independent_final', 'real_domains')}
+
+
+def evaluate_domains(predictions, *, expected_domains, reference_domain, input_kind):
+    """Every physical domain needs >=30 per class and a fixed-reference recall comparison."""
+    rows = list(predictions)
+    if input_kind not in ('real_public', 'real_workstation', 'controlled_transform', 'fixture'):
+        raise ValueError('Explicit real, controlled or fixture provenance required')
+    if len(set(expected_domains)) != len(expected_domains) or reference_domain not in expected_domains:
+        raise ValueError('Unique domains and a declared reference domain required')
+    if any(r.get('domain') not in expected_domains for r in rows):
+        raise ValueError('Unexpected physical domain')
+    ids = [r['sample_id'] for r in rows]
+    if len(set(ids)) != len(ids):
+        raise ValueError('Repeated root identities cannot become independent domain samples')
+    roots = [(r['domain'], r.get('root_id',r['sample_id'])) for r in rows]
+    if len(set(roots)) != len(roots):
+        raise ValueError('Repeated root within a domain cannot increase sample support')
+    domains = {d: assess([r for r in rows if r['domain'] == d]) for d in expected_domains}
+    reference = domains[reference_domain]['recall_all_defects']
+    for domain, gate in domains.items():
+        recall = gate['recall_all_defects']
+        drop = reference-recall if reference is not None and recall is not None else None
+        gate['recall_drop_from_reference'] = drop
+        gate['checks']['recall_drop'] = drop is not None and drop <= POLICY['maximum_domain_recall_drop']+1e-12
+        if gate['status'] == 'passed' and not gate['checks']['recall_drop']:
+            gate['status'] = 'failed'
+    states = [g['status'] for g in domains.values()]
+    status = 'failed' if 'failed' in states else 'insufficient_evidence' if 'insufficient_evidence' in states else 'passed'
+    real = input_kind in ('real_public','real_workstation')
+    return {'policy':dict(POLICY), 'status':status if real else 'insufficient_evidence',
+            'input_kind':input_kind, 'domains':domains, 'reference_domain':reference_domain,
+            'accepted':real and status == 'passed', 'workstation_accepted':input_kind == 'real_workstation' and status == 'passed',
+            'limitation':None if real else 'Controlled transforms or fixtures cannot pass real-condition acceptance'}
