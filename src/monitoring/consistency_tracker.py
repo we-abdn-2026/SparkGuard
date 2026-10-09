@@ -20,15 +20,15 @@ logger = logging.getLogger(__name__)
 @dataclass
 class ConsistencyMetrics:
     """一致性指标"""
-    confidence_mean: float
-    confidence_std: float
-    confidence_min: float
-    confidence_max: float
+    confidence_mean: float | None
+    confidence_std: float | None
+    confidence_min: float | None
+    confidence_max: float | None
     ng_rate: float
     detection_rate: float
-    stability_score: float  # 0-1，越高越稳定
+    stability_score: float | None  # No confidence statistics for uncalibrated anomaly scores.
 
-    def to_dict(self) -> Dict[str, float]:
+    def to_dict(self) -> Dict[str, float | None]:
         return {
             'confidence_mean': self.confidence_mean,
             'confidence_std': self.confidence_std,
@@ -73,7 +73,9 @@ class ConsistencyTracker:
         if record.status != "ok":
             if any(value is not None for value in (record.confidence, record.detected, record.is_ng)):
                 raise ValueError("Unavailable detections must not contain a verdict")
-        elif record.confidence is None or not np.isfinite(record.confidence) or not 0 <= record.confidence <= 1:
+        elif record.confidence is None and record.metadata.get('producer', {}).get('score_semantics') != 'anomaly_score':
+            raise ValueError("Missing confidence without declared anomaly-score semantics")
+        elif record.confidence is not None and (not np.isfinite(record.confidence) or not 0 <= record.confidence <= 1):
             raise ValueError("confidence must be finite and between 0 and 1")
         elif record.detected is None or record.is_ng is None:
             raise ValueError("Successful detections must contain a verdict")
@@ -98,18 +100,19 @@ class ConsistencyTracker:
         ng_count = sum(1 for r in self.records if r.is_ng)
 
         # 置信度统计
-        confidence_mean = float(np.mean(confidences))
-        confidence_std = float(np.std(confidences))
-        confidence_min = float(np.min(confidences))
-        confidence_max = float(np.max(confidences))
+        has_confidence = all(value is not None for value in confidences)
+        confidence_mean = float(np.mean(confidences)) if has_confidence else None
+        confidence_std = float(np.std(confidences)) if has_confidence else None
+        confidence_min = float(np.min(confidences)) if has_confidence else None
+        confidence_max = float(np.max(confidences)) if has_confidence else None
 
         # NG率和检测率
         ng_rate = ng_count / len(self.records)
         detection_rate = detected_count / len(self.records)
 
         # 稳定性评分（基于置信度的变异系数）
-        cv = confidence_std / confidence_mean if confidence_mean > 0 else 1.0
-        stability_score = 1.0 / (1.0 + cv)  # 归一化到0-1
+        cv = confidence_std / confidence_mean if has_confidence and confidence_mean > 0 else 1.0
+        stability_score = 1.0 / (1.0 + cv) if has_confidence else None
 
         return ConsistencyMetrics(
             confidence_mean=confidence_mean,
@@ -141,8 +144,7 @@ class ConsistencyTracker:
             self.records, self._total_count = temp_records, total_count
 
         self.baseline = baseline
-        logger.info(f"基线已设置: NG率={baseline.ng_rate:.2%}, "
-                   f"置信度={baseline.confidence_mean:.3f}±{baseline.confidence_std:.3f}")
+        logger.info("基线已设置: NG率=%s, 置信度=%s", baseline.ng_rate, baseline.confidence_mean)
 
         return baseline
 
@@ -177,7 +179,8 @@ class ConsistencyTracker:
         issues = []
 
         # 检查置信度均值下降
-        confidence_change = (current.confidence_mean - self.baseline.confidence_mean) / max(self.baseline.confidence_mean, 0.01)
+        confidence_change = ((current.confidence_mean - self.baseline.confidence_mean) / max(self.baseline.confidence_mean, 0.01)
+                             if current.confidence_mean is not None and self.baseline.confidence_mean is not None else 0)
         if confidence_change < -thresholds['confidence_drop']:
             issues.append({
                 'type': 'confidence_drop',
@@ -187,7 +190,8 @@ class ConsistencyTracker:
             })
 
         # 检查标准差增加（波动变大）
-        std_change = (current.confidence_std - self.baseline.confidence_std) / max(self.baseline.confidence_std, 0.02)
+        std_change = ((current.confidence_std - self.baseline.confidence_std) / max(self.baseline.confidence_std, 0.02)
+                      if current.confidence_std is not None and self.baseline.confidence_std is not None else 0)
         if std_change > thresholds['std_increase']:
             issues.append({
                 'type': 'confidence_unstable',
@@ -209,7 +213,8 @@ class ConsistencyTracker:
             })
 
         # 检查稳定性下降
-        stability_change = (current.stability_score - self.baseline.stability_score) / max(self.baseline.stability_score, 0.01)
+        stability_change = ((current.stability_score - self.baseline.stability_score) / max(self.baseline.stability_score, 0.01)
+                            if current.stability_score is not None and self.baseline.stability_score is not None else 0)
         if stability_change < -thresholds['stability_drop']:
             issues.append({
                 'type': 'stability_drop',
@@ -234,6 +239,8 @@ class ConsistencyTracker:
 
         # 提取时间序列
         if metric_name == 'confidence':
+            if any(r.confidence is None for r in self.records):
+                return {'trend': 'unknown', 'reason': 'confidence_not_provided'}
             values = [r.confidence for r in self.records]
         elif metric_name == 'ng_rate':
             # 计算滑动NG率

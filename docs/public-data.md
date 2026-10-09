@@ -30,6 +30,8 @@ python scripts/test_public_data_ui.py --url http://127.0.0.1:8501 --manifest art
 
 ## 本轮实际状态
 
+后续 ResNet18／PaDiM 离线模型及姿态消融已经实际执行并接入工作台。未对齐／对齐版的召回为 100%／52.5%、误报为 22.5%／5%；每个姿态组均缺少另一类，不能直接认定高分来自缺陷外观。完整方法、版本与结果见[视觉检测](visual-detector.md)，下文保留初始手工基线记录，不覆盖历史证据。
+
 2026-10-09，macOS arm64、Python 3.12，已下载 140 张真实公开图像：官方 train-normal 60 张，test-normal 40 张，test-anomaly 40 张。拟合使用前 40 张 train-normal，末 20 张仅用于正常分数阈值标定；未使用测试标签调参或阈值。首轮报告及逐图分数保存在 `artifacts/public-data-visa-pcb1/benchmark.json`；最终脚本重跑至 `artifacts/public-data-visa-pcb1-final/benchmark.json`，指标和数据集 ID 一致，源码摘要独立记录。
 
 | 指标 | 实测 |
@@ -48,5 +50,5 @@ python scripts/test_public_data_ui.py --url http://127.0.0.1:8501 --manifest art
 - 已核验官方 VisA README 数据规模、PCB 子集和 CC BY 4.0；固定上游 commit 与官方 S3 ETag／大小已记录。
 - 已核验 MVTec AD 2 官方页面的光照设计、公开／私有测试划分、下载登记和 CC BY-NC-SA 4.0 商用限制。
 - 已核验 AeBAD 官方 README、`datasets/aebad_S.py` 与 `LICENSE-DATASET`：光照／视角／背景域偏移、S/V 子集、CC BY 4.0 数据许可。Google Drive 下载超时，天翼分享页面可访问但数据未取到。
-- 当前环境没有 PyTorch 或 torchvision；本实验无需这两项，但不能直接运行官方 MMR/VisA 深度模型实现。
+- 初始手工基线无需 PyTorch；后续已安装可选 torch 2.8.0／torchvision 0.23.0 并运行本地 PaDiM，未运行官方 MMR 或 Spot-the-Difference 实现。
 - 真实设备、相机采集、模型推理和产线指标不在公开图像离线实验范围内。任何指标只描述所选类别与文件子集，不外推现场效果。

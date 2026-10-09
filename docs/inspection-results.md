@@ -1,6 +1,6 @@
 # 外部质检结果接入
 
-本模块接收上游检测器导出的 JSON 判定，并在数据集回放中替代参考残差代理。支持文件导入、版本固定、逐样本对齐、不可用状态留存、事件复核和结果导出；当前不包含实时设备协议或新的缺陷检测模型。
+本模块接收上游检测器导出的 JSON 判定，并在数据集回放中替代参考残差代理。支持文件导入、版本固定、逐样本对齐、不可用状态留存、事件复核和结果导出。[PaDiM 离线检测](visual-detector.md)可生成真实异常分数结果包；当前没有实时设备协议。
 
 ## 使用流程
 
@@ -50,16 +50,44 @@
 | --- | --- |
 | `producer.name`、`version` | 检测器及固定版本；版本应涵盖权重、预处理和判定阈值 |
 | `provenance` | `upstream` 为导入者声明的上游输出；`synthetic_fixture` 为人工构造的演示结果，不代表真实推理 |
-| `score_semantics` | 当前仅接收 `decision_confidence`：对该条 OK／NG 判定的置信度，范围 `[0,1]`；不接收未经转换的异常分数或 logits |
+| `score_semantics` | v1 接收 `decision_confidence`：对该条 OK／NG 判定的置信度，范围 `[0,1]`。未经概率标定的异常分数须使用下述 v2 协议，不填入 confidence；不接收 logits |
 | `detected` | 上游是否检测到待检目标；与结果调用是否成功分开。无目标时由上游明确给出对应判定 |
 | `is_ng` | 上游判定，必须为布尔值；高置信度的 NG 仍是 NG，高分不代表合格概率 |
 | `defect_types` | 上游预测的缺陷类别列表，可为空；OK 判定不能携带缺陷类别 |
 | `status` | `ok`、`missing`、`error` 或 `timeout`；文件未提供的评估样本自动记为 `missing` |
 | `error` | 失败或超时必须给出说明；原文保留在事件和导出中 |
 
-成功记录须提供 `detected`、`confidence`、`is_ng`。不可用记录不得携带判定、分数或缺陷类别，导入后这些数值保持 `null`。超时状态由上游记录，本模块不会根据文件时间推断超时。
+v1 成功记录须提供 `detected`、`confidence`、`is_ng`。不可用记录不得携带判定、分数或缺陷类别，导入后这些数值保持 `null`。超时状态由上游记录，本模块不会根据文件时间推断超时。
 
 基线的每个样本都必须有成功检测结果，缺失或失败时结果包仍可保存，但不能用于建立回放。基线允许上游判定包含 NG；这属于参考检测表现，不自动将其解释成真实缺陷。
+
+## 异常分数协议 v2
+
+原 `schema_version=1` 继续仅接受判定置信度，重新导入保持原版本摘要。`schema_version=2` 支持显式异常分数与可选姿态证据，示例结构为：
+
+```json
+{
+  "schema_version": 2,
+  "dataset_id": "填写数据集摘要",
+  "producer": {
+    "name": "PaDiM ResNet18",
+    "version": "包含权重、拟合数据、预处理与阈值的版本摘要",
+    "provenance": "upstream",
+    "score_semantics": "anomaly_score",
+    "decision_threshold": 21.15
+  },
+  "results": [
+    {"sample_id": "样本ID", "image_sha256": "填写归一化像素摘要", "status": "ok",
+     "detected": true, "confidence": null, "anomaly_score": 17.24, "is_ng": false}
+  ]
+}
+```
+
+摘要和数值为结构示意。异常分数与阈值必须有限且非负，`is_ng` 必须准确对应 `anomaly_score > decision_threshold`，等于阈值时判 OK。异常模式禁止提供置信度；置信度模式禁止混入异常分数或异常阈值。失败记录仍不得携带分数和判定，不补成低分正常。
+
+可选 `alignment` 包含 `passed`／`disabled`／`rejected` 状态。通过须保留 `angle_deg`、`shift_x`、`shift_y`、`scale`、`inliers`、`inlier_ratio`、`reprojection_error`、`coverage`；拒绝须提供 `error`，不能同时为成功检测。系统只验证结构及有限数值，不替导入者证明对齐算法有效。
+
+完整异常分数窗口仍计算检测可用性、NG率与检测率；判定置信度均值／标准差／范围、稳定性和综合启发式评分保持 `null`，不把 Mahalanobis 距离变成概率。原因规则可继续使用原图变化和 NG率。模型快照仅增加经协议约束的分数语义，原始异常分数、标签、文件名、对齐记录及错误原文仍不进入模型输入。
 
 ## 不可用状态与统计
 

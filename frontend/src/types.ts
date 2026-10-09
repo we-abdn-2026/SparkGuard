@@ -3,7 +3,8 @@ export interface InspectionProducer {
   name: string;
   version: string;
   provenance: "upstream" | "synthetic_fixture";
-  score_semantics: "decision_confidence";
+  score_semantics: "decision_confidence" | "anomaly_score";
+  decision_threshold?: number | null;
 }
 export interface InspectionSource {
   kind: "reference_residual_demo" | "external_results";
@@ -16,8 +17,22 @@ export interface InspectionResult {
   status: "ok" | "missing" | "error" | "timeout";
   detected: boolean | null;
   confidence: number | null;
+  anomaly_score?: number | null;
+  alignment?: Alignment | null;
   is_ng: boolean | null;
   defect_types: string[];
+  error: string;
+}
+export interface Alignment {
+  status: "passed" | "disabled" | "rejected";
+  angle_deg?: number | null;
+  shift_x?: number | null;
+  shift_y?: number | null;
+  scale?: number | null;
+  inliers: number;
+  inlier_ratio?: number | null;
+  reprojection_error?: number | null;
+  coverage?: number | null;
   error: string;
 }
 export interface Detection {
@@ -88,7 +103,7 @@ export interface Report {
   metrics: {
     image_quality: Quality;
     image_drift: { changes: Quality; registration?: Quality };
-    consistency: Quality;
+    consistency: Record<string, number | null>;
   };
 }
 export interface Frame {

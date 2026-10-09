@@ -1,4 +1,4 @@
-import type { InspectionSource, InspectionResult } from "./types";
+import type { InspectionSource, InspectionResult, Alignment } from "./types";
 
 export type Cohort = "real_unmodified" | "real_perturbed" | "synthetic";
 export const cohortLabels: Record<Cohort, string> = {
@@ -55,6 +55,8 @@ export interface EvaluationSample {
   detection_status: InspectionResult["status"] | null;
   is_ng: boolean | null;
   confidence: number | null;
+  anomaly_score: number | null;
+  alignment: Alignment | null;
   rule_prediction: string | null;
   inspection_mismatch: boolean;
   rule_mismatch: boolean;

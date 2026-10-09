@@ -8,7 +8,41 @@ import type {
   InspectionProducer,
   InspectionResult,
   InspectionSource,
+  Alignment,
 } from "./types";
+
+export function AlignmentEvidence({
+  alignment,
+  detectorError,
+}: {
+  alignment?: Alignment | null;
+  detectorError?: string;
+}) {
+  if (!alignment) return null;
+  return (
+    <div className="alignment-evidence">
+      <p className="muted small">
+        姿态对齐：
+        {alignment.status === "passed"
+          ? "通过"
+          : alignment.status === "disabled"
+            ? "未启用"
+            : "拒绝"}
+      </p>
+      {alignment.status === "passed" && (
+        <p className="muted small">
+          旋转 {alignment.angle_deg?.toFixed(1)}° · 尺度{" "}
+          {alignment.scale?.toFixed(3)} · 内点 {alignment.inliers} · 重投影{" "}
+          {alignment.reprojection_error?.toFixed(2)} px · 有效覆盖{" "}
+          {((alignment.coverage ?? 0) * 100).toFixed(1)}%
+        </p>
+      )}
+      {alignment.error && alignment.error !== detectorError && (
+        <p className="notice danger">{alignment.error}</p>
+      )}
+    </div>
+  );
+}
 
 interface ResultSummary {
   id: string;
@@ -162,8 +196,18 @@ export function InspectionInput({
                 ? "正在读取结果…"
                 : !result
                   ? "缺失（结果包未提供）"
-                  : `${inspectionStatuses[result.status]}${result.status === "ok" ? ` · ${result.is_ng ? "NG" : "OK"} · 判定置信度 ${result.confidence?.toFixed(3)}` : ""}`}
+                  : `${inspectionStatuses[result.status]}${result.status === "ok" ? ` · ${result.is_ng ? "NG" : "OK"} · ${selected.producer.score_semantics === "anomaly_score" ? `异常分数 ${result.anomaly_score?.toFixed(3)}` : `判定置信度 ${result.confidence?.toFixed(3)}`}` : ""}`}
           </p>
+          {selected.producer.score_semantics === "anomaly_score" && (
+            <p className="muted small">
+              固定阈值 {selected.producer.decision_threshold?.toFixed(3)}
+              ；异常分数不是置信度，高于阈值判 NG。
+            </p>
+          )}
+          <AlignmentEvidence
+            alignment={result?.alignment}
+            detectorError={result?.error}
+          />
           {resultError && (
             <div className="notice danger" role="alert">
               {resultError}
@@ -191,6 +235,7 @@ export function InspectionEvidence({
   availability?: DetectionAvailability;
 }) {
   const external = source?.kind === "external_results";
+  const anomaly = source?.producer?.score_semantics === "anomaly_score";
   return (
     <div className="inspection-evidence">
       <div className="actions">
@@ -234,6 +279,29 @@ export function InspectionEvidence({
           <dd>{detection?.confidence?.toFixed(3) ?? "—"}</dd>
         </div>
       </dl>
+      {anomaly && (
+        <dl className="fact-list">
+          <div>
+            <dt>异常分数</dt>
+            <dd>
+              {detection?.metadata.result?.anomaly_score?.toFixed(3) ?? "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>固定判定阈值</dt>
+            <dd>{source?.producer?.decision_threshold?.toFixed(3) ?? "—"}</dd>
+          </div>
+        </dl>
+      )}
+      {anomaly && (
+        <p className="muted small">
+          异常分数未经概率标定；置信度、稳定性与综合评分不计算。原图成像观测保留，对齐只用于检测器。
+        </p>
+      )}
+      <AlignmentEvidence
+        alignment={detection?.metadata.result?.alignment}
+        detectorError={detection?.metadata.result?.error}
+      />
       {!!detection?.metadata.result?.defect_types.length && (
         <p className="muted small">
           预测类别：{detection.metadata.result.defect_types.join("、")}
@@ -250,7 +318,9 @@ export function InspectionEvidence({
       )}
       {external && (
         <p className="muted small">
-          高置信度不代表合格；预测结果不等于独立缺陷标签。
+          {anomaly
+            ? "阈值判定不等于独立缺陷标签。"
+            : "高置信度不代表合格；预测结果不等于独立缺陷标签。"}
         </p>
       )}
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, RefreshCw, GitCompareArrows, BarChart3 } from "lucide-react";
 import { api, download } from "./api";
 import { Badge, ImageView, Panel } from "./components";
+import { AlignmentEvidence } from "./InspectionResults";
 import type { InspectionSource, State } from "./types";
 import { defectLabels, driftLabels, inspectionStatuses } from "./types";
 import { cohortLabels } from "./evaluationTypes";
@@ -558,8 +559,19 @@ export function EvaluationPage({ state: s }: { state: State }) {
                     </p>
                     <dl className="fact-list">
                       <div>
-                        <dt>检测分数</dt>
-                        <dd>{sample.confidence?.toFixed(3) ?? "—"}</dd>
+                        <dt>
+                          {report.inspection_source.producer
+                            ?.score_semantics === "anomaly_score"
+                            ? "异常分数"
+                            : "检测分数"}
+                        </dt>
+                        <dd>
+                          {(report.inspection_source.producer
+                            ?.score_semantics === "anomaly_score"
+                            ? sample.anomaly_score
+                            : sample.confidence
+                          )?.toFixed(3) ?? "—"}
+                        </dd>
                       </div>
                       <div>
                         <dt>缺陷标签</dt>
@@ -572,6 +584,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         </dd>
                       </div>
                     </dl>
+                    <AlignmentEvidence alignment={sample.alignment} />
                     <p className="muted small">
                       预测与独立标签分别显示；检测分数不表示合格概率。
                     </p>
