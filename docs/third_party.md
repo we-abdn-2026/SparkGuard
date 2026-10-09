@@ -23,11 +23,13 @@
 
 | 来源与固定版本 | 核对文件／页面 | 使用方式与许可 |
 | --- | --- | --- |
-| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 原始图像与官方划分用于离线实验；数据 CC BY 4.0。本地 Lab patch 高斯基线独立编写，不复制 Spot-the-Difference 代码。 |
+| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 开发对照、PCB2 独立最终评估及 PCB3 留出根图像的指标复核；数据 CC BY 4.0。本地方法独立编写，不复制 Spot-the-Difference 代码。 |
 | [zhangzilongc/MMR](https://github.com/zhangzilongc/MMR/tree/22d1b171687509024e6f5b53b5a5e772d653d32b) | `README.md`、`datasets/aebad_S.py`、`LICENSE-DATASET` | 仅研究 AeBAD 域偏移设计和读取约定，尚未获得数据或运行 MMR；代码 Apache-2.0、数据 CC BY 4.0。 |
-| [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2) | 数据设计、划分、下载表单与许可条款，2026-10-09 访问 | 仅评估适用性，未下载、运行或复制实现；数据 CC BY-NC-SA 4.0，官方明确不得商用。 |
+| [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2)及[直接下载页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2/downloads) | 官方 vial 归档 ETag `67e6a011-3067295c`、`readme.txt`、`license.txt`、train／validation／test_public 目录；2026-10-09 访问 | 下载并运行公共真实照明实验，未复制上游算法实现或提交私有评测。数据 CC BY-NC-SA 4.0，官方明确不得商用。字节摘要、局限和命令见[研发验收](vision-acceptance.md)。 |
 
 VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training for Anomaly Detection and Segmentation*，ECCV 2022。来源摘要、逐图文件身份和实测边界见[公开数据实验](public-data.md)。
+
+MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Rebecca König、Carsten Steger，*The MVTec AD 2 Dataset: Advanced Scenarios for Unsupervised Anomaly Detection*，arXiv:2503.21622，2025。归档内 README 要求科学研究引用此文；本项目保留原始归档于本地，不将数据或派生图片放入源码包。
 
 ## 视觉异常检测来源
 
@@ -39,3 +41,7 @@ VisA 作者来源为 Zou 等，*SPot-the-Difference Self-Supervised Pre-training
 - [torchvision v0.23.0 官方权重说明](https://github.com/pytorch/vision/blob/v0.23.0/docs/source/models.rst)指出预训练权重可能受训练数据的独立条款约束。代码许可证不等同权重的商业使用授权；本轮使用固定 ImageNet 权重作本地算法实验，未将其标为 CC BY 的 VisA 数据或宣称商用授权已核验。
 
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
+
+## macOS 本地推理运行时
+
+通过 GitHub 直接读取 [ollama/ollama v0.40.2](https://github.com/ollama/ollama/tree/v0.40.2) 的 `LICENSE`、`docs/faq.mdx` 和 release 资产元数据；未克隆仓库或复制其实现。Ollama 为 MIT。独立安装脚本固定官方 `ollama-darwin.tgz` 大小 167473220 bytes 与 release 声明的 SHA-256 `e888b7637291ceb80b622c00ea067f62c86d9c50d419b3eb903032e4f1f8a4f6`，直接下载、校验并解包；归档内附带依赖许可随本地安装保留，不随源码包分发。服务配置参考官方 FAQ 的 `OLLAMA_HOST`、`OLLAMA_MODELS` 与 `OLLAMA_NO_CLOUD`；实际 Spark 模型由该版本的 llama.cpp runner 执行，不将归档包含 MLX 库视为已采用 MLX 推理。

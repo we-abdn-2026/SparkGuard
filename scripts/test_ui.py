@@ -138,6 +138,18 @@ def main() -> None:
             page.get_by_role('button', name='请求模型复核', exact=True).click()
             page.get_by_text('竞争解释与验证', exact=True).wait_for(timeout=180000)
             screenshot('model-review.png')
+            with page.expect_download() as download:
+                page.get_by_role('button', name='导出事件证据', exact=True).click()
+            download.value.save_as(args.output / 'real-model-incident.json')
+            actual = json.loads((args.output / 'real-model-incident.json').read_bytes())
+            assert actual['reviews'] and actual['assessments']
+            payload = actual['reviews'][-1]['payload']
+            assert payload['provenance'] == 'local_official_model'
+            assert payload['snapshot'] == actual['event']['payload']['snapshot']
+            assert payload['inference']['runtime']['weight_sha256']
+            if (payload['analysis']['drift_type'] == 'none') == payload['analysis']['drift_detected']:
+                assert any('相互矛盾' in warning for warning in payload['evidence_warnings'])
+                expect(page.get_by_text('模型漂移标记与原因分类相互矛盾；保留原始回答，需人工核查。',exact=True)).to_be_visible()
             checks.append('real local model inference against frozen incident')
 
         for name, filename in [('监测工作台', 'mobile.png'), ('事件复核', 'mobile-review.png'),

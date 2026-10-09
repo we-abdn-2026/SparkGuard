@@ -49,6 +49,7 @@ def prepare(source, output, fit=40, calibration=20, per_group=30):
                          'original_file': path.relative_to(source).as_posix(), 'original_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
                          'image_sha256': hashlib.sha256((root / filename).read_bytes()).hexdigest(), 'label': label})
         write_json(root / 'domains.json', {'schema_version': 1, 'dataset': 'AeBAD-S', 'license': 'CC BY 4.0',
+            'input_kind': 'real_public', 'domain_reference': 'same', 'expected_domains': list(DOMAINS),
             'reference_repository': 'zhangzilongc/MMR', 'reference_revision': '22d1b171687509024e6f5b53b5a5e772d653d32b',
             'provenance': 'User-provided local release; file digests identify supplied bytes, not official authenticity',
             'selection': 'Fixed sorted normal fit/calibration; sorted bounded test files per domain/class', 'files': rows})

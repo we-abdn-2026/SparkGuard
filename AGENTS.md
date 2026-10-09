@@ -18,10 +18,13 @@
 - 公开图像实验：`scripts/prepare_visa.py`、`scripts/benchmark_public_data.py`、`docs/public-data.md`；数据与报告不入源码包，独立异常分数不冒充检测置信度或真实工位验收。
 - 视觉异常检测：`src/inspection/padim.py`、`src/inspection/alignment.py`、`scripts/run_padim.py`、`docs/visual-detector.md`；PyTorch 为可选依赖，拟合与阈值标定隔离，训练末批不能读入评估图像；原图监测与检测器对齐独立，分数按 v2 协议接入。
 - 视觉验证与模型配方：`src/inspection/vision_model.py`、`scripts/run_pose_study.py`、`scripts/run_condition_study.py`、`docs/vision-validation.md`；排除已观察图像，软件变换保留根身份且不增加真实样本分母，拒绝摘要／方法版本不匹配的模型。
+- 视觉研发验收：`src/acceptance.py`、`scripts/compare_visual_methods.py`、`scripts/validate_visual_release.py`、`docs/vision-acceptance.md`；固定门槛先于评估，验证选择与最终集单次消费隔离，未通过／样本不足不得宣称验收；真实域由 `scripts/run_domain_study.py` 评估，软件视图与公开域均不替代工位证据。
 - 实时视觉：`src/inspection/runtime.py`、`frontend/src/VisionPanel.tsx`；独立进程、单帧在途、超时终止与显式重载，不回退代理；模型切换清除基线，暂停允许已提交帧完成留证；`scripts/serve_acceptance.py` 为独立临时数据库验收入口。
 - 外部质检：`src/inspection/results.py`、`docs/inspection-results.md`；按样本和图像摘要对齐，缺失／失败／超时不得回退代理或补成正常。
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。
+- 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
+- 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用、数值核对不代替模型回答，历史配方按封存版本验证；留出实验声明已观察根且单次消费，人工未评不得补成安全，软件类别对照不称现场验收。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 
 ## 验证

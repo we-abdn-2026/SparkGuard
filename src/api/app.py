@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import time
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -18,8 +19,15 @@ from src.llm import SparkXClient
 from src.datasets import Label, Text
 from src.acquisition import acquisition_io
 from src.composition import CompositionCommand, PublishCompositionCommand
+from src.review_study import Ratings
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class ReviewStudyImport(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    path: str = Field(min_length=1, max_length=2000)
+    ratings_path: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 class CaptureCommand(BaseModel):
@@ -391,6 +399,28 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             return evaluate_replay(s.export_replay(session))
 
+    @app.get('/api/review-studies')
+    def review_studies(request: Request):
+        with acquisition_io(): return station(request).review_studies.list()
+
+    @app.post('/api/review-studies/import')
+    def review_study_import(command: ReviewStudyImport, request: Request):
+        with acquisition_io():
+            return station(request).review_studies.import_study(command.path, command.ratings_path)
+
+    @app.get('/api/review-studies/{report_id}')
+    def review_study(report_id: str, request: Request):
+        with acquisition_io(): return station(request).review_studies.load(report_id)
+
+    @app.get('/api/review-studies/{report_id}/cards')
+    def review_cards(report_id: str, request: Request):
+        with acquisition_io(): return station(request).review_studies.cards(report_id)
+
+    @app.post('/api/review-studies/{report_id}/ratings')
+    def review_ratings(report_id: str, command: Ratings, request: Request):
+        with acquisition_io():
+            return station(request).review_studies.apply_ratings(report_id, command.model_dump())
+
     @app.get("/api/evaluation/compare")
     def evaluation_comparison(request: Request,
                               left: str = Query(min_length=1, max_length=64),
@@ -498,11 +528,15 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         except (ValueError, RuntimeError) as exc:
             with s.lock:
                 s.model_connected = False
+                s.model_details = {}
+                s.model_checked_at = time.time()
                 s.model_error = str(exc)
             raise
         with s.lock:
             s.model, s.endpoint = command.name, command.endpoint
             s.model_connected, s.model_error = True, ""
+            s.model_details = dict(client.details)
+            s.model_checked_at = time.time()
         return {"ok": True}
 
     @app.post("/api/sessions/{session}/incidents/{event_id}/review")

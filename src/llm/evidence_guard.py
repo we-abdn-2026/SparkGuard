@@ -14,6 +14,9 @@ def evidence_warnings(snapshot: dict[str, Any], analysis: dict[str, Any]) -> lis
         and (registration.get("shift_x", 0) ** 2 + registration.get("shift_y", 0) ** 2) ** 0.5 > 8
     )
     warnings = []
+    if (analysis["drift_detected"] and analysis["drift_type"] == "none") or (
+            not analysis["drift_detected"] and analysis["drift_type"] not in ('none', 'unknown')):
+        warnings.append("模型漂移标记与原因分类相互矛盾；保留原始回答，需人工核查。")
     quality = metrics["image_quality"]
     if quality.get("contrast", 0) < 1 or not 10 < quality.get("brightness", 0) < 245:
         warnings.append("当前图像过暗、过曝或纹理不足，不能据此确认设备或产品根因。")
@@ -21,7 +24,8 @@ def evidence_warnings(snapshot: dict[str, Any], analysis: dict[str, Any]) -> lis
         warnings.append("配准响应不足，位移估计不可靠；不能据此确认机械漂移。")
     if analysis["drift_type"] == "mechanical" and sharpness_drop and not position_shift:
         warnings.append("清晰度已显著下降而未测到可靠位置变化；机械解释尚未排除失焦或污染。")
-    if (sharpness_drop or brightness_shift or position_shift) and not analysis["drift_detected"]:
+    if (sharpness_drop or brightness_shift or position_shift) and (
+            not analysis["drift_detected"] or analysis["drift_type"] == "none"):
         warnings.append("测量指标已越过观测阈值，模型却报告未见漂移；需核查漏报。")
     if analysis["drift_type"] == "optical" and brightness_shift and not position_shift:
         warnings.append("亮度显著变化同时会影响清晰度；单一光学解释未排除光照或曝光因素。")

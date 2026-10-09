@@ -178,6 +178,14 @@ export interface State {
     name: string;
     endpoint: string;
     connected: boolean;
+    checked_at: number | null;
+    details: {
+      family?: string;
+      parameter_size?: string;
+      quantization_level?: string;
+      weight_sha256?: string;
+      runtime_version?: string;
+    };
     pending: boolean;
     error: string;
     review_error: string;

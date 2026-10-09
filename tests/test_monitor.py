@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from src.inspection.simulator import DriftScenario, create_simulator
-from src.llm import ResponseParser, SparkXClient, PromptBuilder
+from src.llm import ResponseParser, SparkXClient, build_review_prompt
 from src.monitoring import DetectionRecord, DriftDetector
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.monitoring.consistency_tracker import ConsistencyTracker
@@ -138,8 +138,14 @@ def test_client_never_falls_back_to_mock(monkeypatch):
         client.generate("test")
 
 
-def test_prompt_zero_baselines():
-    prompt = PromptBuilder().build_drift_analysis_prompt({}, {}, {}, {})
+def test_prompt_has_only_safe_measurement_fields(monitor):
+    monitor.process(monitor.read())
+    snapshot = monitor.snapshot()
+    snapshot["label"] = "SECRET_LABEL"
+    snapshot["scenario"] = "SECRET_SCENARIO"
+    prompt = build_review_prompt(snapshot, "operator note")
+    assert "SECRET_LABEL" not in prompt and "SECRET_SCENARIO" not in prompt
+    assert "operator note" in prompt
     assert "nan" not in prompt and "inf" not in prompt
 
 
@@ -205,6 +211,23 @@ def test_evidence_guard_allows_normal_evidence(monitor):
         "drift_detected": False, "drift_type": "none",
         "root_cause": "未见异常", "evidence": ["指标稳定"],
     }) == []
+
+
+def test_unknown_reason_does_not_require_a_positive_drift_flag(monitor):
+    monitor.process(monitor.read())
+    assert not any('相互矛盾' in warning for warning in evidence_warnings(monitor.snapshot(), {
+        'drift_detected': False, 'drift_type': 'unknown', 'root_cause': '暂时证据不足', 'evidence': ['待核验']}))
+
+
+@pytest.mark.parametrize('detected,category', [(True, 'none'), (False, 'optical')])
+def test_evidence_guard_keeps_internally_conflicting_model_answer(monitor, detected, category):
+    monitor.process(monitor.read(), "focus_change", .8)
+    analysis = {"drift_detected": detected, "drift_type": category,
+                "root_cause": "模型矛盾回答夹具", "evidence": ["清晰度下降"]}
+    warnings = evidence_warnings(monitor.snapshot(), analysis)
+    assert any("相互矛盾" in warning for warning in warnings)
+    assert any("漏报" in warning for warning in warnings)
+    assert analysis['drift_detected'] == detected and analysis['drift_type'] == category
 
 
 def test_client_rejects_spark_label_with_wrong_weights(monkeypatch):
