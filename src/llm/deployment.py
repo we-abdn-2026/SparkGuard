@@ -55,7 +55,7 @@ def runtime_plan(explicit=None):
     slug = {'Darwin': 'mac', 'Windows': 'windows', 'Linux': 'linux'}.get(system)
     return {'system': system, 'architecture': architecture,
             'label': f'{"macOS" if system == "Darwin" else system} / {architecture}',
-            'start_supported': supported, 'prepare_supported': manifest is not None, 'source': 'project_pinned' if pinned else 'explicit' if explicit else 'system',
+            'start_supported': supported, 'prepare_supported': supported and (manifest is not None or candidate is not None), 'source': 'project_pinned' if pinned else 'explicit' if explicit else 'system',
             'candidate': candidate, 'pinned_version': version, 'minimum_version': '.'.join(map(str, MIN_OLLAMA_VERSION)),
             'install_url': f'https://ollama.com/download/{slug}' if slug else None,
             'install_commands': commands,

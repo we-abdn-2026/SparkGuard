@@ -97,11 +97,7 @@ export function AcquisitionPanel({
   }
   return (
     <div className="acquisition-panel">
-      <Panel
-        title="采集预检与样本留存"
-        eyebrow="ACQUISITION / DATA COLLECTION"
-        action={<Camera size={19} />}
-      >
+      <Panel title="采集预检与样本留存" action={<Camera size={19} />}>
         <div className="acquisition-body">
           <p className="muted small">
             暂停监测后预览原始采集画面，无需基线或模型。预检不应用软件扰动，也不计入监测帧和恢复计数；留存会在本机保存像素，标签由你独立核验。

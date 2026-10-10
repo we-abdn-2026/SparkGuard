@@ -42,6 +42,8 @@ MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Re
 
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
 
-## macOS 本地推理运行时
+## 本地推理运行时
 
 通过 GitHub 直接读取 [ollama/ollama v0.40.2](https://github.com/ollama/ollama/tree/v0.40.2) 的 `LICENSE`、`docs/faq.mdx` 和 release 资产元数据；未克隆仓库或复制其实现。Ollama 为 MIT。独立安装脚本固定官方 `ollama-darwin.tgz` 大小 167473220 bytes 与 release 声明的 SHA-256 `e888b7637291ceb80b622c00ea067f62c86d9c50d419b3eb903032e4f1f8a4f6`，直接下载、校验并解包；归档内附带依赖许可随本地安装保留，不随源码包分发。服务配置参考官方 FAQ 的 `OLLAMA_HOST`、`OLLAMA_MODELS` 与 `OLLAMA_NO_CLOUD`；实际 Spark 模型由该版本的 llama.cpp runner 执行，不将归档包含 MLX 库视为已采用 MLX 推理。
+
+Windows x64／arm64 portable ZIP 与 Linux x64／arm64 tar.zst 同样来自 [v0.40.2 release](https://github.com/ollama/ollama/releases/tag/v0.40.2)，大小与摘要固定在 `models/runtime-platforms.json`。独立下载与安全解包实现位于 `src/llm/preparation.py`，未复制上游代码。Zstandard 通过 Python `zstandard` 解压；发行包包含其许可与上游声明。运行包不随源码分发。

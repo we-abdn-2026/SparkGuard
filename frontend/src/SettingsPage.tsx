@@ -7,7 +7,6 @@ import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
-import { VisionPanel } from "./VisionPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -20,7 +19,6 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">CONFIGURATION / LOCAL RUNTIME</div>
           <h1>设置与演示</h1>
           <p>连接本地采集与推理服务，清晰标识每一份证据的来源。</p>
         </div>
@@ -30,11 +28,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         </Badge>
       </div>
       <div className="settings-grid">
-        <Panel
-          title="采集源"
-          eyebrow="ACQUISITION"
-          action={<Camera size={19} />}
-        >
+        <Panel title="采集源" action={<Camera size={19} />}>
           <p className="muted small">
             连接后先在下方预检取景，再建立正常基线。未连接摄像头时可使用合成样本。
           </p>
@@ -60,7 +54,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                     数据集回放（由样本管理建立）
                   </option>
                 )}
-                <option value="synthetic">MOCK · 合成 PCB</option>
+                <option value="synthetic">合成演示 · PCB</option>
                 <option value="camera">本地摄像头</option>
                 <option value="video">本地视频</option>
               </select>
@@ -94,11 +88,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </button>
           </form>
         </Panel>
-        <Panel
-          title="扰动演示"
-          eyebrow="SYNTHETIC SCENARIOS"
-          action={<FlaskConical size={19} />}
-        >
+        <Panel title="扰动演示" action={<FlaskConical size={19} />}>
           <p className="muted small">
             软件扰动不改变设备参数。场景标签保留在证据中，不传给模型作为原因提示。
           </p>
@@ -159,33 +149,24 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         <AcquisitionPanel state={s} act={act} />
         <CompositionPanel state={s} />
         <DatasetPanel state={s} act={act} />
-        <VisionPanel state={s} act={act} />
-        <Panel
-          title="本地模型"
-          eyebrow="OPTIONAL INTELLIGENCE"
-          action={<Cpu size={19} />}
-        >
+        <Panel title="本地模型" action={<Cpu size={19} />}>
           <p className="muted">
-            在独立管理页选择模型、检查部署条件并启动或停止本应用的服务。
+            在模型管理页准备、运行和维护复核模型，连接或重载视觉检测模型。
           </p>
           <a className="button" href="#models">
             <Cpu size={15} />
             管理本地模型
           </a>
         </Panel>
-        <Panel
-          title="证据与运行边界"
-          eyebrow="EVIDENCE & SCOPE"
-          action={<ShieldCheck size={19} />}
-        >
+        <Panel title="证据与运行边界" action={<ShieldCheck size={19} />}>
           <dl className="fact-list">
             <div>
               <dt>数据存储</dt>
-              <dd>本地 SQLite</dd>
+              <dd>当前工作台设备</dd>
             </div>
             <div>
-              <dt>视觉测量</dt>
-              <dd>OpenCV</dd>
+              <dt>证据内容</dt>
+              <dd>图像指标、事件与人工记录</dd>
             </div>
             <div>
               <dt>模型输入</dt>

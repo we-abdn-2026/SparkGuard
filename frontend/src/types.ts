@@ -137,6 +137,13 @@ export interface Baseline {
   quality_samples: Quality[];
   operator_note: string;
 }
+export interface ModelPolicy {
+  profile: string;
+  keep_alive_minutes: number;
+  timeout_seconds: number;
+  autostart: boolean;
+  auto_restart: boolean;
+}
 export interface State {
   vision_runtime: {
     status: "disabled" | "loading" | "ready" | "processing" | "failed";
@@ -193,6 +200,7 @@ export interface State {
     review_error: string;
     stale: boolean;
     health_error: string;
+    log_error: string;
     resident_checked_at: number | null;
     operation: string | null;
     fault: {
@@ -207,6 +215,12 @@ export interface State {
       completed_bytes?: number;
       total_bytes?: number;
     } | null;
+    policy: ModelPolicy;
+    policy_presets: Record<
+      string,
+      { keep_alive_minutes: number; timeout_seconds: number }
+    >;
+    recovery: { message: string; attempts_in_window: number };
     validation: {
       id: string;
       name: string;

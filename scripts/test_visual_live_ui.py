@@ -43,6 +43,7 @@ def main():
         with page.expect_response('**/api/source') as connected:
             page.get_by_role('button',name='连接采集源',exact=True).click()
         assert connected.value.ok
+        page.goto(args.url + '/#models')
         page.get_by_label('视觉模型目录',exact=True).fill(str(args.model.resolve()))
         with page.expect_response('**/api/vision/connect', timeout=60000) as connected:
             page.get_by_role('button',name='连接／重载视觉模型',exact=True).click()
@@ -80,7 +81,7 @@ def main():
         page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'mobile.png'),full_page=True)
-        page.goto(args.url + '/#settings')
+        page.goto(args.url + '/#models')
         expect(page.get_by_text('已就绪',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'settings-mobile.png'),full_page=True)
@@ -96,13 +97,14 @@ def main():
             assert frozen['payload']['snapshot']['inspection_source']['kind'] == 'local_visual'
             page.goto(args.url + '/#models')
             page.get_by_label('模型名称',exact=True).select_option(args.spark_model)
+            page.get_by_text('连接与运行时设置',exact=True).click()
             page.get_by_label('本地服务',exact=True).fill(args.endpoint)
             save = page.get_by_role('button',name='保存模型选择',exact=True)
             if save.is_enabled():
                 save.click()
                 expect(save).to_be_disabled()
             page.get_by_role('button',name='核验连接',exact=True).click()
-            expect(page.get_by_text('官方模型已连接',exact=True)).to_be_visible(timeout=15000)
+            expect(page.get_by_text('服务可用',exact=True)).to_be_visible(timeout=15000)
             page.goto(args.url + '/#review')
             page.get_by_role('button',name='请求模型复核',exact=True).click()
             page.get_by_text('竞争解释与验证',exact=True).wait_for(timeout=180000)

@@ -10,7 +10,7 @@ const statusLabels = {
   loading: "加载中",
   ready: "已就绪",
   processing: "推理中",
-  failed: "进程不可用",
+  failed: "服务不可用",
 };
 
 export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
@@ -26,11 +26,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
     runtime.pending ||
     runtime.status === "loading";
   return (
-    <Panel
-      title="本地视觉检测"
-      eyebrow="VISUAL INFERENCE"
-      action={<ScanEye size={19} />}
-    >
+    <Panel title="本地视觉检测" action={<ScanEye size={19} />}>
       <Badge tone={runtime.status === "failed" ? "orange" : "blue"}>
         {statusLabels[runtime.status]}
       </Badge>
@@ -83,12 +79,12 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
             void act(
               "/vision",
               undefined,
-              "已切回演示代理，请重新建立基线。",
+              "已停用视觉模型，切回演示检测，请重新建立基线。",
               "DELETE",
             )
           }
         >
-          切回演示代理
+          停用视觉模型，切回演示检测
         </button>
       </form>
       {(error || runtime.error) && (
@@ -98,13 +94,12 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       )}
       {runtime.model_id && (
         <p className="muted small">
-          模型版本 {runtime.model_id.slice(0, 12)} ·{" "}
           {runtime.mode === "aligned" ? "姿态对齐" : "原图检测"}
         </p>
       )}
       {runtime.last_ms != null && (
         <p className="muted small">
-          上次推理观测耗时 {runtime.last_ms.toFixed(1)} ms（含进程通信与调度）
+          上次推理观测耗时 {runtime.last_ms.toFixed(1)} ms
         </p>
       )}
       <p className="muted small">

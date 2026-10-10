@@ -52,7 +52,7 @@ def test_failed_candidate_keeps_original_config_and_availability(tmp_path,monkey
 def test_gate_requires_actual_generation_and_parseable_contract(monkeypatch):
     calls=[]
     class Client:
-        details={'runtime_version':'fixture'};last_error='';last_metrics={}
+        details={'runtime_version':'fixture'};last_error='';last_metrics={};policy={}
         def __init__(self,*args,**kw): pass
         def initialize(self): return True
         def generate(self,*args,**kw): calls.append('generation');return '{}'
@@ -71,5 +71,5 @@ def test_deployment_evidence_is_frozen_before_async_review(tmp_path,monkeypatch)
     proof={'id':'version-1','details':{'weight':'original'}}
     m.request_review('',FIRST,'http://127.0.0.1:11439',deployment=proof)
     proof['details']['weight']='changed'
-    assert captured[0][-1]['details']['weight']=='original'
+    assert captured[0][-2]['details']['weight']=='original'
     m.pending=None;m.close()

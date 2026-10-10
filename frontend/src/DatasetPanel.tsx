@@ -86,11 +86,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
     );
   return (
     <div className="dataset-panel">
-      <Panel
-        title="样本管理与回放"
-        eyebrow="DATASETS / REPRODUCIBLE REPLAY"
-        action={<Database size={19} />}
-      >
+      <Panel title="样本管理与回放" action={<Database size={19} />}>
         <div className="dataset-body">
           <p className="muted small">
             导入本机 JSON

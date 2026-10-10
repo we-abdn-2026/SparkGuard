@@ -191,8 +191,7 @@ export default function App() {
             运行与使用说明
           </button>
           <div className="sidebar-version">
-            <span>GRAPHITE</span>
-            <span>v0.3</span>
+            <span>本地工作台</span>
           </div>
         </div>
       </aside>

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import threading
+import tempfile
 
 MAX_LOG_BYTES = 1024 * 1024
 LOG_BACKUPS = 3
@@ -13,6 +14,21 @@ class RuntimeLog:
         self.lock = threading.Lock()
         self.threads = []
         self.error = ''
+        try:
+            for index in range(backups+1):
+                candidate = path if not index else path.with_name(f'{path.name}.{index}')
+                if candidate.is_file() and candidate.stat().st_size > max_bytes:
+                    with candidate.open('rb') as handle:
+                        handle.seek(-max_bytes, 2); recent = handle.read(max_bytes)
+                    temporary = None
+                    try:
+                        with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.log-trim-', delete=False) as handle:
+                            temporary = Path(handle.name)
+                            handle.write(recent)
+                        temporary.replace(candidate)
+                    finally:
+                        if temporary is not None: temporary.unlink(missing_ok=True)
+        except OSError as exc: self.error = str(exc)
 
     def append(self, data):
         with self.lock:
@@ -38,6 +54,7 @@ class RuntimeLog:
             finally:
                 process.stdout.close()
         thread = threading.Thread(target=drain, name='model-log', daemon=True)
+        self.threads = [previous for previous in self.threads if previous.is_alive()]
         self.threads.append(thread)
         thread.start()
 

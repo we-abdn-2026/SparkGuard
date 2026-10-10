@@ -165,12 +165,12 @@ export function InspectionInput({
             setError("");
           }}
         >
-          <option value="">参考残差 · 演示代理</option>
+          <option value="">演示检测 · 无真实缺陷标签</option>
           {packages.map((p) => (
             <option key={p.id} value={p.id} disabled={!p.baseline_ready}>
               {p.producer.name} / {p.producer.version} ·{" "}
               {p.producer.provenance === "synthetic_fixture"
-                ? "合成夹具"
+                ? "合成演示结果"
                 : "上游结果（声明）"}{" "}
               · {p.id.slice(0, 8)}
               {!p.baseline_ready && " · 基线结果不完整"}
@@ -241,11 +241,7 @@ export function InspectionEvidence({
     <div className="inspection-evidence">
       <div className="actions">
         <Badge tone={external ? "blue" : "orange"}>
-          {live
-            ? "本地视觉推理"
-            : external
-              ? "外部质检结果"
-              : "参考残差演示代理"}
+          {live ? "本地视觉推理" : external ? "外部质检结果" : "演示检测"}
         </Badge>
         {source?.producer?.provenance === "synthetic_fixture" && (
           <Badge tone="orange">合成结果夹具</Badge>
@@ -264,8 +260,7 @@ export function InspectionEvidence({
       )}
       {live && detection?.metadata.elapsed_ms != null && (
         <p className="muted small">
-          检测观测耗时 {detection.metadata.elapsed_ms.toFixed(1)}{" "}
-          ms（含进程通信与调度）
+          检测观测耗时 {detection.metadata.elapsed_ms.toFixed(1)} ms
         </p>
       )}
       <dl className="fact-list">
@@ -276,7 +271,7 @@ export function InspectionEvidence({
           </dd>
         </div>
         <div>
-          <dt>{live ? "视觉判定" : external ? "上游判定" : "代理判定"}</dt>
+          <dt>{live ? "视觉判定" : external ? "上游判定" : "演示判定"}</dt>
           <dd>
             {detection?.status === "ok"
               ? detection.is_ng

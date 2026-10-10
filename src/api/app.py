@@ -25,6 +25,15 @@ from src.review_study import Ratings
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class ModelPolicy(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    profile: Literal['resource','balanced','responsive','custom']
+    keep_alive_minutes: int = Field(ge=0, le=60)
+    timeout_seconds: int = Field(ge=30, le=600)
+    autostart: bool
+    auto_restart: bool
+
+
 class ModelTarget(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: Literal['spark-drift:1.7b-q4', 'spark-drift:4b-q4'] | None = None
@@ -535,6 +544,11 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         station(request).models.configure(command.name, command.endpoint, command.executable)
         return {'ok': True}
 
+    @app.post('/api/model/policy')
+    def model_policy(command: ModelPolicy, request: Request):
+        station(request).models.set_policy(command.model_dump())
+        return {'ok':True}
+
     @app.post('/api/model/cancel')
     def cancel_model(request: Request):
         station(request).models.cancel_operation()
@@ -565,8 +579,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             if model['operation'] is not None:
                 raise RuntimeError('模型管理操作进行中，请等待完成')
             if not model['connected']:
-                raise RuntimeError("请先在设置中连接本地模型")
-            s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id, deployment=model['validation'])
+                raise RuntimeError("请先在本地模型页启动服务或核验连接")
+            s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id, deployment=model['validation'], policy=model['policy'])
         return {"status": "pending"}
 
     @app.get("/api/export")

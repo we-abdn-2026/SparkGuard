@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
 import { Panel, Badge } from "./components";
+import { VisionPanel } from "./VisionPanel";
 import { api } from "./api";
-import type { State } from "./types";
+import type { State, ModelPolicy } from "./types";
 import type { Act } from "./MonitorPage";
 
 const bytes = (value?: number | null) =>
@@ -20,6 +21,12 @@ const operations: Record<string, string> = {
 };
 export function ModelPage({ state, act }: { state: State; act: Act }) {
   const m = state.model;
+  const [policy, setPolicy] = useState<ModelPolicy>(m.policy);
+  const savedPolicy = JSON.stringify(m.policy);
+  useEffect(
+    () => setPolicy(JSON.parse(savedPolicy) as ModelPolicy),
+    [savedPolicy],
+  );
   const [name, setName] = useState(m.name);
   const [endpoint, setEndpoint] = useState(m.endpoint);
   const [executable, setExecutable] = useState(m.executable);
@@ -176,7 +183,9 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             自检确认模型能生成可解析的复核结果，不代表诊断正确率。候选失败会保留当前选择。
           </p>
           {dirty && (
-            <p className="muted small">请先保存选择，再进行部署操作。</p>
+            <p className="muted small">
+              候选模型可先下载准备；服务可用后点击“验证并切换候选”。连接设置变更请先保存。
+            </p>
           )}
           <div className="model-actions">
             <button disabled={busy || dirty} onClick={() => run("check")}>
@@ -245,6 +254,11 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               </div>
             )
           )}
+          {m.log_error && (
+            <div role="alert" className="notice danger">
+              服务日志未能保存，请检查磁盘空间与目录权限。模型运行状态请以连接检查为准。
+            </div>
+          )}
           {m.health_error && (
             <div className="notice danger">
               模型状态未能更新，请核验连接或查看维护详情。
@@ -312,11 +326,113 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             文件检查通过后，仍需启动服务并执行推理检查。内存数据包含设备上的其他应用。
           </p>
         </Panel>
+        <Panel title="运行策略">
+          <label>
+            运行方案
+            <select
+              aria-label="运行方案"
+              value={policy.profile}
+              disabled={busy}
+              onChange={(e) =>
+                setPolicy({
+                  ...policy,
+                  profile: e.target.value,
+                  ...m.policy_presets[e.target.value],
+                })
+              }
+            >
+              <option value="resource">资源优先</option>
+              <option value="balanced">均衡</option>
+              <option value="responsive">频繁复核</option>
+              <option value="custom">自定义</option>
+            </select>
+          </label>
+          <p className="muted small">
+            资源优先会在回答结束后释放模型；频繁复核延长驻留以减少重新加载。均不保证推理速度或设备资源充足。
+          </p>
+          <label>
+            空闲驻留（分钟）
+            <input
+              aria-label="空闲驻留"
+              type="number"
+              min="0"
+              max="60"
+              disabled={busy}
+              value={policy.keep_alive_minutes}
+              onChange={(e) =>
+                setPolicy({
+                  ...policy,
+                  profile: "custom",
+                  keep_alive_minutes: Number(e.target.value),
+                })
+              }
+            />
+          </label>
+          <label>
+            推理等待时限（秒）
+            <input
+              aria-label="推理等待时限"
+              type="number"
+              min="30"
+              max="600"
+              disabled={busy}
+              value={policy.timeout_seconds}
+              onChange={(e) =>
+                setPolicy({
+                  ...policy,
+                  profile: "custom",
+                  timeout_seconds: Number(e.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={policy.autostart}
+              onChange={(e) =>
+                setPolicy({ ...policy, autostart: e.target.checked })
+              }
+            />
+            随工作台启动模型服务
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={policy.auto_restart}
+              onChange={(e) =>
+                setPolicy({ ...policy, auto_restart: e.target.checked })
+              }
+            />
+            服务故障后自动恢复
+          </label>
+          <button
+            disabled={busy || JSON.stringify(policy) === savedPolicy}
+            onClick={() =>
+              void act(
+                "/model/policy",
+                policy,
+                "运行策略已保存；推理设置用于下一次请求，自动启动在下次工作台启动时生效。",
+                "POST",
+              )
+            }
+          >
+            保存运行策略
+          </button>
+          <p className="muted small">
+            自动恢复仅处理工作台创建的服务，连续三次检查失败后尝试；10
+            分钟内最多 3 次。失败复核须人工重试。浏览器关闭不等于退出工作台。
+          </p>
+          {m.recovery.message && <p role="status">{m.recovery.message}</p>}
+        </Panel>
+        <VisionPanel state={state} act={act} />
         <Panel title="维护详情">
           <details>
             <summary>连接与运行时设置</summary>
             <label>
-              本地服务地址
+              本地服务
               <input
                 value={endpoint}
                 onChange={(e) => setEndpoint(e.target.value)}

@@ -32,7 +32,7 @@ const cause = (value: string | null) =>
 const sourceName = (source: InspectionSource) =>
   source.producer
     ? `${source.producer.name} / ${source.producer.version}`
-    : "参考残差演示代理";
+    : "演示检测";
 const verdict = (
   status: EvaluationSample["detection_status"],
   ng: boolean | null,
@@ -158,7 +158,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">EVALUATION / REPLAY EVIDENCE</div>
           <h1>回放评估</h1>
           <p>核对标签、覆盖率与版本差异，让结果可复查。</p>
         </div>
@@ -168,11 +167,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
         </button>
       </div>
       <ReviewStudyPanel />
-      <Panel
-        title="评估会话"
-        eyebrow="FIXED INPUT / ANNOTATIONS"
-        action={<BarChart3 size={19} />}
-      >
+      <Panel title="评估会话" action={<BarChart3 size={19} />}>
         <div className="evaluation-body">
           <label>
             评估会话
@@ -221,7 +216,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                   }
                 >
                   {report.inspection_source.provenance === "synthetic_fixture"
-                    ? "合成结果 / 演示代理"
+                    ? "合成检测结果"
                     : "上游结果（声明）"}
                 </Badge>
                 <button
@@ -231,12 +226,16 @@ export function EvaluationPage({ state: s }: { state: State }) {
                   导出评估报告
                 </button>
               </div>
-              <p className="muted small evaluation-digest">
-                {report.dataset_name} · 会话 {report.session.slice(0, 12)} ·
-                报告 {report.report_sha256.slice(0, 12)}
-                {report.inspection_source.result_id &&
-                  ` · 结果版本 ${report.inspection_source.result_id.slice(0, 12)}`}
-              </p>
+              <p className="muted small">{report.dataset_name}</p>
+              <details>
+                <summary>报告版本与追溯</summary>
+                <p className="muted small evaluation-digest">
+                  {report.dataset_name} · 会话 {report.session.slice(0, 12)} ·
+                  报告 {report.report_sha256.slice(0, 12)}
+                  {report.inspection_source.result_id &&
+                    ` · 结果版本 ${report.inspection_source.result_id.slice(0, 12)}`}
+                </p>
+              </details>
               <details className="evaluation-warnings" open>
                 <summary>数据与评估边界</summary>
                 {report.warnings.map((text) => (
@@ -268,7 +267,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                   : "—",
                 metrics.enabled
                   ? `覆盖率 ${percent(metrics.coverage)} · ${metrics.unlabeled} 个未标注`
-                  : "演示代理不计算缺陷分类指标",
+                  : "演示检测不计算缺陷分类指标",
               ],
               [
                 "原因标签覆盖",
@@ -284,11 +283,11 @@ export function EvaluationPage({ state: s }: { state: State }) {
             ))}
           </div>
           <div className="evaluation-grid">
-            <Panel title="上游判定与缺陷标签" eyebrow="ANNOTATION AGREEMENT">
+            <Panel title="上游判定与缺陷标签">
               <div className="evaluation-body">
                 {!metrics.enabled ? (
                   <p className="muted">
-                    当前使用参考残差演示代理，不计算缺陷标签分类指标。
+                    当前使用演示检测，不计算缺陷标签分类指标。
                   </p>
                 ) : (
                   <>
@@ -332,7 +331,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                 )}
               </div>
             </Panel>
-            <Panel title="规则观测与原因标签" eyebrow="RULE / CAUSE MATRIX">
+            <Panel title="规则观测与原因标签">
               <div className="evaluation-body">
                 <div className="evaluation-table-wrap">
                   <table className="evaluation-table evaluation-matrix">
@@ -376,7 +375,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
               </div>
             </Panel>
           </div>
-          <Panel title="按批次与数据来源核对" eyebrow="COHORT BREAKDOWN">
+          <Panel title="按批次与数据来源核对">
             <div className="evaluation-body">
               <div className="evaluation-table-wrap">
                 <table className="evaluation-table">
@@ -424,7 +423,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
               </p>
             </div>
           </Panel>
-          <Panel title="逐样本核对" eyebrow="SAMPLE AUDIT">
+          <Panel title="逐样本核对">
             <div className="evaluation-body">
               <div className="evaluation-filters">
                 <label>
@@ -491,7 +490,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         <tr>
                           <th>样本</th>
                           <th>独立缺陷标签</th>
-                          <th>上游 / 代理判定</th>
+                          <th>检测判定</th>
                           <th>原因标签</th>
                           <th>规则观测</th>
                         </tr>
@@ -580,7 +579,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         <dd>{defectLabels[sample.defect_label]}</dd>
                       </div>
                       <div>
-                        <dt>上游 / 代理判定</dt>
+                        <dt>检测判定</dt>
                         <dd>
                           {verdict(sample.detection_status, sample.is_ng)}
                         </dd>
@@ -595,11 +594,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
               </div>
             </div>
           </Panel>
-          <Panel
-            title="版本对比"
-            eyebrow="PAIRED REPLAY COMPARISON"
-            action={<GitCompareArrows size={19} />}
-          >
+          <Panel title="版本对比" action={<GitCompareArrows size={19} />}>
             <div className="evaluation-body">
               <label>
                 对比会话
@@ -669,7 +664,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         状态变化 {comparison.status_changes} · 判定变化{" "}
                         {comparison.binary_enabled
                           ? `${comparison.verdict_changes}/${comparison.both_ok} 个双侧成功结果`
-                          : "含演示代理，不比较缺陷判定"}{" "}
+                          : "含演示检测，不比较缺陷判定"}{" "}
                         · 规则观测变化 {comparison.rule_changes}
                       </p>
                       <div className="evaluation-table-wrap">

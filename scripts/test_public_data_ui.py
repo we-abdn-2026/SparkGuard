@@ -49,7 +49,7 @@ def main():
         assert exported['replay']['completed']
         assert len(exported['results']) == len(evaluation)
         page.goto(args.url + '/#evaluation')
-        expect(page.get_by_text('演示代理不计算缺陷分类指标', exact=True)).to_be_visible()
+        expect(page.get_by_text('演示检测不计算缺陷分类指标', exact=True)).to_be_visible()
         page.wait_for_function("document.querySelector('img[alt=\"评估样本\"]')?.naturalWidth > 0")
         page.set_viewport_size({'width': 390, 'height': 844})
         page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")

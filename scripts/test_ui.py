@@ -124,9 +124,10 @@ def main() -> None:
         checks.append('baseline reset/rebuild gates and preservation of historical event evidence')
 
         navigate('本地模型')
+        page.get_by_text('连接与运行时设置', exact=True).click()
         page.get_by_label('本地服务', exact=True).fill('http://example.org:11435')
         page.get_by_role('button', name='保存模型选择', exact=True).click()
-        expect(page.get_by_role('alert').filter(has_text='Only loopback model endpoints are permitted')).to_be_visible()
+        expect(page.get_by_role('alert').filter(has_text='服务地址须为本机 HTTP 地址')).to_be_visible()
         page.get_by_role('button', name='关闭错误', exact=True).click()
         checks.append('nonlocal model endpoint rejected without synthetic model response')
         if args.model_review:
@@ -137,7 +138,7 @@ def main() -> None:
                 save.click()
                 expect(save).to_be_disabled()
             page.get_by_role('button', name='核验连接', exact=True).click()
-            expect(page.get_by_text('官方模型已连接', exact=True)).to_be_visible(timeout=15000)
+            expect(page.get_by_text('服务可用', exact=True)).to_be_visible(timeout=15000)
             navigate('事件复核')
             page.get_by_role('button', name='请求模型复核', exact=True).click()
             page.get_by_text('竞争解释与验证', exact=True).wait_for(timeout=180000)

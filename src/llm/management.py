@@ -12,6 +12,7 @@ from .deployment import preflight, resource_snapshot, runtime_plan
 from .runtime import OwnedRuntime
 from .preparation import prepare_model
 from .validation import validate_model
+from .policy import DEFAULT_POLICY, PRESETS, validate_policy
 from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
 
@@ -20,7 +21,10 @@ STALE_AFTER = 15
 
 
 def validate_selection(name, endpoint):
-    SparkXClient(name, base_url=endpoint)  # validate loopback origin, including port syntax
+    try:
+        SparkXClient(name, base_url=endpoint)  # validate loopback origin, including port syntax
+    except ValueError as exc:
+        raise ValueError('服务地址须为本机 HTTP 地址，不能包含账号、路径或查询参数') from exc
     parsed = urlsplit(endpoint)
     port = parsed.port or 80
     if name not in OFFICIAL_WEIGHT_DIGESTS:
@@ -48,6 +52,11 @@ class ModelManager:
         self.executable = ''
         self.validations = []
         self.previous_name = None
+        self.policy = dict(DEFAULT_POLICY)
+        self.want_owned = False
+        self.recovery_attempts = []
+        self.health_failures = 0
+        self.recovery_message = ''
         self.connected = False
         self.details = {}
         self.checked_at = None
@@ -71,26 +80,35 @@ class ModelManager:
                 config = json.loads(self.config_path.read_bytes())
                 endpoint = validate_selection(config['name'], config['endpoint'])
                 executable = validate_executable(config.get('executable', ''))
-                self.name, self.endpoint = config['name'], endpoint
-                self.executable = executable
-                self.validations = config.get('validations', [])[-10:]
-                self.previous_name = config.get('previous_name')
-                if self.previous_name not in OFFICIAL_WEIGHT_DIGESTS: self.previous_name = None
+                validations = config.get('validations', [])
+                if not isinstance(validations, list) or any(not isinstance(record,dict) for record in validations):
+                    raise ValueError('模型验收记录格式无效')
+                policy = validate_policy(config.get('policy', DEFAULT_POLICY))
+                previous_name = config.get('previous_name')
+                if previous_name is not None and previous_name not in OFFICIAL_WEIGHT_DIGESTS:
+                    raise ValueError('上一模型版本无效')
+                self.name, self.endpoint, self.executable = config['name'], endpoint, executable
+                self.validations, self.policy, self.previous_name = validations[-10:], policy, previous_name
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 self.error = f'模型配置读取失败，使用默认选择：{exc}'
 
     def start_health(self):
         self.health_thread.start()
+        if self.policy['autostart']:
+            try: self.launch('start')
+            except (ValueError, RuntimeError) as exc:
+                with self.lock: self.error = str(exc); self.fault = describe_fault(exc)
 
     def _require_idle(self):
         if self.stop_event.is_set(): raise RuntimeError('应用正在关闭')
         if self.operation is not None: raise RuntimeError('模型管理操作进行中，请等待完成')
         if self.pending(): raise RuntimeError('模型复核进行中，请等待完成后操作')
 
-    def _persist(self, name, endpoint, executable, validations=None, previous_name=None):
+    def _persist(self, name, endpoint, executable, validations=None, previous_name=None, policy=None):
         write_json(self.config_path, {'name':name, 'endpoint':endpoint, 'executable':executable,
             'validations':self.validations if validations is None else validations,
-            'previous_name':self.previous_name if previous_name is None else previous_name})
+            'previous_name':self.previous_name if previous_name is None else previous_name,
+            'policy':self.policy if policy is None else policy})
 
     def _save(self, name, endpoint, executable=None):
         endpoint = validate_selection(name, endpoint)
@@ -111,9 +129,23 @@ class ModelManager:
             self.resident_checked_at = None
             self.deployment = None
             self.health_error = ''
+            self.want_owned = False
+            self.recovery_attempts = []
+            self.recovery_message = ''
         self.name, self.endpoint = name, endpoint
         self.executable = executable
         self.error = ''
+        self.fault = None
+
+    def set_policy(self, value):
+        policy = validate_policy(value)
+        with self.lock:
+            self._require_idle()
+            self._persist(self.name, self.endpoint, self.executable, policy=policy)
+            self.policy = policy
+            self.revision += 1
+            self.error = ''
+            self.fault = None
 
     def configure(self, name, endpoint, executable=None):
         with self.lock:
@@ -129,6 +161,7 @@ class ModelManager:
             except (ValueError, RuntimeError) as exc:
                 self.error = str(exc)
                 raise
+            if not self.runtime.owned: self.want_owned = False
             self.operation = 'connect'
             self.revision += 1
             self.loaded = []
@@ -147,11 +180,12 @@ class ModelManager:
                 self.details = {}
                 self.checked_at = time.time()
                 self.error = str(exc)
+                self.fault = describe_fault(exc)
             raise
         finally:
             with self.lock: self.operation = None
 
-    def launch(self, action, name=None):
+    def launch(self, action, name=None, automatic=False):
         if action not in ('check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'): raise ValueError('不支持的模型管理操作')
         with self.lock:
             self._require_idle()
@@ -168,6 +202,10 @@ class ModelManager:
             if action in ('stop', 'restart') and not self.runtime.owned: raise RuntimeError('没有本应用拥有的服务；不能停止外部服务')
             if action in ('start', 'restart') and urlsplit(self.endpoint).hostname != '127.0.0.1':
                 raise ValueError('页面启动服务须使用 http://127.0.0.1:<端口>')
+            if action == 'stop': self.want_owned = False
+            if action in ('start','restart') and not automatic:
+                self.recovery_attempts = []
+                self.recovery_message = ''
             self.operation, self.error = action, ''
             self.fault = None
             self.progress = None
@@ -186,6 +224,7 @@ class ModelManager:
                 self._validate_and_select(action, target)
             elif action == 'prepare':
                 report = prepare_model('4b' if target == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
+                check_cancel(self.cancel_event)
                 with self.lock: self.deployment = report
             elif action == 'stop':
                 self.runtime.close()
@@ -202,6 +241,8 @@ class ModelManager:
                 check_cancel(self.cancel_event)
                 if self.stop_event.is_set(): return
                 if action in ('start', 'restart'):
+                    if not report['ready']:
+                        raise ModelFault('not_prepared','部署文件尚未准备完成','点击下载并准备模型，再重新检查部署条件。',report.get('runtime_error',''))
                     with self.lock:
                         if self.stop_event.is_set(): return
                         check_cancel(self.cancel_event)
@@ -211,6 +252,9 @@ class ModelManager:
                                                 urlsplit(self.endpoint).port, report=report)
                     with self.lock:
                         self.connected = True
+                        self.want_owned = True
+                        self.health_failures = 0
+                        self.recovery_message = ''
                         self.details = dict(client.details)
                         self.checked_at = time.time()
                         self.health_error = ''
@@ -235,7 +279,7 @@ class ModelManager:
             self._set_progress({'phase':'导入候选模型'})
             self.runtime.import_model('4b' if '4b' in target else '1.7b', report, self.cancel_event)
         self._set_progress({'phase':'真实推理自检'})
-        record = validate_model(target, self.endpoint, self.cancel_event)
+        record = validate_model(target, self.endpoint, self.cancel_event, self.policy)
         with self.lock:
             check_cancel(self.cancel_event)
             if self.stop_event.is_set(): return
@@ -271,8 +315,11 @@ class ModelManager:
             if self.operation not in ('check', 'start', 'restart', 'prepare', 'validate', 'switch', 'rollback'):
                 raise RuntimeError('当前操作不能取消')
             self.cancel_event.set()
+            self.progress = {'phase':'正在取消；已完成文件保留，当前操作结束后可重试'}
             # Runtime uses the same event for startup, preventing a late spawn.
-            if self.operation in ('start', 'restart'): self.runtime.cancel.set()
+            if self.operation in ('start', 'restart'):
+                self.want_owned = False
+                self.runtime.cancel.set()
 
     def diagnostics(self):
         # Explicit export: no camera images, operator notes, environment or review prompts.
@@ -308,9 +355,29 @@ class ModelManager:
             self.loaded, self.health_error = loaded, health_error
             self.resident_checked_at = resident_checked_at
 
+    def recover_if_needed(self):
+        with self.lock:
+            if not self.policy['auto_restart'] or not self.want_owned or self.operation or self.pending() or self.stop_event.is_set(): return
+            if self.connected and self.runtime.owned:
+                self.health_failures = 0
+                return
+            self.health_failures += 1
+            if self.health_failures < 3: return
+            now = time.monotonic()
+            self.recovery_attempts = [stamp for stamp in self.recovery_attempts if now-stamp < 600]
+            if len(self.recovery_attempts) >= 3:
+                self.recovery_message = '10 分钟内已尝试恢复 3 次，请人工检查并重启服务。'
+                return
+            if self.recovery_attempts and now-self.recovery_attempts[-1] < 30: return
+            self.recovery_attempts.append(now)
+            self.recovery_message = '正在尝试恢复本工作台的服务；失败复核不会自动重发。'
+            self.launch('restart' if self.runtime.owned else 'start', automatic=True)
+
     def _health_loop(self):
         while not self.stop_event.wait(HEALTH_INTERVAL):
-            try: self.refresh_health()
+            try:
+                self.refresh_health()
+                self.recover_if_needed()
             except Exception as exc:
                 with self.lock:
                     self.connected = False
@@ -320,18 +387,19 @@ class ModelManager:
         with self.lock:
             stale = self.checked_at is not None and time.time() - self.checked_at > STALE_AFTER
             return copy.deepcopy({'name': self.name, 'endpoint': self.endpoint,
-                'connected': self.connected and not stale and self.operation not in ('start', 'stop', 'restart'),
+                'connected': self.connected and (not self.want_owned or self.runtime.owned) and not stale and self.operation not in ('start', 'stop', 'restart'),
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
-                'error': self.error, 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
+                'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'deployment': self.deployment,
                 'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
+                'policy': self.policy, 'policy_presets': PRESETS, 'recovery': {'attempts_in_window':len(self.recovery_attempts), 'message':self.recovery_message},
                 'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
                 'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})
 
     def log_tail(self):
-        try: return {'text': self.runtime.log_tail(), 'path': str(self.runtime.log_path or ''), 'limit_bytes': 16384}
+        try: return {'text': self.runtime.log_tail(), 'path': str(self.runtime.log_path or ''), 'limit_bytes': 16384, 'write_error': self.runtime.log.error if self.runtime.log else ''}
         except OSError as exc: raise RuntimeError(f'日志读取失败：{exc}') from exc
 
     def close(self):

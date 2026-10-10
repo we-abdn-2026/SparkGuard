@@ -261,3 +261,16 @@ def test_workstation_closes_capture_even_when_runtime_receipt_cannot_be_saved(tm
     monkeypatch.setattr(station.models, 'close', fail)
     with pytest.raises(OSError, match='receipt write'): station.close()
     assert closed and station.stop.is_set() and not station.running
+
+
+def test_bad_policy_does_not_partially_apply_other_configuration(tmp_path):
+    path=tmp_path/'test.db-model.json'
+    path.write_text(json.dumps({'name':'spark-drift:4b-q4','endpoint':'http://127.0.0.1:11439','policy':{'invalid':True}}))
+    m=manager(tmp_path)
+    assert m.name==DEFAULTS['name'] and m.endpoint==DEFAULTS['endpoint'] and m.error
+    assert json.loads(path.read_bytes())['name']=='spark-drift:4b-q4'
+
+
+def test_operator_facing_address_error_uses_actionable_chinese(tmp_path):
+    m=manager(tmp_path)
+    with pytest.raises(ValueError,match='服务地址须为本机 HTTP 地址'): m.configure(DEFAULTS['name'],'http://example.org:11435')

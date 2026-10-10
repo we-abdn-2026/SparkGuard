@@ -44,3 +44,12 @@ def test_cancel_preflight_prevents_late_start_and_allows_retry(tmp_path, monkeyp
 def test_fault_remedy_has_actionable_port_resolution():
     fault = describe_fault(OSError(errno.EADDRINUSE, 'busy'))
     assert fault['code'] == 'port_busy' and '端口' in fault['remedy']
+
+
+def test_existing_oversized_logs_adopt_new_retention_limit(tmp_path):
+    path = tmp_path/'service.log'
+    for index in range(4):
+        (path if not index else tmp_path/f'service.log.{index}').write_bytes(b'x'*1000+b'tail')
+    log = RuntimeLog(path,max_bytes=100,backups=3)
+    assert all(file.stat().st_size==100 for file in tmp_path.iterdir())
+    assert log.tail().endswith('tail')

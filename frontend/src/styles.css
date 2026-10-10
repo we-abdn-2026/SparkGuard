@@ -2108,7 +2108,7 @@ ul {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 18px 0;
+  margin: 18px;
 }
 .model-log {
   max-height: 280px;
@@ -2122,4 +2122,9 @@ ul {
 }
 .model-path {
   overflow-wrap: anywhere;
+}
+
+.model-grid .panel > .check-label {
+  display: flex;
+  align-items: center;
 }

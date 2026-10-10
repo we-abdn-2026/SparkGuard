@@ -5,6 +5,8 @@ Never reconstruct ownership from a PID receipt or attach to an occupied port.
 
 from pathlib import Path
 import socket
+import errno
+import os
 import subprocess
 import threading
 import time
@@ -43,7 +45,12 @@ class OwnedRuntime:
         if not report['ready']:
             raise ValueError('部署条件不足：检查运行时与官方权重校验结果')
         environment = serving_environment(port)
+        with socket.socket() as listener_probe:
+            listener_probe.settimeout(.2)
+            if listener_probe.connect_ex(('127.0.0.1', port)) == 0:
+                raise OSError(errno.EADDRINUSE, 'Local service port is occupied')
         with socket.socket() as probe:
+            if os.name != 'nt': probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             probe.bind(('127.0.0.1', port))
         endpoint = f'http://127.0.0.1:{port}'
         self.directory.mkdir(parents=True, exist_ok=True)

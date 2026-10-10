@@ -24,7 +24,6 @@ export function AlertEvidence({
   return (
     <Panel
       title="告警周期"
-      eyebrow="ALERT LIFECYCLE"
       action={
         <div data-testid="alert-state">
           <Badge tone={!ready || warning ? "orange" : "blue"}>

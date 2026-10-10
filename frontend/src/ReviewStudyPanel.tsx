@@ -204,11 +204,7 @@ export function ReviewStudyPanel() {
     setDirty(false);
   };
   return (
-    <Panel
-      title="模型复核评估"
-      eyebrow="PAIRED REVIEW / HUMAN RUBRIC"
-      action={<FileCheck2 size={19} />}
-    >
+    <Panel title="模型复核评估" action={<FileCheck2 size={19} />}>
       <div className="evaluation-body">
         <p className="muted small">
           固定同一份测量，对比规则、模型规模和上下文。未知原因、失败和未执行均保留；软件变化只能检查类别响应。
@@ -273,7 +269,7 @@ export function ReviewStudyPanel() {
             <option value="">选择复核实验…</option>
             {reports.map((r) => (
               <option key={r.report_sha256} value={r.report_sha256}>
-                {r.name} · {scopes[r.scope]} · {r.report_sha256.slice(0, 8)}
+                {r.name} · {scopes[r.scope]}
               </option>
             ))}
           </select>
