@@ -16,6 +16,7 @@
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
+- 工作台维护：`src/llm/tasks.py`、`src/storage.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；任务终态与重启中断保留，不自动重发；SQLite 在线快照，恢复只写新数据库，不覆盖原证据。
 - 采集与处理：`src/inspection/`、`src/pipeline.py`、`src/monitoring/`。
 - 采集预检与留存：`src/acquisition.py`、`frontend/src/AcquisitionPanel.tsx`、`docs/acquisition.md`；预览不计入监测，显式留存保存像素，发布不修改既有版本。
 - 样本与回放：`src/datasets.py`、`src/api/service.py`、`docs/datasets.md`；独立标签与采集描述不得进入模型快照。

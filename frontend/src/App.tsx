@@ -49,25 +49,49 @@ export default function App() {
     [menu, setMenu] = useState(false),
     [selectedEvent, setSelectedEvent] = useState<number>();
   const busyRef = useRef(false);
+  const stateRef = useRef<State | null>(null);
+  const incidentRevision = useRef("");
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    const next = await api<State>("/state", "GET", undefined, signal);
+    const sequence = ++refreshSequence.current;
+    const cached = stateRef.current;
+    const payload = await api<
+      Omit<State, "history"> & { history?: State["history"] }
+    >(
+      cached
+        ? `/state?history_token=${encodeURIComponent(cached.history_token)}`
+        : "/state",
+      "GET",
+      undefined,
+      signal,
+    );
+    if (sequence !== refreshSequence.current || signal?.aborted) return;
+    const next: State = {
+      ...payload,
+      history: payload.history ?? cached?.history ?? [],
+    };
+    stateRef.current = next;
     setState(next);
     setOffline("");
-    setIncidents(
-      await api<Incident[]>(
+    const revision = `${next.session}:${next.event_revision}`;
+    if (incidentRevision.current !== revision) {
+      const items = await api<Incident[]>(
         `/sessions/${next.session}/incidents`,
         "GET",
         undefined,
         signal,
-      ),
-    );
+      );
+      if (sequence !== refreshSequence.current || signal?.aborted) return;
+      setIncidents(items);
+      incidentRevision.current = revision;
+    }
   }, []);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       try {
-        if (!busyRef.current) await refresh(controller.signal);
+        await refresh(controller.signal);
       } catch (e) {
         if (!controller.signal.aborted) setOffline((e as Error).message);
       }

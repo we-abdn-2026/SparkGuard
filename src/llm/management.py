@@ -15,6 +15,8 @@ from .validation import validate_model
 from .policy import DEFAULT_POLICY, PRESETS, validate_policy
 from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
+from .tasks import ModelTasks
+from .faults import OperationCancelled
 
 HEALTH_INTERVAL = 5
 STALE_AFTER = 15
@@ -68,6 +70,9 @@ class ModelManager:
         self.resources_checked_at = None
         self.deployment = None
         self.operation = None
+        self.tasks = ModelTasks(database)
+        self.task_id = None
+        self.task_error = ''
         self.cancel_event = threading.Event()
         self.fault = None
         self.progress = None
@@ -163,10 +168,12 @@ class ModelManager:
                 self.error = str(exc)
                 raise
             if not self.runtime.owned: self.want_owned = False
+            self.task_id = self.tasks.begin('connect', name)
             self.operation = 'connect'
             self.revision += 1
             self.loaded = []
             self.resident_checked_at = None
+        outcome, task_error = 'succeeded', ''
         try:
             client = client_factory(name, base_url=self.endpoint)
             if not client.initialize(): raise RuntimeError(client.last_error)
@@ -176,6 +183,7 @@ class ModelManager:
                 self.checked_at = time.time()
                 self.health_error = ''
         except (ValueError, RuntimeError) as exc:
+            outcome, task_error = 'failed', str(exc)
             with self.lock:
                 self.connected = False
                 self.details = {}
@@ -184,7 +192,9 @@ class ModelManager:
                 self.fault = describe_fault(exc)
             raise
         finally:
-            with self.lock: self.operation = None
+            with self.lock:
+                self._finish_task(outcome, task_error)
+                self.operation = None
 
     def launch(self, action, name=None, automatic=False):
         if action not in ('check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'): raise ValueError('不支持的模型管理操作')
@@ -207,6 +217,7 @@ class ModelManager:
             if action in ('start','restart') and not automatic:
                 self.recovery_attempts = []
                 self.recovery_message = ''
+            self.task_id = self.tasks.begin(action, target)
             self.operation, self.error = action, ''
             self.fault = None
             self.progress = None
@@ -216,6 +227,7 @@ class ModelManager:
             self.worker.start()
 
     def _operate(self, action, target):
+        outcome, task_error = 'succeeded', ''
         try:
             if action == 'restart':
                 self.runtime.close()
@@ -240,12 +252,12 @@ class ModelManager:
                 report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event)
                 with self.lock: self.deployment = report
                 check_cancel(self.cancel_event)
-                if self.stop_event.is_set(): return
+                if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
                 if action in ('start', 'restart'):
                     if not report['ready']:
                         raise ModelFault('not_prepared','部署文件尚未准备完成','点击下载并准备模型，再重新检查部署条件。',report.get('runtime_error',''))
                     with self.lock:
-                        if self.stop_event.is_set(): return
+                        if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
                         check_cancel(self.cancel_event)
                         self.runtime = OwnedRuntime(self.directory)
                         self.runtime.cancel = self.cancel_event
@@ -262,6 +274,8 @@ class ModelManager:
                         self.loaded = []
                         self.resident_checked_at = None
         except Exception as exc:
+            outcome = 'cancelled' if isinstance(exc, OperationCancelled) else 'failed'
+            task_error = str(exc)
             with self.lock:
                 self.error = str(exc)
                 self.fault = describe_fault(exc)
@@ -272,7 +286,23 @@ class ModelManager:
                     self.loaded = []
                     self.resident_checked_at = None
         finally:
-            with self.lock: self.operation = None
+            with self.lock:
+                self._finish_task(outcome, task_error)
+                self.operation = None
+
+    def _finish_task(self, outcome, error):
+        try:
+            self.tasks.update(self.task_id, status=outcome, finished=time.time(),
+                              stage={'succeeded':'操作完成', 'failed':'操作失败', 'cancelled':'操作已取消'}[outcome], error=error)
+            self.task_error = ''
+        except Exception as exc:
+            # An operation may already have changed the runtime; journal failure is a separate fact.
+            self.task_error = f'操作结果未能保存：{exc}'
+            record = next((record for record in self.tasks.records if record['id'] == self.task_id), None)
+            if record is not None:
+                record.update(status=outcome, finished=time.time(), stage='结果未保存', error=error)
+        finally:
+            self.task_id = None
 
     def _validate_and_select(self, action, target):
         if target != self.name and self.runtime.owned:
@@ -283,7 +313,7 @@ class ModelManager:
         record = validate_model(target, self.endpoint, self.cancel_event, self.policy)
         with self.lock:
             check_cancel(self.cancel_event)
-            if self.stop_event.is_set(): return
+            if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
             records = (self.validations + [record])[-10:]
             previous = self.name if target != self.name else self.previous_name
             # Publish configuration only after real inference and durable atomic save succeed.
@@ -309,12 +339,16 @@ class ModelManager:
         return None
 
     def _set_progress(self, value):
-        with self.lock: self.progress = value
+        with self.lock:
+            self.progress = value
+            if self.task_id and value.get('phase') != self.tasks.records[0]['stage']:
+                self.tasks.update(self.task_id, stage=value['phase'])
 
     def cancel_operation(self):
         with self.lock:
             if self.operation not in ('check', 'start', 'restart', 'prepare', 'validate', 'switch', 'rollback'):
                 raise RuntimeError('当前操作不能取消')
+            self.tasks.update(self.task_id, status='cancelling', stage='等待当前操作取消')
             self.cancel_event.set()
             self.progress = {'phase':'正在取消；已完成文件保留，当前操作结束后可重试'}
             # Runtime uses the same event for startup, preventing a late spawn.
@@ -392,6 +426,7 @@ class ModelManager:
                 'connected': self.connected and (not self.want_owned or self.runtime.owned) and not stale and self.operation not in ('start', 'stop', 'restart'),
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
                 'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
+                'tasks': self.tasks.snapshot(), 'task_error': self.task_error,
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'resources_checked_at': self.resources_checked_at, 'deployment': self.deployment,

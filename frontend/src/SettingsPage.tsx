@@ -7,6 +7,7 @@ import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
+import { MaintenancePanel } from "./MaintenancePanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -194,6 +195,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </p>
           </div>
         </Panel>
+        <MaintenancePanel />
       </div>
     </>
   );

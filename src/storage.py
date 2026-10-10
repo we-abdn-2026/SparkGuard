@@ -1,9 +1,11 @@
 """Append-only local evidence, scoped to a monitoring session."""
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
+from contextlib import closing
 
 
 class EvidenceStore:
@@ -18,6 +20,7 @@ class EvidenceStore:
                     kind TEXT NOT NULL, created REAL NOT NULL, payload TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS events_session ON events(session, id);
+                CREATE INDEX IF NOT EXISTS events_nonframe ON events(session, id) WHERE kind != 'frame';
             """)
 
     def connect(self) -> sqlite3.Connection:
@@ -61,6 +64,39 @@ class EvidenceStore:
         with self.connect() as db:
             return db.execute("SELECT COUNT(*) FROM events WHERE session=?", (session,)).fetchone()[0]
 
+    def revision(self, session: str) -> int:
+        with self.connect() as db:
+            return db.execute("SELECT COALESCE(MAX(id),0) FROM events WHERE session=? AND kind != 'frame'", (session,)).fetchone()[0]
+
+    def backup(self, destination: Path):
+        """Snapshot committed WAL evidence; no copy of a live database file."""
+        import time
+        destination = Path(destination)
+        if destination.exists(): raise ValueError('备份目标已存在，请选择新路径')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(descriptor)
+        deadline = time.monotonic() + 60
+        def progress(*_):
+            if time.monotonic() > deadline: raise RuntimeError('证据备份超时，请稍后重试')
+        try:
+            with closing(self.connect()) as source, closing(sqlite3.connect(destination)) as target:
+                source.backup(target, pages=128, progress=progress, sleep=.01)
+                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise RuntimeError('证据备份完整性检查失败')
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
+
+    def storage_info(self):
+        with self.connect() as db:
+            events, sessions = db.execute('SELECT COUNT(*),COUNT(DISTINCT session) FROM events').fetchone()
+        return {'database_bytes': self.path.stat().st_size,
+                'wal_bytes': self.path.with_name(self.path.name + '-wal').stat().st_size
+                    if self.path.with_name(self.path.name + '-wal').exists() else 0,
+                'events': events, 'sessions': sessions,
+                'scope': '会话图像、指标、事件、人工记录和模型操作记录；不含外部数据集、模型文件及部署配置'}
+
     def event(self, session: str, event_id: int) -> dict[str, Any]:
         with self.connect() as db:
             row = db.execute("SELECT id,kind,created,payload FROM events WHERE session=? AND id=?",
@@ -77,3 +113,34 @@ class EvidenceStore:
                 (max(1, min(limit, 100)),),
             ).fetchall()
         return [{"session": row[0], "started": row[1], "last_event": row[2], "count": row[3]} for row in rows]
+
+
+def restore_evidence(source: Path, destination: Path):
+    """Validate a backup and publish a new DB. Never replace a running workspace."""
+    source, destination = Path(source).resolve(), Path(destination).resolve()
+    if not source.is_file(): raise ValueError('备份文件不存在')
+    if destination.exists(): raise ValueError('恢复目标已存在；请选择新数据库路径')
+    with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as backup:
+        if backup.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise ValueError('备份数据库完整性检查失败')
+        columns = {row[1] for row in backup.execute('PRAGMA table_info(events)')}
+        if columns != {'id', 'session', 'kind', 'created', 'payload'}:
+            raise ValueError('不是受支持的会话证据备份')
+        def invalid_constant(value): raise ValueError(f'证据含非法数值：{value}')
+        for (payload,) in backup.execute('SELECT payload FROM events'):
+            if not isinstance(json.loads(payload, parse_constant=invalid_constant), dict):
+                raise ValueError('备份证据格式无效')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        # Reserve exclusively: another process cannot make us overwrite its database.
+        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(descriptor)
+        try:
+            with closing(sqlite3.connect(destination)) as target:
+                backup.backup(target)
+                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise RuntimeError('恢复数据库完整性检查失败')
+                count = target.execute('SELECT COUNT(*) FROM events').fetchone()[0]
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise
+    return {'path': str(destination), 'events': count, 'source_preserved': True}

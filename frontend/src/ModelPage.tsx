@@ -381,7 +381,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           >
             下载并准备模型
           </button>
-          {m.progress && (
+          {m.progress && m.operation && (
             <p role="status">
               {m.progress.phase}
               {m.progress.total_bytes
@@ -552,6 +552,67 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
         </Panel>
         <VisionPanel state={state} act={act} />
         <Panel title="维护详情">
+          {m.task_error && (
+            <p role="alert" className="notice danger">
+              {m.task_error}
+            </p>
+          )}
+          <details>
+            <summary>最近操作记录</summary>
+            {m.tasks.length ? (
+              m.tasks.map((task) => (
+                <div className="operation-record" key={task.id}>
+                  <strong>
+                    {(
+                      {
+                        check: "部署检查",
+                        start: "启动服务",
+                        stop: "停止服务",
+                        restart: "重启服务",
+                        connect: "核验连接",
+                        prepare: "准备文件",
+                        validate: "推理自检",
+                        switch: "模型切换",
+                        rollback: "模型回滚",
+                      } as Record<string, string>
+                    )[task.action] || task.action}
+                  </strong>
+                  <Badge
+                    tone={
+                      task.status === "failed" || task.status === "interrupted"
+                        ? "orange"
+                        : task.status === "succeeded"
+                          ? "green"
+                          : ""
+                    }
+                  >
+                    {(
+                      {
+                        running: "进行中",
+                        cancelling: "正在取消",
+                        succeeded: "已完成",
+                        failed: "失败",
+                        cancelled: "已取消",
+                        interrupted: "重启中断",
+                      } as Record<string, string>
+                    )[task.status] || task.status}
+                  </Badge>
+                  <p className="small">
+                    {task.target.includes("4b") ? "4B" : "1.7B"} ·{" "}
+                    {new Date(task.created * 1000).toLocaleString("zh-CN")} ·{" "}
+                    {task.stage}
+                  </p>
+                  {task.error && (
+                    <p className="small text-error">{task.error}</p>
+                  )}
+                </div>
+              ))
+            ) : (
+              <p className="muted small">
+                暂无维护操作。完成和失败结果将在此保留，切页不会丢失。
+              </p>
+            )}
+          </details>
           <details>
             <summary>连接与运行时设置</summary>
             <label>

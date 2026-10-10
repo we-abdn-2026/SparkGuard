@@ -345,13 +345,14 @@ class Workstation:
                 "label_provenance": "imported_user_annotations_not_independently_verified",
                 "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
 
-    def state(self):
+    def state(self, history_token=None):
         m = self.monitor
-        return {
+        token = f'{m.session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
+        result = {
             "session": m.session, "running": self.running, "source": m.source,
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
-            "history": list(m.history), "capture_error": m.capture_error,
+            "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,
             "replay": self.replay_state(),
             "inspection_source": m.inspection_source,
             "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
@@ -365,6 +366,8 @@ class Workstation:
             "model": {**self.models.snapshot(), "pending": m.pending is not None,
                       "review_error": m.review_error},
         }
+        if history_token != token: result['history'] = list(m.history)
+        return result
 
     def close(self):
         self.stop.set()

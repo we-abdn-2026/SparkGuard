@@ -145,6 +145,8 @@ export interface ModelPolicy {
   auto_restart: boolean;
 }
 export interface State {
+  history_token: string;
+  event_revision: number;
   vision_runtime: {
     status: "disabled" | "loading" | "ready" | "processing" | "failed";
     model_id?: string;
@@ -203,6 +205,17 @@ export interface State {
     log_error: string;
     resident_checked_at: number | null;
     operation: string | null;
+    tasks: {
+      id: string;
+      action: string;
+      target: string;
+      status: string;
+      stage: string;
+      created: number;
+      finished: number | null;
+      error: string;
+    }[];
+    task_error: string;
     fault: {
       code: string;
       message: string;

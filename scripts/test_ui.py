@@ -169,9 +169,9 @@ def main() -> None:
             screenshot(filename)
         checks.append('four pages and navigation at 390px without horizontal document overflow')
 
-        page.route('**/api/state', lambda route: route.abort())
+        page.route('**/api/state*', lambda route: route.abort())
         expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_be_visible(timeout=10000)
-        page.unroute('**/api/state')
+        page.unroute('**/api/state*')
         expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_have_count(0, timeout=10000)
         checks.append('API disconnection visibly marks stale state and recovers')
         # Test-only transport fixture: exercise model-result rendering without a model

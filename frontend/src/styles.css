@@ -2129,6 +2129,14 @@ ul {
 .model-path {
   overflow-wrap: anywhere;
 }
+.operation-record {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.operation-record > .badge {
+  margin-left: 10px;
+}
 
 .model-grid .panel > .check-label {
   display: flex;

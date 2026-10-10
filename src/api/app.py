@@ -2,6 +2,9 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import tempfile
+import os
+import sqlite3
 import time
 import json
 from typing import Literal
@@ -9,7 +12,8 @@ from urllib.parse import urlsplit
 
 import cv2
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, FileResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -121,6 +125,8 @@ class SavePreviewCommand(CaptureAnnotation):
 
 
 def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
+    if database is None and os.environ.get('SPARK_DATABASE'):
+        database = Path(os.environ['SPARK_DATABASE']).expanduser().resolve()
     @asynccontextmanager
     async def lifespan(app):
         station = Workstation(database)
@@ -154,6 +160,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     async def invalid_state(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(sqlite3.Error)
+    async def unavailable_storage(request, exc):
+        return JSONResponse({'detail': '本地存储暂不可用，请检查磁盘空间与权限；操作结果请以当前状态和证据记录为准。'}, status_code=503)
+
     def station(request: Request) -> Workstation:
         return request.app.state.station
 
@@ -162,10 +172,26 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         return {"status": "ok", "version": "0.3.0"}
 
     @app.get("/api/state")
-    def state(request: Request):
+    def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
         s = station(request)
         with s.lock:
-            return s.state()
+            return s.state(history_token)
+
+    @app.get('/api/maintenance/storage')
+    def storage_info(request: Request):
+        return station(request).monitor.store.storage_info()
+
+    @app.post('/api/maintenance/backup')
+    def backup(request: Request):
+        temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
+        try:
+            target = Path(temporary.name) / 'spark-evidence.sqlite'
+            station(request).monitor.store.backup(target)
+            return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
+                                background=BackgroundTask(temporary.cleanup))
+        except Exception:
+            temporary.cleanup()
+            raise
 
     @app.post("/api/capture")
     def capture(command: CaptureCommand, request: Request):
@@ -562,8 +588,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
 
     @app.post('/api/model/{action}')
     def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
-        station(request).models.launch(action, command.name if command else None)
-        return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
+        manager = station(request).models
+        with manager.lock:
+            manager.launch(action, command.name if command else None)
+            return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
 
     @app.get('/api/model/logs')
     def model_logs(request: Request):

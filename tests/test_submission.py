@@ -23,7 +23,7 @@ def workspace(tmp_path, monkeypatch):
     for name in [
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "docs/composition.md", "docs/public-data.md", "docs/visual-detector.md", "docs/vision-validation.md", "docs/vision-acceptance.md", "docs/review-evaluation.md", "docs/repository.md", "requirements-vision.txt",
-        "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
+        "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml", "docs/operations.md",
         "models/manifest.json", "models/Modelfile", "models/runtime-macos.json", "models/runtime-platforms.json", "models/research-qwen3-4b.json", "docs/soak.md", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
@@ -96,6 +96,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
         assert "docs/vision-acceptance.md" in archive.namelist()
         assert "docs/repository.md" in archive.namelist()
         assert "docs/soak.md" in archive.namelist()
+        assert "docs/operations.md" in archive.namelist()
         assert "docs/acquisition.md" in archive.namelist()
         assert "docs/composition.md" in archive.namelist()
         assert "docs/public-data.md" in archive.namelist()
