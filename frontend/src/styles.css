@@ -2229,6 +2229,7 @@ ul {
   margin: 10px 0;
 }
 .path-entries button {
+  white-space: normal;
   justify-content: flex-start;
   text-align: left;
   overflow-wrap: anywhere;

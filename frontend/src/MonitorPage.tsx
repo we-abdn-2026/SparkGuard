@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "./api";
 import {
   Play,
   Pause,
@@ -37,6 +38,35 @@ export function MonitorPage({
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
+  const [linked, setLinked] = useState<Incident[]>([]);
+  const [linkError, setLinkError] = useState("");
+  const [linkLoading, setLinkLoading] = useState(false);
+  useEffect(() => {
+    setSelectedFrame(null);
+  }, [s.session, s.baseline_generation]);
+  useEffect(() => {
+    setLinked([]);
+    setLinkError("");
+    if (selectedFrame === null) return;
+    const controller = new AbortController();
+    setLinkLoading(true);
+    api<Incident[]>(
+      `/sessions/${s.session}/incidents?frame=${selectedFrame}&baseline_generation=${s.baseline_generation}`,
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setLinked(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setLinkError(e.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLinkLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedFrame, s.session, s.baseline_generation, s.event_revision]);
   const latest = s.latest,
     report = latest?.rule_report,
     quality = report?.metrics.image_quality;
@@ -262,17 +292,19 @@ export function MonitorPage({
             </div>
             {selected && (
               <div className="actions">
-                {incidents
-                  .filter((event) => event.frame === selected.frame)
-                  .map((event) => (
-                    <button key={event.id} onClick={() => openReview(event.id)}>
-                      查看关联事件 #{event.id}
-                    </button>
-                  ))}
-                {!incidents.some((event) => event.frame === selected.frame) && (
-                  <span className="muted small">
-                    此帧暂无已加载的关联事件。
+                {linked.map((event) => (
+                  <button key={event.id} onClick={() => openReview(event.id)}>
+                    查看关联事件 #{event.id}
+                  </button>
+                ))}
+                {linkLoading && <span role="status">正在查询关联事件…</span>}
+                {linkError && (
+                  <span className="text-error" role="alert">
+                    关联查询失败：{linkError}
                   </span>
+                )}
+                {!linked.length && !linkLoading && !linkError && (
+                  <span className="muted small">此帧暂无关联事件。</span>
                 )}
               </div>
             )}

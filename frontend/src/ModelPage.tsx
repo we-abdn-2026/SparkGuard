@@ -747,7 +747,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             </>
           )}
           <p>
-            <a href="/api/model/diagnostics" download>
+            <a href="/api/diagnostics" download>
               下载诊断包
             </a>
           </p>
@@ -756,6 +756,8 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           </p>
         </Panel>
       </div>
+      <DiagnosticsPanel />
     </>
   );
 }
+import { DiagnosticsPanel } from "./DiagnosticsPanel";

@@ -309,12 +309,12 @@ def test_storage_sessions_and_filtered_history(tmp_path):
     assert store.events("earlier", kind="model_review")[0]["payload"]["value"] == "review"
 
 
-def test_export_discloses_truncation(monitor):
+def test_export_preserves_all_records_beyond_former_limit(monitor):
     for i in range(1001):
         monitor.store.append(monitor.session, "fixture", i, {})
     exported = json.loads(monitor.export())
-    assert exported["truncated"] is True
-    assert exported["total_events"] > len(exported["events"])
+    assert exported["truncated"] is False and exported['event_limit'] is None
+    assert exported["total_events"] == len(exported["events"]) > 1000
 
 
 @pytest.mark.parametrize("scenario", list(DriftScenario))

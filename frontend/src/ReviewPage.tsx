@@ -67,6 +67,9 @@ export function ReviewPage({
   );
   const [context, setContext] = useSessionValue(draftKey + ":context", "");
   const [error, setError] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [queueError, setQueueError] = useState("");
+  const [detailError, setDetailError] = useState("");
   const [loading, setLoading] = useState(false);
   const activeEvent = useRef("");
   activeEvent.current = `${session}:${selected}`;
@@ -91,7 +94,7 @@ export function ReviewPage({
         setSessions(data);
         setSessionsMore(data.length === 30);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => setSessionError(e.message));
   }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -117,12 +120,12 @@ export function ReviewPage({
         setEvents(data.items);
         setNextBefore(data.next_before);
         setQueueLoading(false);
-        setError("");
+        setQueueError("");
         if (selected === undefined && data.items.length)
           setSelected(data.items[0].id);
       } catch (e) {
         if (!controller.signal.aborted) {
-          setError((e as Error).message);
+          setQueueError((e as Error).message);
           setQueueLoading(false);
         }
       }
@@ -136,6 +139,7 @@ export function ReviewPage({
   }, [session, selected, filter, search, before]);
   useEffect(() => {
     setBundle(null);
+    setDetailError("");
     setLoading(selected !== undefined);
     if (selected === undefined) return;
     const controller = new AbortController();
@@ -151,9 +155,10 @@ export function ReviewPage({
           ),
         );
         setLoading(false);
+        setDetailError("");
       } catch (e) {
         if (!controller.signal.aborted) {
-          setError((e as Error).message);
+          setDetailError((e as Error).message);
           setLoading(false);
         }
       }
@@ -196,7 +201,13 @@ export function ReviewPage({
           导出事件证据
         </button>
       </div>
-      {error && <div className="notice danger">{error}</div>}
+      {[sessionError, queueError, detailError, error]
+        .filter(Boolean)
+        .map((message, index) => (
+          <div key={index} role="alert" className="notice danger">
+            {message}
+          </div>
+        ))}
       <div className="review-layout">
         <aside className="event-list-panel">
           <div className="event-list-header">
@@ -303,7 +314,7 @@ export function ReviewPage({
                 <span>
                   {queueLoading
                     ? "正在读取事件…"
-                    : error
+                    : queueError
                       ? "事件读取失败，请检查服务"
                       : "暂无匹配事件"}
                 </span>

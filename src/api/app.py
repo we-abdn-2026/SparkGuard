@@ -27,6 +27,7 @@ from src.acquisition import acquisition_io
 from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
+from src.diagnostics import workstation_diagnostics
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -45,6 +46,18 @@ class RetentionCommand(BaseModel):
     before: float = Field(gt=0)
     keep_latest: int = Field(default=5, ge=1, le=10000)
     token: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+
+
+class ReleaseImportCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    protocol: str = Field(min_length=1, max_length=2000)
+    weights: str = Field(min_length=1, max_length=2000)
+    name: str = Field(min_length=1, max_length=100)
+
+
+class AssetRemovalCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    token: str = Field(pattern=r'^[a-f0-9]{64}$')
 
 
 class ModelTarget(BaseModel):
@@ -393,6 +406,64 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         except OSError as exc:
             raise ValueError(f'视觉模型登记失败，请检查目录与读写权限：{exc}') from exc
 
+    @app.post('/api/vision/models/import-release')
+    def import_visual_release(command: ReleaseImportCommand, request: Request):
+        from src.inspection.release_deployment import export_release
+        s = station(request)
+        s.begin_maintenance()
+        try:
+            with tempfile.TemporaryDirectory(prefix='spark-release-deploy-') as temporary:
+                target = Path(temporary) / 'deployment'
+                export_release(command.protocol, command.weights, target)
+                return s.vision_catalog.register(target, command.name)
+        except (OSError, KeyError, TypeError, ValidationError) as exc:
+            raise ValueError('封存协议不完整或文件不可读，请选择含 frozen、分区与封存回执的研发协议目录') from exc
+        finally: s.end_maintenance()
+
+    def require_asset_inactive(s, model_id):
+        with s.lock:
+            if s.monitor.vision is not None and s.monitor.vision.id == model_id:
+                raise RuntimeError('该视觉模型仍在使用，请先停用或切换后再修复／卸载')
+
+    @app.post('/api/vision/models/{model_id}/repair')
+    def repair_visual_asset(model_id: str, command: DatasetImportCommand, request: Request):
+        s = station(request); s.begin_maintenance()
+        try:
+            require_asset_inactive(s, model_id)
+            return s.vision_catalog.repair(model_id, Path(command.path).expanduser())
+        except OSError as exc: raise ValueError('修复失败，请检查原配方路径与磁盘权限；原资产保留') from exc
+        finally: s.end_maintenance()
+
+    @app.get('/api/vision/models/{model_id}/removal-preview')
+    def removal_preview(model_id: str, request: Request):
+        s = station(request)
+        require_asset_inactive(s, model_id)
+        result = s.vision_catalog.removal_preview(model_id)
+        with s.monitor.store.connect() as db:
+            result['historical_events'] = db.execute("SELECT COUNT(*) FROM events WHERE json_extract(payload,'$.inspection_source.producer.version')=? OR json_extract(payload,'$.detection.metadata.producer.version')=?", (model_id, model_id)).fetchone()[0]
+        return result
+
+    @app.post('/api/vision/models/{model_id}/remove')
+    def remove_visual_asset(model_id: str, command: AssetRemovalCommand, request: Request):
+        s = station(request); s.begin_maintenance()
+        try:
+            require_asset_inactive(s, model_id)
+            return s.vision_catalog.retire(model_id, command.token)
+        except OSError as exc: raise ValueError('卸载未完成，原资产或回收副本保留；请检查磁盘权限') from exc
+        finally: s.end_maintenance()
+
+    @app.post('/api/vision/models/retired/{retirement_id}/restore')
+    def restore_visual_asset(retirement_id: str, request: Request):
+        s = station(request); s.begin_maintenance()
+        try: return s.vision_catalog.restore(retirement_id)
+        except OSError as exc: raise ValueError('恢复失败，回收文件保留；请检查目录与权限') from exc
+        finally: s.end_maintenance()
+
+    @app.get('/api/diagnostics')
+    def diagnostics(request: Request):
+        return JSONResponse(workstation_diagnostics(station(request)),
+                            headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
+
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):
         from src.inspection.runtime import VisionRuntime
@@ -631,9 +702,11 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     @app.get("/api/sessions/{session}/incidents")
     def incidents(session: str, request: Request, limit: int = Query(default=200, ge=1, le=200),
                   before: int | None = Query(default=None, ge=1), status: Literal['all', 'pending', 'done'] = 'all',
-                  search: str = Query(default='', max_length=100), page: bool = False):
+                  search: str = Query(default='', max_length=100), page: bool = False,
+                  frame: int | None = Query(default=None, ge=0), baseline_generation: int | None = Query(default=None, ge=1)):
         s = station(request)
-        result = s.monitor.store.incident_page(session, limit=limit, before=before, status=status, search=search)
+        result = s.monitor.store.incident_page(session, limit=limit, before=before, status=status, search=search,
+                                             frame=frame, baseline_generation=baseline_generation)
         for item in result['items']:
             lifecycle = lifecycle_events(s.monitor.store, session, item['id'])
             item['lifecycle'] = incident_lifecycle(s, session, {'id': item['id'], 'payload': item}, lifecycle)

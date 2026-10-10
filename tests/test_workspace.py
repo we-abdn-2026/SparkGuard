@@ -35,6 +35,9 @@ def test_history_pages_and_related_evidence_have_no_old_limit(tmp_path):
     assert done[-1]['assessment']['note'] == '10004'
     assert len(store.incident_page('s', status='pending', limit=200)['items']) == 200
     assert store.incident_page('s', search='%')['items'] == []
+    store.append('s', 'incident_updated', 20001, {'incident_id': ids[0], 'frame': 999})
+    assert store.incident_page('s', frame=999)['items'][0]['id'] == ids[0]
+    assert store.incident_page('s', frame=999, baseline_generation=2)['items'] == []
 
 
 def test_retention_archives_every_row_before_deletion_and_protects_recent(tmp_path):

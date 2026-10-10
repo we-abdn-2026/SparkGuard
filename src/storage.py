@@ -98,10 +98,16 @@ class EvidenceStore:
                 first = False
             yield b']}'
 
-    def incident_page(self, session, *, limit=50, before=None, status='all', search=''):
+    def incident_page(self, session, *, limit=50, before=None, status='all', search='', frame=None, baseline_generation=None):
         """Keyset pagination and latest assessment in one consistent SQLite snapshot."""
         predicates, parameters = ['e.session=?', "e.kind='incident'"], [session]
         if before is not None: predicates.append('e.id<?'); parameters.append(before)
+        if frame is not None:
+            predicates.append("(json_extract(e.payload,'$.frame')=? OR EXISTS (SELECT 1 FROM events u WHERE u.session=e.session AND u.kind='incident_updated' AND json_extract(u.payload,'$.incident_id')=e.id AND json_extract(u.payload,'$.frame')=?))")
+            parameters.extend([frame, frame])
+        if baseline_generation is not None:
+            predicates.append("json_extract(e.payload,'$.baseline_generation')=?")
+            parameters.append(baseline_generation)
         latest = "(SELECT a.id FROM events a WHERE a.session=e.session AND a.kind='incident_assessment' AND json_valid(a.payload) AND json_extract(a.payload,'$.incident_id')=e.id ORDER BY a.id DESC LIMIT 1)"
         if status != 'all': predicates.append(f'{latest} IS ' + ('NULL' if status == 'pending' else 'NOT NULL'))
         if search:
