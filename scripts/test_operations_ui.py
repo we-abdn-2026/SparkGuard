@@ -187,10 +187,12 @@ def main():
                         page.screenshot(path=str(args.output / f'model-{label}.png'), full_page=True, animations='disabled')
                     page.set_viewport_size({'width': 1440, 'height': 1000})
                     page.goto(url + '/#settings')
+                    page.get_by_role('tab', name='采集与演示', exact=True).click()
                     page.get_by_label('采集源', exact=True).select_option('video')
                     page.get_by_role('button', name='浏览本机文件', exact=True).first.click()
                     expect(page.get_by_label('本地视频路径路径选择')).to_contain_text(str(ROOT))
                     page.get_by_role('button', name='关闭路径选择', exact=True).click()
+                    page.get_by_role('tab', name='证据与维护', exact=True).click()
                     expect(page.get_by_role('heading', name='证据存储与备份', exact=True)).to_be_visible()
                     with page.expect_download() as download:
                         page.get_by_role('button', name='下载会话证据备份', exact=True).click()

@@ -3,7 +3,7 @@ import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
 import { Badge, Distribution, Panel, Trend } from "./components";
 import { api } from "./api";
 import type { Baseline, EvidenceEvent, State } from "./types";
-import { metrics, sourceLabels, qualityReasons } from "./types";
+import { metrics, metricDetails, sourceLabels, qualityReasons } from "./types";
 import type { Act } from "./MonitorPage";
 import { AlertEvidence } from "./AlertEvidence";
 
@@ -15,9 +15,23 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [versions, setVersions] = useState<EvidenceEvent<Baseline>[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<EvidenceEvent<Baseline>[]>("/baselines")
-      .then(setVersions)
-      .catch((e) => setError(e.message));
+    const controller = new AbortController();
+    api<EvidenceEvent<Baseline>[]>(
+      "/baselines",
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setVersions(data);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
   }, [s.session, s.baseline_generation]);
   const b = s.baseline,
     q = s.latest?.rule_report.metrics.image_quality;
@@ -133,6 +147,8 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                           <button
                             className="table-metric"
                             onClick={() => setMetric(key)}
+                            aria-pressed={metric === key}
+                            title={metricDetails[key]?.description}
                           >
                             {label}
                           </button>

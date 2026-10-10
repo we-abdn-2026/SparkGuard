@@ -32,6 +32,7 @@ def main() -> None:
                 page.get_by_role('button', name='打开导航', exact=True).click()
             page.get_by_role('navigation', name='主导航').get_by_role('button', name=name).click()
             page.get_by_role('heading', name=name, exact=True).wait_for()
+            if name == '设置与演示': page.get_by_role('tab', name='采集与演示', exact=True).click()
 
         def screenshot(name):
             expect(page.locator('.toast')).to_have_count(0, timeout=6000)
@@ -65,6 +66,8 @@ def main() -> None:
         expect(page.get_by_role('button', name='采样一帧', exact=True)).to_be_enabled()
         page.get_by_role('button', name='放大当前画面', exact=True).click()
         expect(page.get_by_role('dialog')).to_be_visible()
+        page.keyboard.press('Tab')
+        expect(page.get_by_role('link', name='保存当前显示图像', exact=True)).to_be_focused()
         page.keyboard.press('Tab')
         expect(page.get_by_role('button', name='关闭图像', exact=True)).to_be_focused()
         page.keyboard.press('Escape')

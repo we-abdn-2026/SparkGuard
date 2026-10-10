@@ -40,6 +40,7 @@ def main():
             page.screenshot(path=str(args.output / name), full_page=True)
 
         page.goto(args.url + '/#settings')
+        page.get_by_role('tab', name='样本与回放', exact=True).click()
         expect(page.get_by_role('heading', name='样本管理与回放', exact=True)).to_be_visible()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         assert page.request.post(args.url + '/api/capture', data={'action': 'pause'}).ok

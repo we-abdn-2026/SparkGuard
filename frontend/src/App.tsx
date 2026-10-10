@@ -121,6 +121,7 @@ export default function App() {
     location.hash = id;
     setPage(id);
     setMenu(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
   const openReview = (id?: number) => {
     setSelectedEvent(id);

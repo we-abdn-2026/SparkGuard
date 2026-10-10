@@ -39,7 +39,7 @@ def operating_workflow(station):
         {'id': 'human', 'title': '记录人工核验', 'page': 'review',
          'status': 'ready' if has_assessment else 'needed',
          'detail': ('已有人工记录；仍有待复核事件。' if pending['items'] else '当前事件均已有人工记录。') if has_assessment else '查看冻结事实与失败记录，再保存人工结论；证据不足也是有效记录。'},
-        {'id': 'export', 'title': '导出与备份证据', 'page': 'settings',
+        {'id': 'export', 'title': '导出与备份证据', 'page': 'settings/maintenance',
          'status': 'available' if has_event else 'optional',
          'detail': '导出完整会话；暂停采集后可备份。下载发生不证明文件已在目标设备核验。'},
     ]

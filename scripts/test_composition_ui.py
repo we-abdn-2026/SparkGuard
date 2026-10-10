@@ -21,6 +21,7 @@ def main():
         page=browser.new_page(viewport={'width':1440,'height':1100})
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(args.url+'/#settings')
+        page.get_by_role('tab', name='样本与回放', exact=True).click()
         assert page.request.get(args.url+'/api/state').json()['source']=='synthetic','Use a dedicated synthetic workstation'
         assert page.request.post(args.url+'/api/capture',data={'action':'pause'}).ok
         sources=[]

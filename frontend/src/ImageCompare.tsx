@@ -47,13 +47,46 @@ export function ImageCompare({
         {images.map((image) => (
           <div
             key={image.label}
+            className={view.zoom > 1 ? "zoomed" : ""}
+            tabIndex={0}
+            role="group"
+            aria-label={`${image.label}位置对照，放大后使用方向键移动`}
+            onKeyDown={(e) => {
+              const keys: Record<string, [number, number]> = {
+                ArrowLeft: [-5, 0],
+                ArrowRight: [5, 0],
+                ArrowUp: [0, -5],
+                ArrowDown: [0, 5],
+              };
+              if (keys[e.key] && view.zoom > 1) {
+                e.preventDefault();
+                setTransform({
+                  ...view,
+                  x: Math.min(100, Math.max(0, view.x + keys[e.key][0])),
+                  y: Math.min(100, Math.max(0, view.y + keys[e.key][1])),
+                });
+              }
+            }}
+            onPointerDown={(e) => {
+              if (view.zoom > 1 && e.pointerType !== "mouse")
+                e.currentTarget.setPointerCapture(e.pointerId);
+            }}
             onPointerMove={(e) => {
               if (view.zoom === 1) return;
-              const bounds = e.currentTarget.getBoundingClientRect();
+              if (e.pointerType !== "mouse" && !e.buttons) return;
+              const viewport = e.currentTarget.querySelector(".image-viewport");
+              if (!viewport) return;
+              const bounds = viewport.getBoundingClientRect();
               setTransform({
                 ...view,
-                x: (100 * (e.clientX - bounds.left)) / bounds.width,
-                y: (100 * (e.clientY - bounds.top)) / bounds.height,
+                x: Math.min(
+                  100,
+                  Math.max(0, (100 * (e.clientX - bounds.left)) / bounds.width),
+                ),
+                y: Math.min(
+                  100,
+                  Math.max(0, (100 * (e.clientY - bounds.top)) / bounds.height),
+                ),
               });
             }}
           >
@@ -66,7 +99,7 @@ export function ImageCompare({
       </div>
       {view.zoom > 1 && (
         <p className="muted small">
-          在图像内移动指针同步查看位置；对照保留各图原始像素，不表示几何配准。
+          移动指针、触屏拖动或聚焦图像后用方向键同步查看位置；对照保留原始像素，不表示几何配准。
         </p>
       )}
     </div>

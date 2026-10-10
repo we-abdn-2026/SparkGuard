@@ -117,6 +117,7 @@ export function ReviewPage({
           undefined,
           controller.signal,
         );
+        if (controller.signal.aborted) return;
         setEvents(data.items);
         setNextBefore(data.next_before);
         setQueueLoading(false);
@@ -146,14 +147,14 @@ export function ReviewPage({
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        setBundle(
-          await api<Bundle>(
-            `/sessions/${session}/incidents/${selected}`,
-            "GET",
-            undefined,
-            controller.signal,
-          ),
+        const data = await api<Bundle>(
+          `/sessions/${session}/incidents/${selected}`,
+          "GET",
+          undefined,
+          controller.signal,
         );
+        if (controller.signal.aborted) return;
+        setBundle(data);
         setLoading(false);
         setDetailError("");
       } catch (e) {
@@ -263,18 +264,21 @@ export function ReviewPage({
             <div className="segmented">
               <button
                 className={filter === "all" ? "active" : ""}
+                aria-pressed={filter === "all"}
                 onClick={() => setFilter("all")}
               >
                 全部
               </button>
               <button
                 className={filter === "pending" ? "active" : ""}
+                aria-pressed={filter === "pending"}
                 onClick={() => setFilter("pending")}
               >
                 待复核
               </button>
               <button
                 className={filter === "done" ? "active" : ""}
+                aria-pressed={filter === "done"}
                 onClick={() => setFilter("done")}
               >
                 已记录
@@ -286,6 +290,7 @@ export function ReviewPage({
               <button
                 key={e.id}
                 className={`event-card ${selected === e.id ? "active" : ""}`}
+                aria-pressed={selected === e.id}
                 onClick={() => setSelected(e.id)}
               >
                 <div>

@@ -11,7 +11,7 @@ import {
   Activity,
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
-import { driftLabels, metrics, scenarios, stamp } from "./types";
+import { driftLabels, metrics, metricDetails, scenarios, stamp } from "./types";
 import type { State, Incident } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
 import { AlertEvidence } from "./AlertEvidence";
@@ -37,6 +37,7 @@ export function MonitorPage({
 }) {
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
+  const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
   const [linked, setLinked] = useState<Incident[]>([]);
   const [linkError, setLinkError] = useState("");
@@ -75,6 +76,7 @@ export function MonitorPage({
   const ready = s.baseline !== null;
   const complete = !!s.replay?.completed;
   const pending = incidents.filter((x) => !x.assessment).length;
+  const trendHistory = s.history.slice(-Number(windowSize));
   return (
     <>
       <div className="page-heading">
@@ -83,7 +85,7 @@ export function MonitorPage({
             监测工作台
             <span className="heading-dot" />
           </h1>
-          <p>让每一次变化，都有迹可循。</p>
+          <p>对照参考图像与测量趋势，留存变化并进入人工复核。</p>
         </div>
         <div className="actions">
           <button
@@ -168,6 +170,8 @@ export function MonitorPage({
           <Metric
             key={key}
             title={label}
+            unit={metricDetails[key]?.unit}
+            description={metricDetails[key]?.description}
             value={quality ? quality[key].toFixed(1) : "—"}
             change={
               quality && s.baseline
@@ -188,12 +192,14 @@ export function MonitorPage({
               <div className="segmented">
                 <button
                   className={view === "compare" ? "active" : ""}
+                  aria-pressed={view === "compare"}
                   onClick={() => setView("compare")}
                 >
                   基线对照
                 </button>
                 <button
                   className={view === "current" ? "active" : ""}
+                  aria-pressed={view === "current"}
                   onClick={() => setView("current")}
                 >
                   当前画面
@@ -247,7 +253,6 @@ export function MonitorPage({
             <div className="image-footer">
               <span>
                 <ScanLine size={13} />
-                640 × 480 <i />
                 原始色彩 <i />
                 {latest ? stamp(latest.created) : "—"}
               </span>
@@ -270,19 +275,26 @@ export function MonitorPage({
           <Panel
             title={`${metrics[metric]}趋势`}
             action={
-              <div className="legend">
-                <span className="green-line" />
-                当前
-                <span className="blue-line" />
-                基线 <small>最近 {s.history.length} 帧</small>
-              </div>
+              <label className="compact-control">
+                显示窗口
+                <select
+                  aria-label="趋势显示窗口"
+                  value={windowSize}
+                  onChange={(e) => setWindowSize(e.target.value)}
+                >
+                  <option value="30">最近 30 帧</option>
+                  <option value="100">最近 100 帧</option>
+                  <option value="300">最近 300 帧</option>
+                </select>
+              </label>
             }
           >
             <Trend
-              history={s.history}
+              history={trendHistory}
               baseline={s.baseline}
               metric={metric}
               selectFrame={setSelectedFrame}
+              selectedFrame={selectedFrame}
             />
             <div className="chart-footer">
               {selected
@@ -372,7 +384,7 @@ export function MonitorPage({
           </Panel>
           <AlertEvidence alert={s.alert} ready={ready} />
           <Panel
-            title="待复核事件"
+            title="最近事件"
             action={<Badge tone={pending ? "orange" : ""}>{pending}</Badge>}
           >
             <div className="mini-events">
@@ -384,7 +396,8 @@ export function MonitorPage({
                   <span>
                     <strong>{driftLabels[event.drift_type]}</strong>
                     <small>
-                      {stamp(event.created)} · 帧 {event.frame}
+                      {stamp(event.created)} · 帧 {event.frame} ·{" "}
+                      {event.assessment ? "已有人工记录" : "待复核"}
                     </small>
                   </span>
                   <ArrowRight size={15} />

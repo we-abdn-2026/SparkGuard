@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Expand, X, ImageOff, ArrowUpRight } from "lucide-react";
+import { Expand, X, ImageOff, ArrowUpRight, Download } from "lucide-react";
 import {
   LineChart,
   Line,
@@ -14,6 +14,7 @@ import {
   Bar,
 } from "recharts";
 import type { Baseline, Frame, Quality } from "./types";
+import { metrics, metricDetails, stamp } from "./types";
 
 export function Badge({
   children,
@@ -94,9 +95,25 @@ export function ImageView({
 }) {
   const [open, setOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string | null>(null);
+  const [dimensions, setDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  useEffect(() => setDimensions(null), [label]);
   useEffect(() => setFailedSource(null), [src]);
   const failed = !!src && failedSource === src;
   const trigger = useRef<HTMLButtonElement>(null);
+  const originalImage = useRef<HTMLImageElement>(null);
+  const [modalSource, setModalSource] = useState("");
+  const modal = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [open]);
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -114,9 +131,16 @@ export function ImageView({
         {src && !failed ? (
           <div className="image-viewport">
             <img
+              ref={originalImage}
               src={src}
               alt={label}
               onError={() => setFailedSource(src)}
+              onLoad={(e) =>
+                setDimensions({
+                  width: e.currentTarget.naturalWidth,
+                  height: e.currentTarget.naturalHeight,
+                })
+              }
               style={
                 transform
                   ? {
@@ -126,6 +150,11 @@ export function ImageView({
                   : undefined
               }
             />
+            {dimensions && (
+              <span className="image-dimensions">
+                {dimensions.width} × {dimensions.height}
+              </span>
+            )}
           </div>
         ) : (
           <div className="image-empty">
@@ -138,7 +167,16 @@ export function ImageView({
             ref={trigger}
             className="icon-button expand-image"
             aria-label={`放大${label}`}
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              const loaded = originalImage.current;
+              if (!loaded || !loaded.naturalWidth) return;
+              const canvas = document.createElement("canvas");
+              canvas.width = loaded.naturalWidth;
+              canvas.height = loaded.naturalHeight;
+              canvas.getContext("2d")?.drawImage(loaded, 0, 0);
+              setModalSource(canvas.toDataURL("image/png"));
+              setOpen(true);
+            }}
           >
             <Expand size={15} />
           </button>
@@ -147,6 +185,7 @@ export function ImageView({
       {open && (
         <div className="modal-backdrop" onClick={close}>
           <section
+            ref={modal}
             className="image-modal"
             role="dialog"
             aria-modal="true"
@@ -154,7 +193,22 @@ export function ImageView({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => {
               if (e.key === "Escape") close();
-              if (e.key === "Tab") e.preventDefault();
+              if (e.key === "Tab") {
+                const targets =
+                  modal.current?.querySelectorAll<HTMLElement>(
+                    "button, a[href]",
+                  );
+                if (!targets?.length) return;
+                const first = targets[0],
+                  last = targets[targets.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                  e.preventDefault();
+                  last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                  e.preventDefault();
+                  first.focus();
+                }
+              }
             }}
           >
             <div className="panel-heading">
@@ -168,8 +222,23 @@ export function ImageView({
                 <X />
               </button>
             </div>
-            <img src={src!} alt={`${label}放大`} />
-            <p>原始色彩 · 按实际图像比例展示</p>
+            <img src={modalSource} alt={`${label}放大`} />
+            <div className="image-modal-footer">
+              <p>
+                原始色彩 ·{" "}
+                {dimensions
+                  ? `${dimensions.width} × ${dimensions.height}`
+                  : "按实际图像比例展示"}
+              </p>
+              <a
+                className="button"
+                href={modalSource}
+                download={`${label}.png`}
+              >
+                <Download size={15} />
+                保存当前显示图像
+              </a>
+            </div>
           </section>
         </div>
       )}
@@ -182,20 +251,32 @@ export function Metric({
   change,
   active,
   onClick,
+  unit,
+  description,
 }: {
   title: string;
   value: string;
   change?: number;
   active?: boolean;
   onClick?: () => void;
+  unit?: string;
+  description?: string;
 }) {
   return (
-    <button className={`metric ${active ? "selected" : ""}`} onClick={onClick}>
+    <button
+      className={`metric ${active ? "selected" : ""}`}
+      onClick={onClick}
+      aria-pressed={active}
+      title={description}
+    >
       <span className="metric-name">
         {title}
         <ArrowUpRight size={14} />
       </span>
-      <strong>{value}</strong>
+      <strong>
+        {value}
+        <span className="metric-unit">{unit}</span>
+      </strong>
       <small>
         {change === undefined ? (
           "等待当前测量"
@@ -226,24 +307,69 @@ export function Trend({
   baseline,
   metric,
   selectFrame,
+  selectedFrame,
 }: {
   history: Frame[];
   baseline: Baseline | null;
   metric: string;
   selectFrame?: (frame: number) => void;
+  selectedFrame?: number | null;
 }) {
+  const [scale, setScale] = useState("zero");
   const data = history.map((f) => ({
     frame: f.frame,
+    created: stamp(f.created),
     value: f.rule_report.metrics.image_quality[metric],
     abnormal: f.rule_report.drift_detected
       ? f.rule_report.metrics.image_quality[metric]
       : null,
   }));
+  const valid = data.filter((f) => Number.isFinite(f.value));
+  const reference = baseline?.image_quality[metric];
+  const unit = metricDetails[metric]?.unit ?? "相对量";
+  const values = [
+    ...valid.map((f) => f.value),
+    ...(reference !== undefined && Number.isFinite(reference)
+      ? [reference]
+      : []),
+  ];
+  const low = Math.min(...values),
+    high = Math.max(...values);
+  const padding = Math.max((high - low) * 0.12, Math.abs(high) * 0.02, 0.1);
+  if (!valid.length)
+    return (
+      <div className="chart-empty" role="status">
+        暂无有效测量，采样后显示趋势。
+      </div>
+    );
   return (
     <div className="chart" aria-label="指标趋势图">
-      <ResponsiveContainer width="100%" height={200}>
+      <div className="chart-toolbar">
+        <span
+          className="muted small"
+          title={metricDetails[metric]?.description}
+        >
+          {metrics[metric]} · {unit}
+        </span>
+        <label>
+          纵轴
+          <select
+            aria-label="趋势纵轴范围"
+            value={scale}
+            onChange={(e) => setScale(e.target.value)}
+          >
+            <option value="zero">从零开始</option>
+            <option value="local">局部变化</option>
+          </select>
+        </label>
+      </div>
+      <ResponsiveContainer width="100%" height={220}>
         <LineChart
-          data={data}
+          data={data.map((f) => ({
+            ...f,
+            value: Number.isFinite(f.value) ? f.value : null,
+          }))}
+          accessibilityLayer
           onClick={(e) => {
             if (e?.activeLabel !== undefined)
               selectFrame?.(Number(e.activeLabel));
@@ -262,17 +388,38 @@ export function Trend({
             axisLine={false}
             tickLine={false}
             width={64}
+            minTickGap={14}
+            domain={
+              scale === "zero"
+                ? [0, Math.max(high + padding, 1)]
+                : [Math.max(0, low - padding), high + padding]
+            }
+            tickFormatter={(value: number) =>
+              Math.abs(value) >= 1000
+                ? `${(value / 1000).toFixed(1)}k`
+                : Number(value.toFixed(1)).toString()
+            }
           />
           <Tooltip
             contentStyle={tooltip}
             labelFormatter={(v) => `采样帧 ${v}`}
+            formatter={(value) =>
+              typeof value === "number" ? `${value.toFixed(2)} ${unit}` : "—"
+            }
           />
-          {baseline && (
+          {reference !== undefined && Number.isFinite(reference) && (
             <ReferenceLine
               ifOverflow="extendDomain"
-              y={baseline.image_quality[metric]}
+              y={reference}
               stroke="#78a9ff"
               strokeDasharray="5 5"
+            />
+          )}
+          {selectedFrame !== null && selectedFrame !== undefined && (
+            <ReferenceLine
+              x={selectedFrame}
+              stroke="#ff8a3d"
+              strokeDasharray="3 3"
             />
           )}
           <Line
@@ -294,6 +441,47 @@ export function Trend({
           />
         </LineChart>
       </ResponsiveContainer>
+      <div className="chart-legend" aria-label="趋势图例">
+        <span>
+          <i className="current-line" />
+          当前测量
+        </span>
+        <span>
+          <i className="baseline-line" />
+          基线参考
+        </span>
+        <span>
+          <i className="abnormal-dot" />
+          本帧触发规则（不限此指标）
+        </span>
+      </div>
+      {scale === "local" && (
+        <p className="muted small">
+          局部纵轴放大变化；请结合数值判断，视觉幅度不代表异常程度。
+        </p>
+      )}
+      {selectFrame && (
+        <label className="chart-frame-picker">
+          查看采样帧
+          <select
+            aria-label="查看趋势采样帧"
+            value={selectedFrame ?? ""}
+            onChange={(e) => selectFrame(Number(e.target.value))}
+          >
+            <option value="" disabled>
+              选择帧查看测量与关联事件
+            </option>
+            {valid
+              .slice()
+              .reverse()
+              .map((f) => (
+                <option key={f.frame} value={f.frame}>
+                  帧 {f.frame} · {f.created} · {f.value.toFixed(2)}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
     </div>
   );
 }
@@ -306,8 +494,14 @@ export function Distribution({
   current: Quality[];
   metric: string;
 }) {
-  const a = reference.map((x) => x[metric]),
-    b = current.map((x) => x[metric]);
+  const a = reference.map((x) => x[metric]).filter(Number.isFinite),
+    b = current.map((x) => x[metric]).filter(Number.isFinite);
+  if (!a.length || !b.length)
+    return (
+      <div className="chart-empty" role="status">
+        参考或当前窗口尚无有效样本。
+      </div>
+    );
   const low = Math.min(...a, ...b),
     high = Math.max(...a, ...b);
   const step = Math.max(high - low, 1) / 12;
@@ -325,12 +519,21 @@ export function Distribution({
         100 / values.length;
   return (
     <div className="chart">
+      <div className="chart-toolbar muted small">
+        基线 {a.length} 帧 · 当前窗口 {b.length} 帧 ·{" "}
+        {metricDetails[metric]?.unit ?? "相对量"}
+      </div>
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={bins}>
           <CartesianGrid stroke="#292e35" vertical={false} />
           <XAxis dataKey="name" tick={{ fill: "#87929f", fontSize: 10 }} />
           <YAxis unit="%" tick={{ fill: "#87929f", fontSize: 10 }} width={42} />
-          <Tooltip contentStyle={tooltip} />
+          <Tooltip
+            contentStyle={tooltip}
+            formatter={(value) =>
+              typeof value === "number" ? `${value.toFixed(1)}%` : "—"
+            }
+          />
           <Bar
             name="基线样本 %"
             dataKey="reference"
@@ -345,6 +548,16 @@ export function Distribution({
           />
         </BarChart>
       </ResponsiveContainer>
+      <div className="chart-legend">
+        <span>
+          <i className="baseline-block" />
+          基线样本比例
+        </span>
+        <span>
+          <i className="current-block" />
+          当前窗口比例
+        </span>
+      </div>
     </div>
   );
 }

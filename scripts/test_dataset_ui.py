@@ -27,6 +27,7 @@ def main():
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(args.url + "/#settings")
+        page.get_by_role('tab', name='样本与回放', exact=True).click()
         expect(page.get_by_role("heading", name="样本管理与回放", exact=True)).to_be_visible()
         state = page.request.get(args.url + "/api/state").json()
         assert state["source"] == "synthetic", "Use a dedicated synthetic workstation"

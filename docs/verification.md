@@ -1,5 +1,13 @@
 # 验证记录
 
+## 交付交互与服务管理 — 2026-10-10
+
+macOS arm64／Python 3.12／Chrome，隔离合成数据库：受管控制器实际子进程启动、重复启动、重启与正常关闭，过期记录、未知服务及错误凭据拒绝通过。操作引导为只读，人工记录与完整导出不依赖语言模型。
+
+后端全量 429 项通过，前端构建和格式检查通过。`scripts/test_delivery_ui.py` 检查六页面及四个设置分区的桌面／390px 布局、失败重试、草稿、键盘图表定位、冻结图像和弹窗焦点；`test_operations_ui.py`、`test_ui.py`、`test_dataset_ui.py`、`test_acquisition_ui.py` 分别检查维护、主流程、固定回放和采集留存，均通过。记录在 `artifacts/delivery-visual-ui-final/`、`delivery-operations-ui/`、`delivery-main-ui/`、`delivery-replay-ui/`、`delivery-acquisition-ui/`。部分代表截图已实际审阅；不把程序无溢出检查视作所有目标设备人工验收。
+
+本轮没有新的真实模型效果、物理摄像头、性能或断网评估。此前八小时合成长测进程已中断，旧报告停留 `running`，不计通过，不覆盖旧证据。受管后台入口是新的进程管理能力，不证明该旧长测已完成。
+
 ## 工作空间交互优化 — 2026-10-10
 
 macOS arm64／Python 3.12／Chrome，隔离合成工作台：事件草稿跨轮询、切页和刷新保留，跨事件不串写，人工保存及清空、同步缩放、本机路径浏览、桌面和 390px 布局、维护操作与 SQLite 下载通过。API 专项 10 项通过，React 构建通过。浏览器记录在 `artifacts/ui-refinements-interaction-v3/`；未调用语言模型、打开相机或开展效果实验。
