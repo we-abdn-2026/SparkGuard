@@ -30,6 +30,8 @@ Windows `scripts/start_app.ps1` 调用同一管理入口。关闭终端或浏览
 
 ## 独立演示工作空间
 
+页面完整操作引导及合成演示步骤见[从准备到留证](workflow.md)。
+
 ```sh
 python scripts/workstation.py start --port 8505 --database data/demo/evidence.db
 ```

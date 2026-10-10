@@ -31,6 +31,7 @@ from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 from src.diagnostics import workstation_diagnostics
+from src.workflow import operating_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -478,6 +479,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def diagnostics(request: Request):
         return JSONResponse(workstation_diagnostics(station(request)),
                             headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
+
+    @app.get('/api/workflow')
+    def workflow(request: Request):
+        return operating_workflow(station(request))
 
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):

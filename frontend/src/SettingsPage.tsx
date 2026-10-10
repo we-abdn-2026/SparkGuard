@@ -9,8 +9,17 @@ import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
 import { MaintenancePanel } from "./MaintenancePanel";
+import { WorkflowGuide } from "./WorkflowGuide";
 
-export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
+export function SettingsPage({
+  state: s,
+  act,
+  navigate,
+}: {
+  state: State;
+  act: Act;
+  navigate: (page: string) => void;
+}) {
   const [mode, setMode] = useState(s.source),
     [device, setDevice] = useState(0),
     [video, setVideo] = useState("");
@@ -29,6 +38,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
           本地工作站
         </Badge>
       </div>
+      <WorkflowGuide state={s} navigate={navigate} />
       <div className="settings-grid">
         <Panel title="采集源" action={<Camera size={19} />}>
           <p className="muted small">
@@ -177,8 +187,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </div>
           </dl>
           <p className="muted">
-            导出当前会话的测量、事件和核验记录。超过 1,000
-            条记录时，导出包会明确标识截断。
+            导出当前会话的完整测量、事件和核验记录，文件内保留数据来源与失败记录。
           </p>
           <a className="button" href="/api/export" download>
             <Download size={15} />

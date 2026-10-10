@@ -330,7 +330,9 @@ export default function App() {
               {page === "baseline" && <BaselinePage state={state} act={act} />}
               {page === "evaluation" && <EvaluationPage state={state} />}
               {page === "models" && <ModelPage state={state} act={act} />}
-              {page === "settings" && <SettingsPage state={state} act={act} />}
+              {page === "settings" && (
+                <SettingsPage state={state} act={act} navigate={navigate} />
+              )}
             </>
           )}
         </main>
