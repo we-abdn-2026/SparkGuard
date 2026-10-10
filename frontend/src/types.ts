@@ -145,6 +145,7 @@ export interface ModelPolicy {
   auto_restart: boolean;
 }
 export interface State {
+  vision_management_error: string;
   history_token: string;
   event_revision: number;
   vision_runtime: {
@@ -216,6 +217,19 @@ export interface State {
       error: string;
     }[];
     task_error: string;
+    catalog: {
+      name: string;
+      title: string;
+      size_bytes: number;
+      file_status: string;
+      checked_at: number | null;
+      selected: boolean;
+      revision: string;
+      source: string;
+      license: string;
+      quantization: string;
+      purpose: string;
+    }[];
     fault: {
       code: string;
       message: string;

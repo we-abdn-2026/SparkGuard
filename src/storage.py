@@ -4,8 +4,8 @@ import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any
-from contextlib import closing
+from typing import Any, Iterator
+from contextlib import closing, contextmanager
 
 
 class EvidenceStore:
@@ -23,8 +23,14 @@ class EvidenceStore:
                 CREATE INDEX IF NOT EXISTS events_nonframe ON events(session, id) WHERE kind != 'frame';
             """)
 
-    def connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.path, timeout=10)
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def append(self, session: str, kind: str, created: float, payload: dict[str, Any], *,
                connection: sqlite3.Connection | None = None) -> int:
@@ -80,7 +86,7 @@ class EvidenceStore:
         def progress(*_):
             if time.monotonic() > deadline: raise RuntimeError('证据备份超时，请稍后重试')
         try:
-            with closing(self.connect()) as source, closing(sqlite3.connect(destination)) as target:
+            with self.connect() as source, closing(sqlite3.connect(destination)) as target:
                 source.backup(target, pages=128, progress=progress, sleep=.01)
                 if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise RuntimeError('证据备份完整性检查失败')
@@ -91,9 +97,10 @@ class EvidenceStore:
     def storage_info(self):
         with self.connect() as db:
             events, sessions = db.execute('SELECT COUNT(*),COUNT(DISTINCT session) FROM events').fetchone()
+        try: wal_bytes = self.path.with_name(self.path.name + '-wal').stat().st_size
+        except FileNotFoundError: wal_bytes = 0
         return {'database_bytes': self.path.stat().st_size,
-                'wal_bytes': self.path.with_name(self.path.name + '-wal').stat().st_size
-                    if self.path.with_name(self.path.name + '-wal').exists() else 0,
+                'wal_bytes': wal_bytes,
                 'events': events, 'sessions': sessions,
                 'scope': '会话图像、指标、事件、人工记录和模型操作记录；不含外部数据集、模型文件及部署配置'}
 

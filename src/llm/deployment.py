@@ -82,6 +82,14 @@ def verify_weight(path, manifest, cancel=None):
         return digest.hexdigest() == manifest['sha256']
 
 
+def weight_stamp(path):
+    try:
+        stat = Path(path).stat()
+        return {'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns}
+    except OSError:
+        return None
+
+
 def runtime_cli(explicit=None):
     plan = runtime_plan(explicit)
     if not plan['start_supported']:
@@ -149,7 +157,10 @@ def serving_environment(port):
 def preflight(size, executable=None, cancel=None):
     manifest = model_manifest(size)
     path = ROOT / 'models' / manifest['file']
+    before = weight_stamp(path)
     verified = verify_weight(path, manifest, cancel)
+    stamp = weight_stamp(path)
+    verified = verified and before == stamp
     check_cancel(cancel)
     cli = None
     error = ''
@@ -158,6 +169,7 @@ def preflight(size, executable=None, cancel=None):
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         error = str(exc)
     return {'model': manifest['model_name'], 'weight_path': str(path), 'weight_verified': verified,
+            'weight_stamp': stamp,
             'expected_weight_sha256': manifest['sha256'], 'runtime_cli': str(cli) if cli else None,
             'runtime_error': error, 'runtime_plan': runtime_plan(executable),
             'resources': resource_snapshot(), 'ready': verified and cli is not None,

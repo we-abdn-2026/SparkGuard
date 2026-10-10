@@ -98,11 +98,11 @@ def main():
                             install_url=f'https://ollama.com/download/{system.lower()}',
                             guidance=f'{system} fixture: install official runtime', integrity='可执行性与版本')
                         route.fulfill(response=response, json=data)
-                    page.route('**/api/state', platform_fixture)
+                    page.route('**/api/state*', platform_fixture)
                     page.reload()
                     expect(page.get_by_text(f'{system} / {architecture}', exact=True)).to_be_visible()
                     assert not page.get_by_text('PID', exact=True).count()
-                    page.unroute('**/api/state', platform_fixture)
+                    page.unroute('**/api/state*', platform_fixture)
                 checks.append('display-only Windows/Linux platform fixtures show matching instructions, no macOS command; not actual OS deployment')
                 page.reload()
                 page.get_by_label('模型名称', exact=True).select_option('spark-drift:4b-q4')
@@ -111,7 +111,7 @@ def main():
                 page.get_by_role('button', name='保存模型选择', exact=True).click()
                 expect(page.get_by_role('status').filter(has_text='模型选择已保存')).to_be_visible()
                 page.get_by_role('button', name='检查部署条件', exact=True).click()
-                expect(page.get_by_text('已通过完整性检查', exact=True)).to_be_visible(timeout=90000)
+                expect(page.get_by_text('最近检查通过', exact=True)).to_be_visible(timeout=90000)
                 checks.append('real runtime and official GGUF size/SHA-256 preflight')
                 assert page.request.post(url + '/api/capture', data={'action': 'start'}).ok
                 before = page.request.get(url + '/api/state').json()['frame_count']

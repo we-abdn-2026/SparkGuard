@@ -71,6 +71,9 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
   const busy = !!m.operation || m.pending;
   const resourcesStale =
     !m.resources_checked_at || Date.now() / 1000 - m.resources_checked_at > 15;
+  const activeAsset = m.catalog.find((asset) => asset.selected);
+  const filesReady =
+    m.deployment?.ready && activeAsset?.file_status === "checked";
   const nextStep = busy
     ? "当前任务进行中；切换页面后仍可回来查看进度。"
     : m.stale
@@ -79,7 +82,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
         ? m.validation
           ? "复核服务在线，可前往事件复核；模型回答仍需人工核验。"
           : "服务在线，建议执行推理自检确认输出格式可用。"
-        : m.deployment?.ready
+        : filesReady
           ? "部署文件上次检查通过，下一步启动本地服务。"
           : "先检查部署条件；文件未准备时下载模型，已有外部服务则核验连接。";
   const run = (action: string) =>
@@ -95,7 +98,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
       ? m.validation
         ? null
         : "validate"
-      : m.deployment?.ready
+      : filesReady
         ? "start"
         : "check";
   return (
@@ -132,7 +135,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             m.stale
               ? "等待重新核验"
               : m.connected
-                ? "服务可用"
+                ? "已连接"
                 : m.checked_at
                   ? "未连接"
                   : "尚未核验"
@@ -392,6 +395,51 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           <p className="muted small">
             使用固定版本官方文件，下载可续传；完成后点击启动。不会覆盖损坏的已有文件。
           </p>
+          <p className="muted small">
+            准备对象：{name.includes("4b") ? "Spark 4B" : "Spark 1.7B"}
+            。选择候选只改变准备对象，通过推理验证才会切换当前模型。
+          </p>
+          <div className="model-assets" aria-label="复核模型资产">
+            {m.catalog.map((asset) => (
+              <div className="operation-record" key={asset.name}>
+                <strong>{asset.title}</strong>{" "}
+                <Badge tone={asset.selected ? "blue" : ""}>
+                  {asset.selected ? "当前使用" : "可选模型"}
+                </Badge>
+                <p className="small">
+                  {asset.purpose} · {asset.quantization} ·{" "}
+                  {bytes(asset.size_bytes)}
+                </p>
+                <p className="small">
+                  文件：
+                  {
+                    (
+                      {
+                        missing: "尚未下载",
+                        incomplete: "文件大小不符",
+                        changed: "文件发生变化，需重新检查",
+                        checked: "最近完整性检查通过",
+                        unchecked: "文件存在，待完整性检查",
+                        invalid: "最近完整性检查未通过",
+                      } as Record<string, string>
+                    )[asset.file_status]
+                  }
+                </p>
+                {asset.checked_at && (
+                  <p className="muted small">
+                    最近检查：
+                    {new Date(asset.checked_at * 1000).toLocaleString("zh-CN")}
+                  </p>
+                )}
+                <details>
+                  <summary>来源与版本</summary>
+                  <p className="model-path small">
+                    {asset.source} · {asset.license} · {asset.revision}
+                  </p>
+                </details>
+              </div>
+            ))}
+          </div>
           <dl className="fact-list">
             <div>
               <dt>工作台所在设备</dt>
@@ -417,6 +465,17 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   : "未知"}
               </dd>
             </div>
+            {m.connected &&
+              !m.stale &&
+              !m.health_error &&
+              m.loaded.map((model) => (
+                <div key={model.name}>
+                  <dt>当前模型 / 加速内存</dt>
+                  <dd>
+                    {bytes(model.size)} / {bytes(model.size_vram)}
+                  </dd>
+                </div>
+              ))}
             <div>
               <dt>整机可用内存</dt>
               <dd>
@@ -444,6 +503,9 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           </p>
           <p className="muted small">
             文件检查通过后，仍需启动服务并执行推理检查。内存数据包含设备上的其他应用。
+          </p>
+          <p className="muted small">
+            模型大小与加速内存来自服务的当前驻留报告，不代表独显型号或整机内存占用。
           </p>
         </Panel>
         <Panel title="运行策略">

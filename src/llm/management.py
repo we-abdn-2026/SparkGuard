@@ -8,7 +8,8 @@ import time
 from urllib.parse import urlsplit
 
 from src.acquisition import write_json
-from .deployment import preflight, resource_snapshot, runtime_plan
+from .deployment import preflight, resource_snapshot, runtime_plan, model_manifest, weight_stamp
+from . import deployment
 from .runtime import OwnedRuntime
 from .preparation import prepare_model
 from .validation import validate_model
@@ -63,12 +64,14 @@ class ModelManager:
         self.details = {}
         self.checked_at = None
         self.error = ''
+        self.config_read_error = False
         self.health_error = ''
         self.loaded = []
         self.resident_checked_at = None
         self.resources = {}
         self.resources_checked_at = None
         self.deployment = None
+        self.deployments = {}
         self.operation = None
         self.tasks = ModelTasks(database)
         self.task_id = None
@@ -91,12 +94,18 @@ class ModelManager:
                     raise ValueError('模型验收记录格式无效')
                 policy = validate_policy(config.get('policy', DEFAULT_POLICY))
                 previous_name = config.get('previous_name')
+                deployments = config.get('deployments', {})
+                if not isinstance(deployments, dict) or any(name not in OFFICIAL_WEIGHT_DIGESTS or not isinstance(report,dict) or report.get('model') != name for name,report in deployments.items()):
+                    raise ValueError('模型文件检查记录格式无效')
                 if previous_name is not None and previous_name not in OFFICIAL_WEIGHT_DIGESTS:
                     raise ValueError('上一模型版本无效')
                 self.name, self.endpoint, self.executable = config['name'], endpoint, executable
                 self.validations, self.policy, self.previous_name = validations[-10:], policy, previous_name
+                self.deployments = deployments
+                self.deployment = deployments.get(self.name)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 self.error = f'模型配置读取失败，使用默认选择：{exc}'
+                self.config_read_error = True
 
     def start_health(self):
         self.health_thread.start()
@@ -110,11 +119,12 @@ class ModelManager:
         if self.operation is not None: raise RuntimeError('模型管理操作进行中，请等待完成')
         if self.pending(): raise RuntimeError('模型复核进行中，请等待完成后操作')
 
-    def _persist(self, name, endpoint, executable, validations=None, previous_name=None, policy=None):
+    def _persist(self, name, endpoint, executable, validations=None, previous_name=None, policy=None, deployments=None):
         write_json(self.config_path, {'name':name, 'endpoint':endpoint, 'executable':executable,
             'validations':self.validations if validations is None else validations,
             'previous_name':self.previous_name if previous_name is None else previous_name,
-            'policy':self.policy if policy is None else policy})
+            'policy':self.policy if policy is None else policy,
+            'deployments':self.deployments if deployments is None else deployments})
 
     def _save(self, name, endpoint, executable=None):
         endpoint = validate_selection(name, endpoint)
@@ -133,12 +143,13 @@ class ModelManager:
             self.checked_at = None
             self.loaded = []
             self.resident_checked_at = None
-            self.deployment = None
+            self.deployment = self.deployments.get(name)
             self.health_error = ''
             self.want_owned = False
             self.recovery_attempts = []
             self.recovery_message = ''
         self.name, self.endpoint = name, endpoint
+        self.config_read_error = False
         self.executable = executable
         self.error = ''
         self.fault = None
@@ -238,7 +249,7 @@ class ModelManager:
             elif action == 'prepare':
                 report = prepare_model('4b' if target == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
                 check_cancel(self.cancel_event)
-                with self.lock: self.deployment = report
+                self._record_deployment(report, target)
             elif action == 'stop':
                 self.runtime.close()
                 with self.lock:
@@ -250,7 +261,7 @@ class ModelManager:
                     self.health_error = ''
             else:
                 report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event)
-                with self.lock: self.deployment = report
+                self._record_deployment(report, target)
                 check_cancel(self.cancel_event)
                 if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
                 if action in ('start', 'restart'):
@@ -304,9 +315,18 @@ class ModelManager:
         finally:
             self.task_id = None
 
+    def _record_deployment(self, report, target):
+        with self.lock:
+            if self.config_read_error: raise RuntimeError('模型配置读取失败，原文件已保留；请先保存有效模型选择，再执行部署检查。')
+            checks = {**self.deployments, target: {**report, 'model': target}}
+            self._persist(self.name, self.endpoint, self.executable, deployments=checks)
+            self.deployments = checks
+            if target == self.name: self.deployment = checks[target]
+
     def _validate_and_select(self, action, target):
         if target != self.name and self.runtime.owned:
             report = preflight('4b' if '4b' in target else '1.7b', self.executable or None, self.cancel_event)
+            self._record_deployment(report, target)
             self._set_progress({'phase':'导入候选模型'})
             self.runtime.import_model('4b' if '4b' in target else '1.7b', report, self.cancel_event)
         self._set_progress({'phase':'真实推理自检'})
@@ -326,11 +346,7 @@ class ModelManager:
             self.loaded = []
             self.resident_checked_at = None
             self.health_error = ''
-            if target != self.deployment_name: self.deployment = None
-
-    @property
-    def deployment_name(self):
-        return (self.deployment or {}).get('model')
+            self.deployment = self.deployments.get(target)
 
     def active_validation(self):
         for record in reversed(self.validations):
@@ -427,6 +443,7 @@ class ModelManager:
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
                 'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
                 'tasks': self.tasks.snapshot(), 'task_error': self.task_error,
+                'catalog': self.asset_catalog(),
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'resources_checked_at': self.resources_checked_at, 'deployment': self.deployment,
@@ -434,6 +451,20 @@ class ModelManager:
                 'policy': self.policy, 'policy_presets': PRESETS, 'recovery': {'attempts_in_window':len(self.recovery_attempts), 'message':self.recovery_message},
                 'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
                 'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})
+
+    def asset_catalog(self):
+        assets = []
+        for size in ('1.7b', '4b'):
+            manifest = model_manifest(size)
+            name = manifest['model_name']
+            stamp = weight_stamp(deployment.ROOT / 'models' / manifest['file'])
+            checked = self.deployments.get(name)
+            status = 'missing' if stamp is None else 'incomplete' if stamp['size'] != manifest['size'] else 'changed' if checked and checked.get('weight_stamp') != stamp else 'checked' if checked and checked.get('weight_verified') else 'invalid' if checked else 'unchecked'
+            assets.append({'name': name, 'title': manifest['official_model'], 'size_bytes': manifest['size'],
+                'file_status': status, 'checked_at': checked.get('checked_at') if checked else None,
+                'selected': name == self.name, 'revision': manifest['revision'], 'license': manifest['license'],
+                'source': manifest['source'], 'quantization': 'Q4_K_M', 'purpose': '文本指标复核'})
+        return assets
 
     def log_tail(self):
         try: return {'text': self.runtime.log_tail(), 'path': str(self.runtime.log_path or ''), 'limit_bytes': 16384, 'write_error': self.runtime.log.error if self.runtime.log else ''}

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--vision-model', type=Path, help='Optional real frozen recipe: verify registration/loading only, no effect experiment')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     with socket.socket() as probe:
@@ -58,11 +59,37 @@ def main():
                     page.get_by_role('button', name='关闭错误', exact=True).click()
                     page.get_by_role('button', name='检查部署条件', exact=True).click()
                     page.get_by_text('最近操作记录', exact=True).click()
-                    expect(page.locator('.operation-record').first).to_contain_text('部署检查')
-                    expect(page.locator('.operation-record').first).to_contain_text('已完成', timeout=30000)
+                    records = page.locator('.panel').filter(has=page.get_by_role('heading', name='维护详情', exact=True)).locator('.operation-record')
+                    expect(records.first).to_contain_text('部署检查')
+                    expect(records.first).to_contain_text('已完成', timeout=30000)
                     page.reload()
                     page.get_by_text('最近操作记录', exact=True).click()
-                    expect(page.locator('.operation-record').first).to_contain_text('已完成')
+                    expect(records.first).to_contain_text('已完成')
+                    expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-1.7B')
+                    expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-4B')
+                    page.get_by_text('登记视觉模型目录', exact=True).click()
+                    page.get_by_label('视觉模型显示名称', exact=True).fill('无效目录功能检查')
+                    page.get_by_label('视觉模型目录', exact=True).fill(str(Path(temporary) / 'missing'))
+                    page.get_by_role('button', name='校验并登记视觉模型', exact=True).click()
+                    expect(page.get_by_role('alert').filter(has_text='视觉模型登记失败')).to_be_visible()
+                    if args.vision_model:
+                        initial = page.request.get(url + '/api/state').json()['baseline_generation']
+                        page.get_by_label('视觉模型显示名称', exact=True).fill('公开配方工程检查')
+                        page.get_by_label('视觉模型目录', exact=True).fill(str(args.vision_model.resolve()))
+                        page.get_by_role('button', name='校验并登记视觉模型', exact=True).click()
+                        expect(page.get_by_label('已登记视觉模型')).to_contain_text('公开配方工程检查', timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['baseline_generation'] == initial
+                        page.get_by_label('单帧推理时限', exact=True).fill('1.5')
+                        page.get_by_role('button', name='连接／重载视觉模型', exact=True).click()
+                        expect(page.get_by_text('已就绪', exact=True)).to_be_visible(timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['baseline'] is None
+                        page.reload()
+                        expect(page.get_by_label('单帧推理时限', exact=True)).to_have_value('1.5')
+                        page.get_by_role('button', name='停用视觉模型，切回演示检测', exact=True).click()
+                        expect(page.get_by_role('button', name='恢复最近保存的视觉配置', exact=True)).to_be_enabled()
+                        page.get_by_role('button', name='恢复最近保存的视觉配置', exact=True).click()
+                        expect(page.get_by_text('已就绪', exact=True)).to_be_visible(timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['vision_runtime']['timeout_seconds'] == 1.5
                     for width, label in [(1440, 'desktop'), (390, 'mobile')]:
                         page.set_viewport_size({'width': width, 'height': 1000})
                         page.wait_for_timeout(300)
@@ -82,10 +109,10 @@ def main():
                     browser.close()
                 assert not errors, errors
                 (args.output / 'report.json').write_text(json.dumps({'data': 'synthetic',
-                    'model_calls': False, 'page_errors': errors, 'checks': ['status provenance',
+                    'model_calls': False, 'real_visual_recipe_loaded': bool(args.vision_model), 'page_errors': errors, 'checks': ['status provenance',
                     'external service controls disabled', 'invalid configuration preserved',
                     'desktop and 390px layout', 'operation result survives reload', 'SQLite backup download',
-                    'offline and recovery with incremental polling']}, ensure_ascii=False, indent=2))
+                    'offline and recovery with incremental polling', 'per-model asset status', 'visual registry error feedback']}, ensure_ascii=False, indent=2))
                 print('Model operation browser checks passed')
             finally:
                 server.terminate()

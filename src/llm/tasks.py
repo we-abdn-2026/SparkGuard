@@ -5,6 +5,7 @@ import json
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
 ACTIVE = {'running', 'cancelling'}
 
@@ -22,8 +23,12 @@ class ModelTasks:
                                   stage='工作台已重启', error='上次操作中断；检查当前状态后可重新执行，不自动重发。')
                     self._write(db, record)
 
+    @contextmanager
     def connect(self):
-        return sqlite3.connect(self.database, timeout=2)
+        db = sqlite3.connect(self.database, timeout=2)
+        try:
+            with db: yield db
+        finally: db.close()
 
     @staticmethod
     def _write(db, record):

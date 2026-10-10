@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import JSONResponse, Response, FileResponse
 from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
@@ -91,8 +91,20 @@ class DatasetImportCommand(BaseModel):
 
 class VisionCommand(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    path: str = Field(min_length=1, max_length=4096)
+    path: str | None = Field(default=None, min_length=1, max_length=4096)
+    model_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     timeout_seconds: float = Field(default=2., ge=.1, le=10, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def single_target(self):
+        if (self.path is None) == (self.model_id is None): raise ValueError('请选择一个已登记模型或提供一个模型目录')
+        return self
+
+
+class VisionImportCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    path: str = Field(min_length=1, max_length=4096)
+    name: str = Field(min_length=1, max_length=100)
 
 
 class ReplayCommand(BaseModel):
@@ -268,19 +280,37 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             return s.preview_capture()
 
+    @app.get('/api/vision/models')
+    def visual_assets(request: Request):
+        return station(request).vision_catalog.snapshot()
+
+    @app.post('/api/vision/models/import')
+    def import_visual_asset(command: VisionImportCommand, request: Request):
+        try:
+            return station(request).vision_catalog.register(Path(command.path).expanduser(), command.name)
+        except ValidationError as exc:
+            raise ValueError('视觉配方格式不受支持或字段缺失，请选择导出的 PaDiM 部署配方目录。') from exc
+        except OSError as exc:
+            raise ValueError(f'视觉模型登记失败，请检查目录与读写权限：{exc}') from exc
+
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):
         from src.inspection.runtime import VisionRuntime
         s = station(request)
+        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else Path(command.path).expanduser()
         with s.lock:
             s.require_vision_idle()
             if s.running or s.replay is not None or s.monitor.pending is not None:
                 raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
             token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)
             s.vision_loading = True
+            s.vision_management_error = ''
         candidate = None
         try:
-            candidate = VisionRuntime(Path(command.path).expanduser(), command.timeout_seconds)
+            candidate = VisionRuntime(root, command.timeout_seconds)
+            if command.model_id:
+                if candidate.id != command.model_id: raise ValueError('已登记模型内容变化，请重新登记正确版本')
+                s.vision_catalog.record_selection(command.model_id, command.timeout_seconds)
             with s.lock:
                 if token != (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count):
                     raise RuntimeError('工作站状态已变化，请重新连接视觉模型')
@@ -289,7 +319,11 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                 candidate = None
                 return s.monitor.vision.state()
         except (OSError, EOFError, ValueError) as exc:
+            with s.lock: s.vision_management_error = f'视觉模型连接失败：{exc}'
             raise ValueError(f'视觉模型连接失败：{exc}') from exc
+        except Exception as exc:
+            with s.lock: s.vision_management_error = str(exc)
+            raise
         finally:
             if candidate is not None: candidate.close()
             with s.lock: s.vision_loading = False
@@ -299,6 +333,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         s = station(request)
         with s.lock:
             s.activate_vision(None)
+            s.vision_management_error = ''
             return {'status': 'disabled'}
 
     @app.get("/api/acquisition/preview/image")

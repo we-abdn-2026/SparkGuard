@@ -16,6 +16,16 @@ from src.storage import EvidenceStore, restore_evidence
 DEFAULTS = {'name': 'spark-drift:1.7b-q4', 'endpoint': 'http://127.0.0.1:11435'}
 
 
+def test_store_connection_closes_and_rolls_back_on_exception(tmp_path):
+    store = EvidenceStore(tmp_path/'store.db')
+    with pytest.raises(RuntimeError, match='rollback fixture'):
+        with store.connect() as db:
+            store.append('s', 'frame', 1, {}, connection=db)
+            raise RuntimeError('rollback fixture')
+    assert store.count('s') == 0
+    with pytest.raises(sqlite3.ProgrammingError, match='closed'): db.execute('SELECT 1')
+
+
 def test_operation_failure_and_cancellation_are_durable(tmp_path, monkeypatch):
     database = tmp_path / 'test.db'
     m = management.ModelManager(database, DEFAULTS, threading.RLock(), lambda: False)

@@ -26,6 +26,7 @@
 - 视觉验证与模型配方：`src/inspection/vision_model.py`、`scripts/run_pose_study.py`、`scripts/run_condition_study.py`、`docs/vision-validation.md`；排除已观察图像，软件变换保留根身份且不增加真实样本分母，拒绝摘要／方法版本不匹配的模型。
 - 视觉研发验收：`src/acceptance.py`、`scripts/compare_visual_methods.py`、`scripts/validate_visual_release.py`、`docs/vision-acceptance.md`；固定门槛先于评估，验证选择与最终集单次消费隔离，未通过／样本不足不得宣称验收；真实域由 `scripts/run_domain_study.py` 评估，软件视图与公开域均不替代工位证据。
 - 实时视觉：`src/inspection/runtime.py`、`frontend/src/VisionPanel.tsx`；独立进程、单帧在途、超时终止与显式重载，不回退代理；模型切换清除基线，暂停允许已提交帧完成留证；`scripts/serve_acceptance.py` 为独立临时数据库验收入口。
+- 视觉资产：`src/inspection/catalog.py`；固定配方完整校验并复制、版本幂等、显式加载与保存配置恢复；登记不改变基线，重启不自动启用，最近配置不冒充运行状态。
 - 外部质检：`src/inspection/results.py`、`docs/inspection-results.md`；按样本和图像摘要对齐，缺失／失败／超时不得回退代理或补成正常。
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。
 - 用户模型管理：`src/llm/management.py`、`src/llm/runtime.py`、`frontend/src/ModelPage.tsx`；`src/llm/deployment.py` 统一平台能力与运行时发现，`preparation.py` 管理官方文件续传和原子发布，`validation.py` 负责真实推理切换门；`policy.py` 定义有界策略，自动恢复禁止接管外部服务或重发复核；前端消费后端计划；CLI 与页面共用进程所有权，禁止从历史 PID 接管／停止外部服务；配置随数据库隔离，健康探测与部署任务不持锁阻塞采集。

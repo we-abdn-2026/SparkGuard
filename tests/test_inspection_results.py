@@ -211,18 +211,18 @@ def test_missing_corrupt_and_mismatched_versions_keep_session(setup, tmp_path):
     assert client.post('/api/replay', json={'dataset_id': dataset_id, 'result_id': result_id}).status_code == 200
     assert client.get('/api/state').json()['inspection_source']['provenance'] == 'upstream'
     other_path = create_demo(tmp_path / 'other')
-    other = json.loads(other_path.read_text())
+    other = json.loads(other_path.read_text(encoding='utf-8'))
     other['name'] = 'Another dataset'
-    other_path.write_text(json.dumps(other))
+    other_path.write_text(json.dumps(other), encoding='utf-8')
     other_id = client.post('/api/datasets/import', json={'path': str(other_path)}).json()['id']
     before = client.get('/api/state').json()
     response = client.post('/api/replay', json={'dataset_id': other_id, 'result_id': result_id})
     assert response.status_code == 400 and '不匹配' in response.text
     assert client.post('/api/replay', json={'dataset_id': dataset_id, 'result_id': '0' * 64}).status_code == 400
     stored = tmp_path / 'inspection-results' / f'{result_id}.json'
-    modified = json.loads(stored.read_text())
+    modified = json.loads(stored.read_text(encoding='utf-8'))
     modified['producer']['version'] = 'modified'
-    stored.write_text(json.dumps(modified))
+    stored.write_text(json.dumps(modified), encoding='utf-8')
     assert client.get(f'/api/inspection-results/{result_id}').status_code == 400
     assert client.get('/api/replay/export').status_code == 400
     assert client.post('/api/replay', json={'dataset_id': dataset_id, 'result_id': result_id}).status_code == 400
