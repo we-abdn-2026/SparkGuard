@@ -15,7 +15,7 @@
 
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
-- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。
+- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。模拟故障独立线程等待、不持采集锁，关闭保存未知；命令历史按索引游标分页，人工确认不改写原反馈或发送新命令。
 - 远程账号与审计：`src/remote_identity.py`、`src/remote_access.py`、`frontend/src/RemoteAdminPanel.tsx`；个人角色由后端逐请求授权，账号变更撤销会话，服务密钥与浏览器账号隔离；先写审计再执行，不保存请求正文，HTTP 接受不冒充异步终态，未知结果不自动重发。
 - 多工位与远程：`src/fleet.py`、`src/remote_access.py`、`frontend/src/WorkspaceEntry.tsx`、`scripts/serve_remote.py`、`docs/remote-workstations.md`；每工位独立证据／模型，身份核对先于执行，写操作不自动重试，浏览器草稿按工位隔离。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。

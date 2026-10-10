@@ -77,7 +77,8 @@ class FleetJobs:
 
     def listing(self, before=None, limit=30):
         with self.registry.connect() as db:
-            rows = [json.loads(row[0]) for row in db.execute(
-                'SELECT record FROM fleet_jobs WHERE created < ? ORDER BY created DESC LIMIT ?',
-                (before or 10**12, limit+1))]
-        return {'items':rows[:limit], 'next_cursor':rows[limit-1]['created'] if len(rows)>limit else None}
+            raw = db.execute(
+                'SELECT record,rowid FROM fleet_jobs WHERE rowid < ? ORDER BY rowid DESC LIMIT ?',
+                (before or 2**63-1, limit+1)).fetchall()
+            rows = [json.loads(row[0]) for row in raw]
+        return {'items':rows[:limit], 'next_cursor':raw[limit-1][1] if len(rows)>limit else None}

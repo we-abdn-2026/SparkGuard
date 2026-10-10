@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { LineHistory } from "./LineHistory";
 import { Panel, Badge } from "./components";
 import type { State } from "./types";
 import type { Act } from "./MonitorPage";
@@ -18,6 +19,10 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [scenario, setScenario] = useState("normal");
+  const [delay, setDelay] = useState(1);
+  const [timeout, setTimeout] = useState(2);
+  const [confirmed, setConfirmed] = useState("stopped");
   useEffect(() => {
     if (!control || dirty) return;
     setEnabled(control.policy.enabled);
@@ -28,6 +33,16 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
     control?.policy.consecutive_frames,
     control?.policy.rule_types.join(","),
     dirty,
+  ]);
+  useEffect(() => {
+    if (!control?.simulation) return;
+    setScenario(control.simulation.scenario);
+    setDelay(control.simulation.delay_seconds);
+    setTimeout(control.simulation.timeout_seconds);
+  }, [
+    control?.simulation.scenario,
+    control?.simulation.delay_seconds,
+    control?.simulation.timeout_seconds,
   ]);
   if (!control) return null;
   const run = async (path: string, body?: unknown) => {
@@ -176,6 +191,92 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               </button>
             </form>
           )}
+          {control.state === "unknown" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run("/line-control/confirm", { state: confirmed, note });
+              }}
+            >
+              <label>
+                人工确认模拟状态
+                <select
+                  aria-label="人工确认模拟状态"
+                  value={confirmed}
+                  onChange={(e) => setConfirmed(e.target.value)}
+                >
+                  <option value="stopped">模拟已停线</option>
+                  <option value="running">模拟运行中</option>
+                </select>
+              </label>
+              <p className="muted small">
+                确认使用上方说明，不发送新的执行命令。原始失败反馈继续保留，自动触发保持关闭。
+              </p>
+              <button disabled={busy || note.trim().length < 3}>
+                记录人工状态确认
+              </button>
+            </form>
+          )}
+          <details>
+            <summary>模拟反馈场景</summary>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run("/line-control/simulation", {
+                  scenario,
+                  delay_seconds: delay,
+                  timeout_seconds: timeout,
+                });
+              }}
+            >
+              <label>
+                反馈场景
+                <select
+                  aria-label="反馈场景"
+                  disabled={busy || control.state === "pending"}
+                  value={scenario}
+                  onChange={(e) => setScenario(e.target.value)}
+                >
+                  <option value="normal">正常确认</option>
+                  <option value="delayed">延迟确认</option>
+                  <option value="rejected">拒绝执行</option>
+                  <option value="timeout">反馈超时</option>
+                  <option value="disconnected">连接断开</option>
+                </select>
+              </label>
+              <div className="fleet-form-grid">
+                <label>
+                  模拟延迟（秒）
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={5}
+                    step={0.1}
+                    value={delay}
+                    onChange={(e) => setDelay(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  等待反馈上限（秒）
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={5}
+                    step={0.1}
+                    value={timeout}
+                    onChange={(e) => setTimeout(Number(e.target.value))}
+                  />
+                </label>
+              </div>
+              <p className="muted small">
+                仅模拟执行反馈。延迟期间采集继续；超过等待上限或未取得确认，结果保持待核对。重启恢复正常模拟场景，自动触发仍关闭。
+              </p>
+              <button disabled={busy || control.state === "pending"}>
+                保存模拟反馈场景
+              </button>
+            </form>
+          </details>
+
           {control.last_command && (
             <details>
               <summary>最近命令与反馈</summary>
@@ -201,7 +302,8 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 <div>
                   <dt>反馈</dt>
                   <dd>
-                    {control.last_feedback?.acknowledged
+                    {control.state !== "unknown" &&
+                    control.last_feedback?.acknowledged
                       ? "模拟确认"
                       : "未确认"}
                   </dd>
@@ -212,6 +314,12 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               </p>
             </details>
           )}
+        </div>
+        <div className="line-history-wide">
+          {" "}
+          <LineHistory
+            revision={`${control.last_command?.id}:${control.state}:${control.reason}`}
+          />
         </div>
       </div>
     </Panel>

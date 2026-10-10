@@ -36,7 +36,7 @@ from src.remote_access import RemoteAccess
 import asyncio
 import hashlib
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
-from src.line_control import StopPolicy
+from src.line_control import StopPolicy, SimulationSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -82,6 +82,12 @@ class ReviewStudyImport(BaseModel):
 
 class CaptureCommand(BaseModel):
     action: Literal["sample", "start", "pause", "bookmark"]
+
+
+class LineConfirmation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    note: str = Field(min_length=3, max_length=2000)
+    state: Literal['running', 'stopped']
 
 
 class LineResetCommand(BaseModel):
@@ -277,14 +283,35 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with s.lock:
             s.line_control.session = s.monitor.session
             latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
-            return s.line_control.manual_stop(latest)
+            return s.line_control.manual_stop(latest, control_actor(request))
 
     @app.post('/api/line-control/reset')
     def line_reset(command: LineResetCommand, request: Request):
         s = station(request)
         with s.lock:
             s.line_control.session = s.monitor.session
-            return s.line_control.reset(command.note)
+            return s.line_control.reset(command.note, control_actor(request))
+
+    def control_actor(request):
+        actor = remote.actor(request) if remote else {'username':'local-operator'}
+        # Only authenticated machine credentials may carry the gateway's verified actor.
+        forwarded = request.headers.get('x-spark-actor', '')
+        if actor and actor['username']=='service' and forwarded and len(forwarded)<=100 and forwarded.isascii():
+            return 'gateway:'+forwarded
+        return actor['username'] if actor else 'unknown'
+
+    @app.get('/api/line-control/history')
+    def line_history(request: Request, before: int | None = Query(default=None, ge=1),
+                     limit: int = Query(default=20, ge=1, le=100)):
+        return station(request).line_control.history(before, limit)
+
+    @app.post('/api/line-control/simulation')
+    def line_simulation(command: SimulationSettings, request: Request):
+        return station(request).line_control.configure_simulation(command.model_dump())
+
+    @app.post('/api/line-control/confirm')
+    def line_confirm(request: Request, command: LineConfirmation):
+        return station(request).line_control.confirm(command.note, command.state, control_actor(request))
 
     @app.get('/api/local/paths')
     def local_paths(path: str = Query(default='', max_length=4096)):

@@ -194,6 +194,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
                 return JSONResponse({'detail': '工位身份或协议检查失败，操作未发送'}, status_code=502)
         # Never forward user-controlled Host, Authorization, Cookie or Origin.
         forwarded = headers(edge)
+        forwarded['X-Spark-Actor'] = access.actor(request)['username']
         for key in ('content-type', 'accept'):
             if key in request.headers:
                 forwarded[key] = request.headers[key]

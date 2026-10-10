@@ -3106,3 +3106,19 @@ input[type="range"] {
 .fleet-asset-import form {
   margin-top: 20px;
 }
+
+.line-history-wide {
+  grid-column: 1 / -1;
+}
+.line-history-wide .remote-audit-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.line-command-history code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .line-history-wide .remote-audit-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
