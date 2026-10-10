@@ -99,7 +99,8 @@ class RemoteAccess:
             if audit_id:
                 # HTTP acceptance isn't device feedback or completion of an asynchronous task.
                 result = 'http_accepted' if response.status_code < 400 else 'unknown' if response.status_code >= 500 else 'http_rejected'
-                await asyncio.to_thread(self.identity.finish, audit_id, result, response.status_code)
+                await asyncio.to_thread(self.identity.finish, audit_id, result, response.status_code,
+                                        getattr(request.state, 'login_actor', None))
             if api:
                 response.headers['Cache-Control'] = 'no-store'
                 response.headers['X-Spark-Protocol'] = PROTOCOL_VERSION
@@ -150,6 +151,7 @@ class RemoteAccess:
                 if len(self.sessions) >= 256:
                     return JSONResponse({'detail': '活跃会话已达上限'}, status_code=429)
                 self.sessions[session] = {**actor, 'expires': time.time() + 8 * 3600} if actor else time.time() + 8 * 3600
+            request.state.login_actor = actor
             response = JSONResponse({'ok': True})
             response.set_cookie('spark_session', session, max_age=8 * 3600, httponly=True,
                                 secure=self.secure, samesite='strict', path='/')
