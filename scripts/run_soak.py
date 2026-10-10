@@ -142,7 +142,11 @@ def run(output, seconds, port, interval):
         report['errors'].append(f'{type(exc).__name__}: {exc}'[:2000])
     finally:
         if child is not None:
-            descendants = psutil.Process(child.pid).children(recursive=True) if child.poll() is None else []
+            descendants = []
+            try:
+                if child.poll() is None: descendants = psutil.Process(child.pid).children(recursive=True)
+            except (psutil.Error, OSError) as exc:
+                report['errors'].append(f'Cannot inspect child processes: {exc}'[:2000])
             if child.poll() is None: child.terminate()
             try:
                 child.wait(timeout=20)
