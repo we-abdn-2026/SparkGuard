@@ -104,6 +104,12 @@ python scripts/workstation.py stop --port 8505
 
 TLS 配置示例见 [Caddyfile](../deploy/Caddyfile.example)：域名、DNS、证书及 `--origin` 须按实际部署配置，反向代理转发至回环入口。不要暴露控制器或 Ollama 端口。模板与本机 HTTP 工程检查不代表公网证书或跨设备部署已验收。
 
+## 集中运维备份与恢复
+
+管理员可在“集中运维”创建本机受保护 ZIP 备份，或用 `python scripts/fleet_backup.py backup --fleet-db /path/to/fleet.sqlite --accounts /path/to/accounts.sqlite --destination /protected/new.zip`。备份含工位访问密钥、集中维护历史、个人账号摘要和操作审计，按凭据保管；POSIX 采用 0600，Windows 需设置目录 ACL。各 SQLite 分别在线快照，不声称跨库原子一致。包摘要校验用于损坏检测，不提供加密或来源签名；只恢复可信来源的备份。
+
+恢复入口 `python scripts/fleet_backup.py restore --source /protected/new.zip --destination /new/gateway` 或页面“核验并恢复到新目录”，要求不存在的新目录。原库不覆盖；全部恢复工位停用、修订号递增，未完成维护保留中断／未知、审计意图保留待核对。恢复不启动服务、模型或控制任务，不重发。先停原网关，再独立准备网关服务密钥并使用恢复目录 `fleet.json`、`fleet.sqlite`、`accounts.sqlite` 检查和启动，逐工位身份核验后启用。服务密钥、进程控制器、浏览器会话、集中视觉配方及边缘证据不在包内，需分别准备或备份；视觉资产重新登记，不能凭历史分发记录认定文件存在。
+
 ## 集中异常与待办
 
 所有个人角色可查看集中待办，各边缘从活动数据库的全部会话返回尚无人工记录的事件摘要，包含工位、会话与原始事件身份；不传冻结图像、模型回答或现场补充内容。按工位分页加载更早记录，点击进入对应会话事件，人工结论仍在原工位保存。告警恢复不自动完成复核，记录证据不足也算已有人工记录，不表示设备恢复或结论正确。

@@ -39,6 +39,10 @@ def main():
                 browser = pw.chromium.launch(channel='chrome', headless=True)
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 page.on('pageerror', lambda e: errors.append(str(e)))
+                def capture(filename):
+                    page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                    page.evaluate('document.fonts.ready'); page.wait_for_timeout(300)
+                    page.screenshot(path=str(args.output/filename),full_page=True)
                 page.goto(result['url'])
                 page.get_by_label('账号名称', exact=True).fill('admin')
                 page.get_by_label('登录密码', exact=True).fill(password)
@@ -52,7 +56,7 @@ def main():
                     page.evaluate('document.fonts.ready')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     assert page.locator('.fleet-guide-steps').evaluate('e=>e.getBoundingClientRect().left-e.closest(".panel").getBoundingClientRect().left >= 16')
-                    page.screenshot(path=str(args.output / f'guide-{label}.png'), full_page=True)
+                    capture(f'guide-{label}.png')
                 page.get_by_role('link', name='进入首个工位', exact=True).click()
                 expect(page.get_by_role('heading', name='监测工作台', exact=True)).to_be_visible()
                 assert '/stations/demo-a/' in page.url
@@ -71,7 +75,7 @@ def main():
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     page.set_viewport_size({'width':width,'height':1000})
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-                    page.screenshot(path=str(args.output/f'inbox-{label}.png'),full_page=True)
+                    capture(f'inbox-{label}.png')
                 target=page.get_by_role('link',name='查看原始证据',exact=True).last
                 destination=target.get_attribute('href')
                 target.click()
@@ -89,6 +93,23 @@ def main():
                 # HTTP status and direct identity checked even when the event is outside first queue page.
                 state=page.request.get(url+'/stations/demo-a/api/state').json()
                 assert page.request.get(url+f'/stations/demo-a/api/sessions/{state["session"]}/incidents/{event_id}').ok
+                page.get_by_role('button',name='集中运维',exact=True).click()
+                expect(page.get_by_role('heading',name='集中运维备份与恢复',exact=True)).to_be_visible()
+                expect(page.get_by_role('button',name='创建运维备份',exact=True)).to_be_disabled()
+                page.get_by_label('我会将含密钥和账号摘要的运维备份保存在受保护目录',exact=True).check()
+                package=Path(temporary)/'snapshot.zip'
+                page.get_by_label('备份文件路径',exact=True).fill(str(package))
+                page.get_by_role('button',name='创建运维备份',exact=True).click()
+                expect(page.get_by_role('status')).to_contain_text('备份包含')
+                assert package.exists()
+                page.get_by_label('运维备份路径',exact=True).fill(str(package))
+                page.get_by_label('新的恢复目录',exact=True).fill(str(Path(temporary)/'restored'))
+                page.get_by_role('button',name='核验并恢复到新目录',exact=True).click()
+                expect(page.get_by_role('status')).to_contain_text('全部工位停用')
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                    capture(f'operations-{label}.png')
                 browser.close()
             with httpx.Client(base_url=result['url'], trust_env=False) as client:
                 assert client.post('/api/access/login', json={'username': 'admin', 'password': password}).status_code == 200

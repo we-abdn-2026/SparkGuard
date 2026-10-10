@@ -119,7 +119,7 @@ def permitted(role, method, path):
         return True
     if role == 'admin':
         return True
-    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry', '/api/fleet/jobs', '/api/fleet/assets')):
+    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry', '/api/fleet/jobs', '/api/fleet/assets', '/api/fleet/operations', '/api/fleet/releases')):
         return False
     if method in ('GET', 'HEAD', 'OPTIONS'):
         return True

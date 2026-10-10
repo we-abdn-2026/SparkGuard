@@ -4,6 +4,7 @@ import App from "./App";
 import { FleetModelPanel } from "./FleetModelPanel";
 import { FleetGuide } from "./FleetGuide";
 import { FleetInbox } from "./FleetInbox";
+import { FleetOperations } from "./FleetOperations";
 import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
 import { stationScope } from "./api";
@@ -83,6 +84,7 @@ export default function WorkspaceEntry() {
                   accounts: "账号与操作记录",
                   guide: "部署与操作引导",
                   inbox: "集中异常与待办",
+                  operations: "集中运维",
                 }[tab] ?? "工位总览")
               : "连接工作空间"}
           </h1>
@@ -230,6 +232,14 @@ export default function WorkspaceEntry() {
                   )}
                   {(!access.user || access.user.role === "admin") && (
                     <button
+                      onClick={() => setTab("operations")}
+                      aria-pressed={tab === "operations"}
+                    >
+                      集中运维
+                    </button>
+                  )}
+                  {(!access.user || access.user.role === "admin") && (
+                    <button
                       onClick={() => setTab("models")}
                       aria-pressed={tab === "models"}
                     >
@@ -246,7 +256,10 @@ export default function WorkspaceEntry() {
               }
             </div>
           }
-          {tab === "inbox" ? (
+          {tab === "operations" &&
+          (!access.user || access.user.role === "admin") ? (
+            <FleetOperations />
+          ) : tab === "inbox" ? (
             <FleetInbox
               stations={stations}
               stale={!!error}
