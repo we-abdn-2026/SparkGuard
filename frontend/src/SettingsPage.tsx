@@ -15,8 +15,6 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
     [video, setVideo] = useState("");
   const [scenario, setScenario] = useState(s.scenario),
     [intensity, setIntensity] = useState(s.intensity);
-  const [model, setModel] = useState(s.model.name),
-    [endpoint, setEndpoint] = useState(s.model.endpoint);
   useEffect(() => setMode(s.source), [s.source]);
   return (
     <>
@@ -167,69 +165,13 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
           eyebrow="OPTIONAL INTELLIGENCE"
           action={<Cpu size={19} />}
         >
-          <div className="model-status">
-            <Badge tone={s.model.connected ? "green" : ""}>
-              {s.model.connected ? "官方模型已连接" : "尚未连接"}
-            </Badge>
-            <span className="muted small">人工复核不依赖模型</span>
-          </div>
-          {s.model.connected && (
-            <dl className="fact-list">
-              <div>
-                <dt>运行时</dt>
-                <dd>Ollama {s.model.details.runtime_version}</dd>
-              </div>
-              <div>
-                <dt>架构与量化</dt>
-                <dd>
-                  {s.model.details.family} · {s.model.details.parameter_size} ·{" "}
-                  {s.model.details.quantization_level}
-                </dd>
-              </div>
-              <div>
-                <dt>权重摘要</dt>
-                <dd>{s.model.details.weight_sha256?.slice(0, 16)}…</dd>
-              </div>
-            </dl>
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(
-                "/model/connect",
-                { name: model, endpoint },
-                "官方本地模型已连接。",
-              );
-            }}
-          >
-            <label>
-              模型名称
-              <input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              本地服务
-              <input
-                value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
-                required
-              />
-            </label>
-            {s.model.error && (
-              <div className="notice danger">{s.model.error}</div>
-            )}
-            <button type="submit">
-              <Cpu size={15} />
-              核验连接
-            </button>
-          </form>
-          <p className="muted small">
-            连接状态为上次架构与权重摘要核验结果，不代表模型已加载或推理成功。仅允许
-            loopback 地址；实际推理失败会保留错误与原始证据。
+          <p className="muted">
+            在独立管理页选择模型、检查部署条件并启动或停止本应用的服务。
           </p>
+          <a className="button" href="#models">
+            <Cpu size={15} />
+            管理本地模型
+          </a>
         </Panel>
         <Panel
           title="证据与运行边界"

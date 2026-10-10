@@ -1,0 +1,254 @@
+"""Persistent model selection, asynchronous deployment and live local health facts."""
+
+import copy
+import json
+from pathlib import Path
+import threading
+import time
+from urllib.parse import urlsplit
+
+from src.acquisition import write_json
+from .deployment import preflight, resource_snapshot, runtime_plan
+from .runtime import OwnedRuntime
+from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
+
+HEALTH_INTERVAL = 5
+STALE_AFTER = 15
+
+
+def validate_selection(name, endpoint):
+    SparkXClient(name, base_url=endpoint)  # validate loopback origin, including port syntax
+    parsed = urlsplit(endpoint)
+    port = parsed.port or 80
+    if name not in OFFICIAL_WEIGHT_DIGESTS:
+        raise ValueError('只支持官方 1.7B / 4B Q4 模型')
+    if not 1024 <= port <= 65535:
+        raise ValueError('模型服务端口须为 1024..65535')
+    return endpoint.rstrip('/')
+
+
+def validate_executable(value):
+    if not isinstance(value, str) or len(value) > 2000 or '\0' in value:
+        raise ValueError('运行时路径无效')
+    if value and not Path(value).expanduser().is_absolute():
+        raise ValueError('请填写运行时的完整绝对路径，留空则自动发现')
+    return str(Path(value).expanduser()) if value else ''
+
+
+class ModelManager:
+    def __init__(self, database: Path, defaults: dict, lock, pending):
+        self.lock = lock
+        self.pending = pending
+        self.config_path = database.with_name(database.name + '-model.json')
+        self.directory = database.parent / (database.name + '-model-runtime')
+        self.name, self.endpoint = defaults['name'], defaults['endpoint']
+        self.executable = ''
+        self.connected = False
+        self.details = {}
+        self.checked_at = None
+        self.error = ''
+        self.health_error = ''
+        self.loaded = []
+        self.resident_checked_at = None
+        self.resources = {}
+        self.deployment = None
+        self.operation = None
+        self.revision = 0
+        self.runtime = OwnedRuntime(self.directory)
+        self.stop_event = threading.Event()
+        self.worker = None
+        self.health_thread = threading.Thread(target=self._health_loop, name='model-health', daemon=True)
+        if self.config_path.is_file():
+            try:
+                config = json.loads(self.config_path.read_bytes())
+                endpoint = validate_selection(config['name'], config['endpoint'])
+                executable = validate_executable(config.get('executable', ''))
+                self.name, self.endpoint = config['name'], endpoint
+                self.executable = executable
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                self.error = f'模型配置读取失败，使用默认选择：{exc}'
+
+    def start_health(self):
+        self.health_thread.start()
+
+    def _require_idle(self):
+        if self.stop_event.is_set(): raise RuntimeError('应用正在关闭')
+        if self.operation is not None: raise RuntimeError('模型管理操作进行中，请等待完成')
+        if self.pending(): raise RuntimeError('模型复核进行中，请等待完成后操作')
+
+    def _save(self, name, endpoint, executable=None):
+        endpoint = validate_selection(name, endpoint)
+        executable = self.executable if executable is None else validate_executable(executable)
+        if self.runtime.owned and (name, endpoint, executable) != (self.name, self.endpoint, self.executable):
+            raise RuntimeError('请先停止本应用的服务，再切换模型或端口')
+        try:
+            write_json(self.config_path, {'name': name, 'endpoint': endpoint, 'executable': executable})
+        except OSError as exc:
+            raise RuntimeError(f'模型配置保存失败，原选择保留：{exc}') from exc
+        if (name, endpoint, executable) != (self.name, self.endpoint, self.executable):
+            self.connected = False
+            self.details = {}
+            self.checked_at = None
+            self.loaded = []
+            self.resident_checked_at = None
+            self.deployment = None
+            self.health_error = ''
+        self.name, self.endpoint = name, endpoint
+        self.executable = executable
+        self.error = ''
+
+    def configure(self, name, endpoint, executable=None):
+        with self.lock:
+            self._require_idle()
+            self._save(name, endpoint, executable)
+            self.revision += 1
+
+    def connect(self, name, endpoint, client_factory=SparkXClient, executable=None):
+        with self.lock:
+            self._require_idle()
+            try:
+                self._save(name, endpoint, executable)
+            except (ValueError, RuntimeError) as exc:
+                self.error = str(exc)
+                raise
+            self.operation = 'connect'
+            self.revision += 1
+            self.loaded = []
+            self.resident_checked_at = None
+        try:
+            client = client_factory(name, base_url=self.endpoint)
+            if not client.initialize(): raise RuntimeError(client.last_error)
+            with self.lock:
+                self.connected = True
+                self.details = dict(client.details)
+                self.checked_at = time.time()
+                self.health_error = ''
+        except (ValueError, RuntimeError) as exc:
+            with self.lock:
+                self.connected = False
+                self.details = {}
+                self.checked_at = time.time()
+                self.error = str(exc)
+            raise
+        finally:
+            with self.lock: self.operation = None
+
+    def launch(self, action):
+        if action not in ('check', 'start', 'stop'): raise ValueError('不支持的模型管理操作')
+        with self.lock:
+            self._require_idle()
+            if action == 'start' and self.runtime.owned: raise RuntimeError('本应用的服务已启动')
+            if action == 'start' and not runtime_plan(self.executable or None)['start_supported']:
+                raise ValueError('当前系统／架构不支持本地启动')
+            if action == 'stop' and not self.runtime.owned: raise RuntimeError('没有本应用拥有的服务；不能停止外部服务')
+            if action == 'start' and urlsplit(self.endpoint).hostname != '127.0.0.1':
+                raise ValueError('页面启动服务须使用 http://127.0.0.1:<端口>')
+            self.operation, self.error = action, ''
+            self.revision += 1
+            self.worker = threading.Thread(target=self._operate, args=(action,), name='model-operation', daemon=True)
+            self.worker.start()
+
+    def _operate(self, action):
+        try:
+            if action == 'stop':
+                self.runtime.close()
+                with self.lock:
+                    self.connected = False
+                    self.details = {}
+                    self.loaded = []
+                    self.resident_checked_at = None
+                    self.checked_at = time.time()
+                    self.health_error = ''
+            else:
+                report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None)
+                with self.lock: self.deployment = report
+                if self.stop_event.is_set(): return
+                if action == 'start':
+                    with self.lock:
+                        if self.stop_event.is_set(): return
+                        self.runtime = OwnedRuntime(self.directory)
+                    client = self.runtime.start('4b' if self.name == 'spark-drift:4b-q4' else '1.7b',
+                                                urlsplit(self.endpoint).port, report=report)
+                    with self.lock:
+                        self.connected = True
+                        self.details = dict(client.details)
+                        self.checked_at = time.time()
+                        self.health_error = ''
+                        self.loaded = []
+                        self.resident_checked_at = None
+        except Exception as exc:
+            with self.lock:
+                self.error = str(exc)
+                if action in ('start', 'stop'):
+                    self.connected = False
+                    self.details = {}
+                    self.loaded = []
+                    self.resident_checked_at = None
+        finally:
+            with self.lock: self.operation = None
+
+    def refresh_health(self):
+        resources = resource_snapshot()
+        with self.lock:
+            self.resources = resources
+            if self.operation is not None or self.checked_at is None: return
+            selection = self.name, self.endpoint
+            revision = self.revision
+        client = SparkXClient(selection[0], base_url=selection[1])
+        connected = client.initialize()
+        loaded = []
+        resident_checked_at = None
+        health_error = client.last_error
+        if connected:
+            try:
+                data = client._request('GET', '/api/ps', timeout=2)
+                if not isinstance(data.get('models'), list): raise ValueError('Invalid resident model response')
+                loaded = [{key: model.get(key) for key in ('name', 'size', 'size_vram', 'context_length', 'expires_at')}
+                          for model in data['models'] if model.get('name') == selection[0]]
+                resident_checked_at = time.time()
+            except Exception as exc:
+                health_error = f'驻留状态读取失败：{exc}'
+        with self.lock:
+            # Ignore probes superseded by an operation or changed selection.
+            if self.operation is not None or revision != self.revision or self.stop_event.is_set(): return
+            self.connected, self.checked_at = connected, time.time()
+            self.details = dict(client.details) if connected else {}
+            self.loaded, self.health_error = loaded, health_error
+            self.resident_checked_at = resident_checked_at
+
+    def _health_loop(self):
+        while not self.stop_event.wait(HEALTH_INTERVAL):
+            try: self.refresh_health()
+            except Exception as exc:
+                with self.lock:
+                    self.connected = False
+                    self.health_error = str(exc)
+
+    def snapshot(self):
+        with self.lock:
+            stale = self.checked_at is not None and time.time() - self.checked_at > STALE_AFTER
+            return copy.deepcopy({'name': self.name, 'endpoint': self.endpoint,
+                'connected': self.connected and not stale and self.operation not in ('start', 'stop'),
+                'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
+                'error': self.error, 'health_error': self.health_error, 'operation': self.operation,
+                'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
+                'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
+                'resources': self.resources, 'deployment': self.deployment,
+                'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
+                'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})
+
+    def log_tail(self):
+        try: return {'text': self.runtime.log_tail(), 'path': str(self.runtime.log_path or ''), 'limit_bytes': 16384}
+        except OSError as exc: raise RuntimeError(f'日志读取失败：{exc}') from exc
+
+    def close(self):
+        self.stop_event.set()
+        try:
+            self.runtime.close()
+        finally:
+            if self.worker is not None: self.worker.join(timeout=30)
+            # A startup that completed preflight concurrently also observes cancellation.
+            try:
+                self.runtime.close()
+            finally:
+                if self.health_thread.is_alive(): self.health_thread.join(timeout=15)

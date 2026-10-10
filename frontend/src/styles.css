@@ -2103,3 +2103,23 @@ ul {
 .composition-panel .notice {
   display: block;
 }
+
+.model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0;
+}
+.model-log {
+  max-height: 280px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.model-path {
+  overflow-wrap: anywhere;
+}

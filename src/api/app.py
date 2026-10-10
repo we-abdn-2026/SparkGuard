@@ -59,6 +59,7 @@ class AssessmentCommand(BaseModel):
 class ModelCommand(BaseModel):
     name: str = Field(default="spark-drift:1.7b-q4", max_length=100)
     endpoint: str = Field(default="http://127.0.0.1:11435", max_length=200)
+    executable: str | None = Field(default=None, max_length=2000)
 
 
 class ReviewCommand(BaseModel):
@@ -520,24 +521,22 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     @app.post("/api/model/connect")
     def connect(command: ModelCommand, request: Request):
         s = station(request)
-        # Connection probe may block; keep capture and status available.
-        try:
-            client = SparkXClient(command.name, base_url=command.endpoint)
-            if not client.initialize():
-                raise RuntimeError(client.last_error)
-        except (ValueError, RuntimeError) as exc:
-            with s.lock:
-                s.model_connected = False
-                s.model_details = {}
-                s.model_checked_at = time.time()
-                s.model_error = str(exc)
-            raise
-        with s.lock:
-            s.model, s.endpoint = command.name, command.endpoint
-            s.model_connected, s.model_error = True, ""
-            s.model_details = dict(client.details)
-            s.model_checked_at = time.time()
+        s.models.connect(command.name, command.endpoint, SparkXClient, command.executable)
         return {"ok": True}
+
+    @app.post('/api/model/configure')
+    def configure_model(command: ModelCommand, request: Request):
+        station(request).models.configure(command.name, command.endpoint, command.executable)
+        return {'ok': True}
+
+    @app.post('/api/model/{action}')
+    def model_operation(action: Literal['check', 'start', 'stop'], request: Request):
+        station(request).models.launch(action)
+        return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
+
+    @app.get('/api/model/logs')
+    def model_logs(request: Request):
+        return station(request).models.log_tail()
 
     @app.post("/api/sessions/{session}/incidents/{event_id}/review")
     def review(session: str, event_id: int, command: ReviewCommand, request: Request):
@@ -545,9 +544,12 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             if session != s.monitor.session:
                 raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
-            if not s.model_connected:
+            model = s.models.snapshot()
+            if model['operation'] is not None:
+                raise RuntimeError('模型管理操作进行中，请等待完成')
+            if not model['connected']:
                 raise RuntimeError("请先在设置中连接本地模型")
-            s.monitor.request_review(command.context, s.model, s.endpoint, incident_id=event_id)
+            s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id)
         return {"status": "pending"}
 
     @app.get("/api/export")

@@ -123,15 +123,19 @@ def main() -> None:
         expect(page.get_by_text('已记录：证据不足', exact=True)).to_be_visible()
         checks.append('baseline reset/rebuild gates and preservation of historical event evidence')
 
-        navigate('设置与演示')
+        navigate('本地模型')
         page.get_by_label('本地服务', exact=True).fill('http://example.org:11435')
-        page.get_by_role('button', name='核验连接', exact=True).click()
+        page.get_by_role('button', name='保存模型选择', exact=True).click()
         expect(page.get_by_role('alert').filter(has_text='Only loopback model endpoints are permitted')).to_be_visible()
         page.get_by_role('button', name='关闭错误', exact=True).click()
         checks.append('nonlocal model endpoint rejected without synthetic model response')
         if args.model_review:
-            page.get_by_label('模型名称', exact=True).fill(args.model)
+            page.get_by_label('模型名称', exact=True).select_option(args.model)
             page.get_by_label('本地服务', exact=True).fill(args.endpoint)
+            save = page.get_by_role('button', name='保存模型选择', exact=True)
+            if save.is_enabled():
+                save.click()
+                expect(save).to_be_disabled()
             page.get_by_role('button', name='核验连接', exact=True).click()
             expect(page.get_by_text('官方模型已连接', exact=True)).to_be_visible(timeout=15000)
             navigate('事件复核')

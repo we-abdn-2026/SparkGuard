@@ -5,12 +5,49 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
+import time
 
 import psutil
 
 ROOT = Path(__file__).resolve().parents[2]
+MIN_OLLAMA_VERSION = (0, 34, 1)
+
+
+def runtime_plan(explicit=None):
+    """Describe host capabilities and preparation; never claim installation verification."""
+    system, architecture = platform.system(), platform.machine()
+    normalized = architecture.lower()
+    supported = system in ('Darwin', 'Windows', 'Linux') and normalized in ('arm64', 'aarch64', 'amd64', 'x86_64')
+    pinned = system == 'Darwin' and normalized in ('arm64', 'aarch64') and not explicit
+    candidate = str(Path(explicit).expanduser().resolve()) if explicit else None
+    commands = []
+    version = None
+    if pinned:
+        manifest = json.loads((ROOT / 'models/runtime-macos.json').read_bytes())
+        version = manifest['version']
+        candidate = str(ROOT / 'runtime' / f'ollama-{version}' / 'ollama')
+        commands = ['python scripts/install_model_runtime.py']
+    elif not explicit and supported:
+        candidate = shutil.which('ollama')
+        if not candidate and system == 'Windows':
+            local_app_data = os.environ.get('LOCALAPPDATA')
+            if local_app_data:
+                installed = Path(local_app_data) / 'Programs' / 'Ollama' / 'ollama.exe'
+                if installed.is_file(): candidate = str(installed)
+    slug = {'Darwin': 'mac', 'Windows': 'windows', 'Linux': 'linux'}.get(system)
+    return {'system': system, 'architecture': architecture,
+            'label': f'{"macOS" if system == "Darwin" else system} / {architecture}',
+            'start_supported': supported, 'source': 'project_pinned' if pinned else 'explicit' if explicit else 'system',
+            'candidate': candidate, 'pinned_version': version, 'minimum_version': '.'.join(map(str, MIN_OLLAMA_VERSION)),
+            'install_url': f'https://ollama.com/download/{slug}' if slug else None,
+            'install_commands': commands,
+            'integrity': '项目包文件大小、SHA-256 与版本' if pinned else '本机可执行性与版本；不宣称包摘要已核验',
+            'guidance': ('当前系统／架构不支持页面启动，可连接已有本地服务。' if not supported else
+                         '项目固定官方运行包；缺失时执行下方准备命令。' if pinned else
+                         '从官方页面安装兼容运行时；自动发现 PATH，Windows 另查用户安装目录。也可填写完整可执行文件路径。')}
 
 
 def model_manifest(size):
@@ -26,9 +63,12 @@ def verify_weight(path, manifest):
 
 
 def runtime_cli(explicit=None):
+    plan = runtime_plan(explicit)
+    if not plan['start_supported']:
+        raise ValueError(f'Unsupported local runtime platform: {plan["label"]}')
     if explicit:
         path = Path(explicit).expanduser().resolve()
-    elif platform.system() == 'Darwin' and platform.machine() == 'arm64':
+    elif plan['source'] == 'project_pinned':
         manifest = json.loads((ROOT/'models/runtime-macos.json').read_bytes())
         directory = ROOT/'runtime'/f'ollama-{manifest["version"]}'
         receipt_path = directory/'installation.json'
@@ -52,13 +92,17 @@ def runtime_cli(explicit=None):
         else:
             raise ValueError('Install pinned macOS runtime: python scripts/install_model_runtime.py')
     else:
-        found = shutil.which('ollama')
+        found = plan['candidate']
         if not found: raise ValueError('Install official Ollama or supply --ollama-exe')
         path = Path(found).resolve()
     if not path.is_file() or (os.name != 'nt' and not os.access(path,os.X_OK)):
         raise ValueError('Ollama executable missing or not executable')
     result = subprocess.run([str(path),'--version'],capture_output=True,text=True,timeout=15,check=False)
     if result.returncode != 0: raise ValueError(f'Ollama executable failed: {result.stderr[-1000:]}')
+    versions = re.findall(r'(?:client version is|ollama version is|ollama version|ollama)\s+v?(\d+)\.(\d+)\.(\d+)',
+                          result.stdout + '\n' + result.stderr, flags=re.IGNORECASE)
+    if not versions or tuple(map(int, versions[-1])) < MIN_OLLAMA_VERSION:
+        raise ValueError('Expected Ollama client version >= ' + plan['minimum_version'])
     return path
 
 
@@ -80,3 +124,21 @@ def serving_environment(port):
         OLLAMA_CONTEXT_LENGTH='4096',OLLAMA_NUM_PARALLEL='1',OLLAMA_MAX_LOADED_MODELS='1',
         OLLAMA_NO_CLOUD='1',OLLAMA_KEEP_ALIVE='10m')
     return environment
+
+
+def preflight(size, executable=None):
+    manifest = model_manifest(size)
+    path = ROOT / 'models' / manifest['file']
+    verified = verify_weight(path, manifest)
+    cli = None
+    error = ''
+    try:
+        cli = runtime_cli(executable)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        error = str(exc)
+    return {'model': manifest['model_name'], 'weight_path': str(path), 'weight_verified': verified,
+            'expected_weight_sha256': manifest['sha256'], 'runtime_cli': str(cli) if cli else None,
+            'runtime_error': error, 'runtime_plan': runtime_plan(executable),
+            'resources': resource_snapshot(), 'ready': verified and cli is not None,
+            'checked_at': time.time(),
+            'scope': 'Deployment readiness only; no inference or factory accuracy validation'}

@@ -8,7 +8,7 @@ import pytest
 
 from scripts.install_model_runtime import unpack
 from src.llm import deployment
-from scripts.start_model import preflight
+from src.llm.deployment import preflight
 
 
 def archive_fixture(tmp_path,link='libactual.dylib'):
@@ -51,9 +51,9 @@ def test_local_preflight_uses_bytes_instead_of_static_verified_flag(tmp_path,mon
     manifest = {'file':'weights.gguf','size':len(data),'sha256':hashlib.sha256(data).hexdigest(),
                 'model_name':'spark-drift:4b-q4','verified':True}
     (root/'models/manifest-4b.json').write_text(json.dumps(manifest))
+    (root/'models/runtime-macos.json').write_bytes((deployment.ROOT/'models/runtime-macos.json').read_bytes())
     monkeypatch.setattr(deployment,'ROOT',root)
-    monkeypatch.setattr('scripts.start_model.ROOT',root)
-    monkeypatch.setattr('scripts.start_model.runtime_cli',lambda executable:Path('/fixture/ollama'))
+    monkeypatch.setattr(deployment,'runtime_cli',lambda executable:Path('/fixture/ollama'))
     missing = preflight('4b')
     assert not missing['ready'] and not missing['weight_verified']
     (root/'models/weights.gguf').write_bytes(data)
@@ -77,13 +77,13 @@ def test_serving_environment_keeps_other_process_settings_private(monkeypatch):
 
 def test_launcher_refuses_occupied_port_without_starting_a_process(monkeypatch):
     import socket
-    from scripts import start_model
-    monkeypatch.setattr(start_model, 'preflight', lambda *a: {'ready': True})
+    from src.llm import runtime
+    monkeypatch.setattr(runtime, 'preflight', lambda *a: {'ready': True})
     def unexpected(*a, **kw): raise AssertionError('Existing service must never be taken over')
-    monkeypatch.setattr(start_model.subprocess, 'Popen', unexpected)
+    monkeypatch.setattr(runtime.subprocess, 'Popen', unexpected)
     with socket.socket() as occupied:
         occupied.bind(('127.0.0.1', 0)); occupied.listen()
-        with pytest.raises(OSError): start_model.serve('4b', occupied.getsockname()[1])
+        with pytest.raises(OSError): runtime.OwnedRuntime(Path('/unused')).start('4b', occupied.getsockname()[1])
 
 
 def test_inference_failure_never_reuses_previous_raw_answer():
@@ -98,3 +98,54 @@ def test_inference_failure_never_reuses_previous_raw_answer():
     with pytest.raises(RuntimeError, match='transport failure'): client.generate('new request')
     assert client.last_response == '' and 'output_tokens' not in client.last_metrics
     assert client.last_metrics['error'] and client.last_metrics['elapsed_ms'] >= 0
+
+
+@pytest.mark.parametrize('system,architecture', [('Windows', 'AMD64'), ('Linux', 'x86_64'), ('Linux', 'aarch64'), ('Darwin', 'x86_64')])
+def test_system_runtime_discovery_and_guidance_are_platform_specific(tmp_path, monkeypatch, system, architecture):
+    from types import SimpleNamespace
+    executable = tmp_path / 'installed ollama'; executable.write_bytes(b'fixture'); executable.chmod(0o755)
+    monkeypatch.setattr(deployment.platform, 'system', lambda: system)
+    monkeypatch.setattr(deployment.platform, 'machine', lambda: architecture)
+    monkeypatch.setattr(deployment.shutil, 'which', lambda name: str(executable))
+    monkeypatch.setattr(deployment.subprocess, 'run', lambda *a, **kw: SimpleNamespace(returncode=0, stdout='ollama version is 0.40.2', stderr=''))
+    plan = deployment.runtime_plan()
+    assert plan['start_supported'] and plan['source'] == 'system' and not plan['install_commands']
+    assert plan['install_url'].endswith({'Windows': 'windows', 'Linux': 'linux', 'Darwin': 'mac'}[system])
+    assert deployment.runtime_cli() == executable
+    assert 'SHA-256' not in plan['integrity']
+
+
+def test_windows_user_install_is_found_without_path(tmp_path, monkeypatch):
+    executable = tmp_path / 'Programs/Ollama/ollama.exe'; executable.parent.mkdir(parents=True); executable.touch()
+    monkeypatch.setattr(deployment.platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr(deployment.platform, 'machine', lambda: 'AMD64')
+    monkeypatch.setattr(deployment.shutil, 'which', lambda name: None)
+    monkeypatch.setenv('LOCALAPPDATA', str(tmp_path))
+    assert deployment.runtime_plan()['candidate'] == str(executable)
+
+
+def test_pinned_macos_plan_and_explicit_override_have_distinct_integrity(monkeypatch, tmp_path):
+    monkeypatch.setattr(deployment.platform, 'system', lambda: 'Darwin')
+    monkeypatch.setattr(deployment.platform, 'machine', lambda: 'arm64')
+    pinned = deployment.runtime_plan()
+    assert pinned['source'] == 'project_pinned' and pinned['install_commands'] == ['python scripts/install_model_runtime.py']
+    assert 'SHA-256' in pinned['integrity']
+    explicit = deployment.runtime_plan(tmp_path / 'custom ollama')
+    assert explicit['source'] == 'explicit' and not explicit['install_commands']
+    assert 'SHA-256' not in explicit['integrity']
+
+
+@pytest.mark.parametrize('version', ['ollama version is 0.33.0', 'unexpected output'])
+def test_runtime_rejects_old_or_unknown_client_versions(tmp_path, monkeypatch, version):
+    from types import SimpleNamespace
+    executable = tmp_path / 'ollama'; executable.touch(); executable.chmod(0o755)
+    monkeypatch.setattr(deployment.subprocess, 'run', lambda *a, **kw: SimpleNamespace(returncode=0, stdout=version, stderr=''))
+    with pytest.raises(ValueError, match='>= 0.34.1'): deployment.runtime_cli(executable)
+
+
+def test_unsupported_platform_has_no_macos_install_instruction(monkeypatch):
+    monkeypatch.setattr(deployment.platform, 'system', lambda: 'FreeBSD')
+    monkeypatch.setattr(deployment.platform, 'machine', lambda: 'x86_64')
+    plan = deployment.runtime_plan()
+    assert not plan['start_supported'] and plan['install_url'] is None and not plan['install_commands']
+    with pytest.raises(ValueError, match='Unsupported'): deployment.runtime_cli()

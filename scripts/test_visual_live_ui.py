@@ -94,9 +94,13 @@ def main():
             event_url = args.url + f"/api/sessions/{current['session']}/incidents/{event}"
             frozen = page.request.get(event_url).json()['event']
             assert frozen['payload']['snapshot']['inspection_source']['kind'] == 'local_visual'
-            page.goto(args.url + '/#settings')
-            page.get_by_label('模型名称',exact=True).fill(args.spark_model)
+            page.goto(args.url + '/#models')
+            page.get_by_label('模型名称',exact=True).select_option(args.spark_model)
             page.get_by_label('本地服务',exact=True).fill(args.endpoint)
+            save = page.get_by_role('button',name='保存模型选择',exact=True)
+            if save.is_enabled():
+                save.click()
+                expect(save).to_be_disabled()
             page.get_by_role('button',name='核验连接',exact=True).click()
             expect(page.get_by_text('官方模型已连接',exact=True)).to_be_visible(timeout=15000)
             page.goto(args.url + '/#review')
