@@ -238,3 +238,14 @@ def test_delay_leaves_sampling_available_and_api_confirmation(tmp_path, monkeypa
         assert client.post('/api/line-control/confirm',json={'state':'running','note':'已核对模拟运行状态'}).json()['state']=='running'
         row=client.get('/api/line-control/history').json()['items'][0]
         assert row['result']=='unknown' and row['confirmation']['actor']=='local-operator'
+
+
+def test_storage_maintenance_cannot_race_pending_control_feedback(tmp_path):
+    with TestClient(create_app(tmp_path/'evidence.db',False)) as client:
+        client.post('/api/line-control/simulation',json={'scenario':'delayed','delay_seconds':5,'timeout_seconds':5})
+        assert client.post('/api/line-control/stop').json()['state']=='pending'
+        response = client.post('/api/maintenance/workspace-backup')
+        assert response.status_code == 409 and '控制反馈' in response.json()['detail']
+        assert client.get('/api/state').json()['line_control']['state']=='pending'
+        client.app.state.station.line_control.close()
+        assert client.post('/api/maintenance/workspace-backup').status_code == 200
