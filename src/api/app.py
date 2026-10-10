@@ -241,7 +241,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def shutdown_owned_runtime(request: Request):
         token = os.environ.get('SPARK_APP_TOKEN', '')
         if not token or request.headers.get('origin') or not secrets.compare_digest(
-                request.headers.get('authorization', ''), 'Bearer '+token):
+                request.headers.get('x-spark-controller-token', '') if remote else request.headers.get('authorization', ''),
+                token if remote else 'Bearer '+token):
             raise HTTPException(403, '此操作只允许创建工作台的本机控制器执行。')
         # Python delivers the signal to the main thread on Windows too; lifespan
         # closes the owned model and evidence before uvicorn exits.

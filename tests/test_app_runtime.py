@@ -84,6 +84,7 @@ def test_remote_controller_retains_ownership_and_evidence(tmp_path, mode):
         assert key not in json.dumps(first)
         response = httpx.get(first['url']+'/api/health',headers={'Authorization':'Bearer '+key},trust_env=False)
         assert response.json()['instance']==first['instance']
+        assert httpx.post(first['url']+'/api/runtime/shutdown',headers={'Authorization':'Bearer '+key},trust_env=False).status_code==403
         with pytest.raises(ValueError,match='不同部署'):
             start(receipt,port,database,api_only=True)
         assert stop(receipt,port)['status']=='offline'
