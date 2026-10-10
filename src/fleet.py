@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 import asyncio
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -14,6 +15,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.remote_access import RemoteAccess
+from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,18 +50,16 @@ class FleetConfig(BaseModel):
         return self
 
 
-def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
+def create_fleet(config_path: Path, access: RemoteAccess, transport=None, registry_path: Path | None = None):
     config = FleetConfig.model_validate_json(config_path.read_text())
-    entries = {item.id: item for item in config.stations}
-    tokens = {}
-    for edge in entries.values():
-        token_path = Path(edge.token_file)
-        if not token_path.is_absolute():
-            token_path = config_path.parent / token_path
-        token = token_path.read_text().strip()
-        if not token.isascii() or not 32 <= len(token) <= 256 or any(c.isspace() for c in token):
-            raise ValueError(f'工位 {edge.id} 的访问密钥格式不正确')
-        tokens[edge.id] = token
+    def seeds():
+        for edge in config.stations:
+            token_path = Path(edge.token_file)
+            if not token_path.is_absolute():
+                token_path = config_path.parent / token_path
+            yield {'id': edge.id, 'name': edge.name, 'endpoint': edge.endpoint,
+                   'key': token_path.read_text().strip()}
+    registry = FleetRegistry(registry_path or config_path.with_suffix('.fleet.sqlite'), seeds())
 
     @asynccontextmanager
     async def lifespan(app):
@@ -72,33 +72,96 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[access.hostname, 'testserver', '127.0.0.1', 'localhost'])
     access.install(app, mode='fleet')
 
+    app.state.registry = registry
+
     def headers(edge):
-        return {'Authorization': 'Bearer ' + tokens[edge.id], 'X-Spark-Station-Id': edge.id}
+        return {'Authorization': 'Bearer ' + edge['key'], 'X-Spark-Station-Id': edge['id']}
+
+    async def probe(edge):
+        response = await app.state.client.get(edge['endpoint'] + '/api/state', headers=headers(edge), timeout=4)
+        if response.headers.get('x-spark-station-id') != edge['id']:
+            raise ValueError('边缘身份无法核验')
+        response.raise_for_status()
+        state = response.json()
+        if not isinstance(state, dict) or state.get('station', {}).get('id') != edge['id']:
+            raise ValueError('工位状态身份不匹配')
+        if not isinstance(state.get('alert'), dict) or not isinstance(state.get('frame_count'), int):
+            raise ValueError('边缘状态协议不完整')
+        return state
+
+    @app.get('/api/fleet/registry')
+    def inventory():
+        return {'stations': registry.stations(public=True)}
+
+    async def check_draft(draft):
+        previous = registry.get(draft.id)
+        if draft.key is None and previous is None:
+            raise HTTPException(422, '新增工位需要访问密钥')
+        edge = draft.model_dump()
+        edge['key'] = draft.key or previous['key']
+        try:
+            await probe(edge)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise HTTPException(422, '连接预检失败：检查地址、密钥与工位身份')
+        return {'ok': True, 'station_id': draft.id, 'checked_at': time.time()}
+
+    @app.post('/api/fleet/preflight')
+    async def preflight(draft: StationDraft):
+        return await check_draft(draft)
+
+    async def save(draft, creating=False):
+        previous = registry.get(draft.id)
+        if creating or previous is None or draft.endpoint != previous['endpoint'] or draft.key:
+            await check_draft(draft)
+        try:
+            return registry.save(draft, creating=creating)
+        except RegistryConflict as error:
+            raise HTTPException(409, str(error))
+        except ValueError as error:
+            raise HTTPException(422, str(error))
+
+    @app.post('/api/fleet/stations')
+    async def add_station(draft: StationDraft):
+        return await save(draft, creating=True)
+
+    @app.put('/api/fleet/stations/{station_id}')
+    async def edit_station(station_id: str, draft: StationDraft):
+        if draft.id != station_id:
+            raise HTTPException(422, '工位标识不可修改')
+        return await save(draft)
+
 
     @app.get('/api/fleet')
     async def fleet(request: Request):
         async def inspect(edge):
-            result = {'id': edge.id, 'name': edge.name, 'status': 'offline', 'error': '', 'state': None}
+            result = {key: edge[key] for key in ('id', 'name', 'enabled', 'revision')}
+            result.update(status='offline' if edge['enabled'] else 'disabled', error='', state=None,
+                          observed_at=None, queried_at=time.time())
+            if not edge['enabled']:
+                return result
+            started = time.monotonic()
             try:
-                response = await app.state.client.get(edge.endpoint + '/api/state', headers=headers(edge), timeout=4)
-                if response.headers.get('x-spark-station-id') != edge.id:
-                    raise ValueError('边缘身份无法核验')
-                response.raise_for_status()
-                state = response.json()
-                if state.get('station', {}).get('id') != edge.id:
-                    raise ValueError('工位状态身份不匹配')
-                result.update(status='online', state={key: state.get(key) for key in
-                    ('session', 'running', 'frame_count', 'capture_error', 'alert', 'line_control')})
-            except (httpx.HTTPError, ValueError, KeyError):
+                state = await probe(edge)
+                summary = {key: state.get(key) for key in
+                           ('session', 'running', 'frame_count', 'capture_error', 'alert', 'line_control', 'vision_runtime')}
+                model = state.get('model') or {}
+                summary['model'] = {key: model.get(key) for key in
+                                    ('name', 'connected', 'stale', 'checked_at', 'resources', 'resources_checked_at')}
+                result.update(status='online', state=summary, observed_at=time.time())
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
                 result['error'] = '边缘服务不可用或身份不匹配；未替代为正常状态'
+            result['latency_ms'] = round((time.monotonic() - started) * 1000)
             return result
-        return {'stations': await asyncio.gather(*(inspect(edge) for edge in entries.values()))}
+        return {'stations': await asyncio.gather(*(inspect(edge) for edge in registry.stations())),
+                'queried_at': time.time()}
 
     @app.api_route('/stations/{station_id}/api/{path:path}', methods=['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
     async def proxy(station_id: str, path: str, request: Request):
-        edge = entries.get(station_id)
+        edge = registry.get(station_id)
         if edge is None:
             raise HTTPException(404, '工位不存在')
+        if not edge['enabled']:
+            raise HTTPException(409, '工位已停用；边缘采集未受影响')
         if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):
             raise HTTPException(403, '该接口不允许通过集中入口调用')
         # Never forward user-controlled Host, Authorization, Cookie or Origin.
@@ -106,7 +169,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
         for key in ('content-type', 'accept'):
             if key in request.headers:
                 forwarded[key] = request.headers[key]
-        url = edge.endpoint + '/api/' + path
+        url = edge['endpoint'] + '/api/' + path
         query = request.url.query
         if query:
             url += '?' + query
@@ -116,7 +179,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
             response = await app.state.client.send(upstream, stream=True)
         except httpx.HTTPError:
             return JSONResponse({'detail': '工位连接中断。操作可能已送达，请核对状态后再决定是否重试。'}, status_code=502)
-        if response.headers.get('x-spark-station-id') != edge.id:
+        if response.headers.get('x-spark-station-id') != edge['id']:
             await response.aclose()
             return JSONResponse({'detail': '工位身份核验失败'}, status_code=502)
         selected = {key: value for key, value in response.headers.items()
@@ -129,7 +192,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
 
         @app.get('/stations/{station_id}/')
         def station_page(station_id: str):
-            if station_id not in entries:
+            if registry.get(station_id) is None:
                 raise HTTPException(404, '工位不存在')
             return FileResponse(ROOT / 'frontend/dist/index.html')
 

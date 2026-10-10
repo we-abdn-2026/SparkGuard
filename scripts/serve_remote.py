@@ -20,6 +20,7 @@ def main():
     parser.add_argument('--station-id', default='local')
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
+    parser.add_argument('--fleet-db', type=Path)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('端口必须在 1–65535 范围内')
@@ -36,7 +37,7 @@ def main():
         app = create_app(args.database, remote=access)
     else:
         from src.fleet import create_fleet
-        app = create_fleet(args.config, access)
+        app = create_fleet(args.config, access, registry_path=args.fleet_db)
     import uvicorn
     uvicorn.run(app, host=args.host, port=args.port, workers=1)
 

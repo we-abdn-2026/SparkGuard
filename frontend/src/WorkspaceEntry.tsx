@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { Activity, ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
+import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
 import App from "./App";
+import { FleetPage, control, type Station } from "./FleetPage";
 import { stationScope } from "./api";
 import "./styles.css";
 
@@ -9,31 +10,6 @@ type Access = {
   authenticated: boolean;
   station_id: string | null;
 };
-type Station = {
-  id: string;
-  name: string;
-  status: string;
-  error: string;
-  state: null | {
-    running: boolean;
-    frame_count: number;
-    capture_error: string;
-    alert: { active: boolean };
-    line_control?: { state: string };
-  };
-};
-
-async function control<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
-    method: body ? "POST" : "GET",
-    headers: body ? { "Content-Type": "application/json" } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.detail ?? "集中入口暂不可用");
-  return value as T;
-}
-
 export default function WorkspaceEntry() {
   const [access, setAccess] = useState<Access | null>(null);
   const [stations, setStations] = useState<Station[]>([]);
@@ -181,88 +157,7 @@ export default function WorkspaceEntry() {
               刷新工位
             </button>
           </div>
-          <div className="fleet-grid">
-            {stations.map((station) => (
-              <section className="panel" key={station.id}>
-                <div className="panel-heading">
-                  <h2>{station.name}</h2>
-                  <Activity size={20} />
-                </div>
-                <div className="fleet-card-body">
-                  <span
-                    className={`badge ${station.status === "online" && !error ? "green" : "orange"}`}
-                  >
-                    {error
-                      ? "状态过期"
-                      : station.status === "online"
-                        ? "边缘已连接"
-                        : "边缘不可用"}
-                  </span>
-                  <dl className="fact-list">
-                    <div>
-                      <dt>工位标识</dt>
-                      <dd>{station.id}</dd>
-                    </div>
-                    <div>
-                      <dt>采集状态</dt>
-                      <dd>
-                        {station.state
-                          ? station.state.running
-                            ? "监测中"
-                            : "已暂停"
-                          : "未知"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>已采样帧</dt>
-                      <dd>{station.state?.frame_count ?? "—"}</dd>
-                    </div>
-                    <div>
-                      <dt>告警</dt>
-                      <dd>
-                        {station.state
-                          ? station.state.alert.active
-                            ? "待处理"
-                            : "无活动告警"
-                          : "未知"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>模拟产线</dt>
-                      <dd>
-                        {!station.state
-                          ? "未知"
-                          : station.state.line_control?.state === "stopped"
-                            ? "已停线"
-                            : station.state?.line_control?.state === "unknown"
-                              ? "状态待确认"
-                              : station.state?.line_control?.state === "pending"
-                                ? "命令待反馈"
-                                : station.state?.line_control
-                                  ? "运行中"
-                                  : "未启用"}
-                      </dd>
-                    </div>
-                  </dl>
-                  {(station.error || station.state?.capture_error) && (
-                    <p className="notice small">
-                      {station.error || station.state?.capture_error}
-                    </p>
-                  )}
-                  <a
-                    className="button primary"
-                    href={`/stations/${station.id}/#monitor`}
-                  >
-                    进入工位
-                    <ArrowRight size={16} />
-                  </a>
-                </div>
-              </section>
-            ))}
-          </div>
-          <p className="muted small">
-            切换工位不会暂停采集。各工位的基线、模型配置、会话、草稿和证据互相隔离。
-          </p>
+          <FleetPage stations={stations} stale={!!error} refresh={refresh} />
         </>
       )}
     </main>
