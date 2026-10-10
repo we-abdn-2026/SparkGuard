@@ -40,6 +40,7 @@ def main():
             page.screenshot(path=str(args.output / name), full_page=True)
 
         page.goto(args.url + '/#settings')
+        page.get_by_role('tab', name='样本与回放', exact=True).click()
         expect(page.get_by_role('heading', name='样本管理与回放', exact=True)).to_be_visible()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         assert page.request.post(args.url + '/api/capture', data={'action': 'pause'}).ok
@@ -106,7 +107,7 @@ def main():
         page.wait_for_timeout(300)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         screenshot('monitor-mobile.png')
-        navigate('设置与演示')
+        navigate('采集与维护')
         expect(page.get_by_label('检测结果来源', exact=True)).to_have_value(result_id)
         page.route('**/api/inspection-results/' + result_id, lambda route: route.fulfill(
             status=400, content_type='application/json', body='{"detail":"读取测试：结果文件损坏"}'))

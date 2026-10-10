@@ -36,6 +36,7 @@ def main():
         page = browser.new_page(viewport={'width':1440, 'height':1100})
         errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/#settings')
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Dedicated workstation required'
         assert page.request.post(args.url + '/api/capture', data={'action':'pause'}).ok
         page.get_by_label('采集源', exact=True).select_option('video')
@@ -44,6 +45,7 @@ def main():
             page.get_by_role('button',name='连接采集源',exact=True).click()
         assert connected.value.ok
         page.goto(args.url + '/#models')
+        page.get_by_role('tab', name='视觉检测', exact=True).click()
         page.get_by_text('登记视觉模型目录', exact=True).click()
         page.get_by_label('视觉模型显示名称',exact=True).fill('公开图像视觉工程检查')
         page.get_by_label('视觉模型目录',exact=True).fill(str(args.model.resolve()))
@@ -101,6 +103,7 @@ def main():
             frozen = page.request.get(event_url).json()['event']
             assert frozen['payload']['snapshot']['inspection_source']['kind'] == 'local_visual'
             page.goto(args.url + '/#models')
+            page.get_by_role('tab', name='日常运行', exact=True).click()
             page.get_by_label('模型名称',exact=True).select_option(args.spark_model)
             page.get_by_text('连接与运行时设置',exact=True).click()
             page.get_by_label('本地服务',exact=True).fill(args.endpoint)

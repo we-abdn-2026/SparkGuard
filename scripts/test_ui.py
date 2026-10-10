@@ -32,6 +32,7 @@ def main() -> None:
                 page.get_by_role('button', name='打开导航', exact=True).click()
             page.get_by_role('navigation', name='主导航').get_by_role('button', name=name).click()
             page.get_by_role('heading', name=name, exact=True).wait_for()
+            if name == '采集与维护': page.get_by_role('tab', name='采集准备', exact=True).click()
 
         def screenshot(name):
             expect(page.locator('.toast')).to_have_count(0, timeout=6000)
@@ -56,7 +57,7 @@ def main() -> None:
         expect(frame_counter).to_have_text(str(frame + 1))
         page.get_by_role('button', name='开始监测', exact=True).click()
         page.wait_for_function("n => Number(document.querySelector('[data-testid=frame-count]')?.textContent) > n", arg=frame + 2)
-        navigate('设置与演示')
+        navigate('采集与维护')
         before = page.request.get(args.url + '/api/state').json()['frame_count']
         page.wait_for_timeout(1600)
         assert page.request.get(args.url + '/api/state').json()['frame_count'] > before
@@ -65,6 +66,8 @@ def main() -> None:
         expect(page.get_by_role('button', name='采样一帧', exact=True)).to_be_enabled()
         page.get_by_role('button', name='放大当前画面', exact=True).click()
         expect(page.get_by_role('dialog')).to_be_visible()
+        page.keyboard.press('Tab')
+        expect(page.get_by_role('link', name='保存当前显示图像', exact=True)).to_be_focused()
         page.keyboard.press('Tab')
         expect(page.get_by_role('button', name='关闭图像', exact=True)).to_be_focused()
         page.keyboard.press('Escape')
@@ -75,7 +78,8 @@ def main() -> None:
         page.locator('.metric').first.click()
         checks.append('capture, continuous backend sampling across navigation, pause, metric switching and accessible image modal')
 
-        navigate('设置与演示')
+        navigate('采集与维护')
+        page.locator('summary').filter(has_text='软件扰动演示').click()
         page.get_by_label('演示场景', exact=True).select_option('focus_change')
         page.get_by_role('button', name='应用演示场景', exact=True).click()
         expect(page.get_by_role('status').filter(has_text='演示场景已应用')).to_be_visible()
@@ -158,7 +162,7 @@ def main() -> None:
             checks.append('real local model inference against frozen incident')
 
         for name, filename in [('监测工作台', 'mobile.png'), ('事件复核', 'mobile-review.png'),
-                               ('基线与漂移', 'mobile-baseline.png'), ('设置与演示', 'mobile-settings.png')]:
+                               ('基线与漂移', 'mobile-baseline.png'), ('采集与维护', 'mobile-settings.png')]:
             page.set_viewport_size({'width': 390, 'height': 844})
             navigate(name)
             if name == '监测工作台':

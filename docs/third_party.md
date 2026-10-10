@@ -45,6 +45,8 @@ Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `fr
 
 ## 本地推理运行时
 
+交付界面的公开平台研究新增 Grafana、Open MCT 和 ThingsBoard，固定版本、实际访问位置及许可见 [UI 设计](ui-design.md)。仅借鉴信息组织，未复制实现或分发上游图片；ThingsBoard 当前研究版本为 BUSL-1.1 源码可见许可，不视为 Apache 开源版本。
+
 研究模型使用 [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b) 固定版本 `bc640142c66e1fdd12af0bd68f40445458f3869b` 的 `Qwen3-4B-Q4_K_M.gguf`；核对官方文件元数据、模型说明与 Apache-2.0 许可。官方 [ModelScope 镜像](https://modelscope.cn/models/Qwen/Qwen3-4B-GGUF) 固定 revision `8cca206c792af04f8d452368bd30b43ec18007f1`，文件大小 2497280256 bytes、SHA-256 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` 与官方 Hugging Face LFS 元数据一致。仅下载并调用该权重；未克隆仓库、复制模型实现或训练新模型，不分发权重。研究用途与操作见[复核评估](review-evaluation.md)，清单位于 `models/research-qwen3-4b.json`。
 
 通过 GitHub 直接读取 [ollama/ollama v0.40.2](https://github.com/ollama/ollama/tree/v0.40.2) 的 `LICENSE`、`docs/faq.mdx` 和 release 资产元数据；未克隆仓库或复制其实现。Ollama 为 MIT。独立安装脚本固定官方 `ollama-darwin.tgz` 大小 167473220 bytes 与 release 声明的 SHA-256 `e888b7637291ceb80b622c00ea067f62c86d9c50d419b3eb903032e4f1f8a4f6`，直接下载、校验并解包；归档内附带依赖许可随本地安装保留，不随源码包分发。服务配置参考官方 FAQ 的 `OLLAMA_HOST`、`OLLAMA_MODELS` 与 `OLLAMA_NO_CLOUD`；实际 Spark 模型由该版本的 llama.cpp runner 执行，不将归档包含 MLX 库视为已采用 MLX 推理。

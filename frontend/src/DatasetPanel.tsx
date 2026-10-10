@@ -160,7 +160,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
           </label>
           {!datasets.length && (
             <div className="empty-inline">
-              尚未导入数据集。清单格式见 docs/datasets.md。
+              尚未导入数据集。选择本机图像清单并导入，或从采集留存发布固定数据集。
             </div>
           )}
           {manifest && (

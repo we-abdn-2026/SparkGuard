@@ -3,7 +3,7 @@ import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
 import { Badge, Distribution, Panel, Trend } from "./components";
 import { api } from "./api";
 import type { Baseline, EvidenceEvent, State } from "./types";
-import { metrics, sourceLabels, qualityReasons } from "./types";
+import { metrics, metricDetails, sourceLabels, qualityReasons } from "./types";
 import type { Act } from "./MonitorPage";
 import { AlertEvidence } from "./AlertEvidence";
 
@@ -15,9 +15,23 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [versions, setVersions] = useState<EvidenceEvent<Baseline>[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<EvidenceEvent<Baseline>[]>("/baselines")
-      .then(setVersions)
-      .catch((e) => setError(e.message));
+    const controller = new AbortController();
+    api<EvidenceEvent<Baseline>[]>(
+      "/baselines",
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setVersions(data);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
   }, [s.session, s.baseline_generation]);
   const b = s.baseline,
     q = s.latest?.rule_report.metrics.image_quality;
@@ -105,7 +119,12 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </small>
             }
           >
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              role="region"
+              aria-label="基线与最新测量对照表"
+              tabIndex={0}
+            >
               <table className="comparison-table">
                 <thead>
                   <tr>
@@ -133,6 +152,8 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                           <button
                             className="table-metric"
                             onClick={() => setMetric(key)}
+                            aria-pressed={metric === key}
+                            title={metricDetails[key]?.description}
                           >
                             {label}
                           </button>
@@ -161,6 +182,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 </tbody>
               </table>
             </div>
+            <p className="table-scroll-hint">
+              左右滑动或聚焦表格后用方向键查看全部列。
+            </p>
             <p className="table-footnote">
               相对变化分母采用 max(基线均值, 1)。数值对照不等于统计显著性检验。
             </p>

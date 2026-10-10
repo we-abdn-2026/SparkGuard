@@ -63,6 +63,8 @@ def test_incident_review_export_and_reset(client):
 
 
 def test_validation_origin_and_model_failure(client):
+    assert client.post('/api/runtime/shutdown').status_code == 403
+    assert client.post('/api/runtime/shutdown', headers={'authorization': 'Bearer guessed'}).status_code == 403
     assert client.post('/api/scenario', json={'scenario': 'invented'}).status_code == 422
     assert client.post('/api/baseline', json={'count': 1}).status_code == 422
     assert client.post('/api/source', json={'mode': 'video', 'video': '/missing.mp4'}).status_code == 400

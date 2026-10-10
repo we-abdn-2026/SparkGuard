@@ -41,7 +41,9 @@ export function PathInput({
       undefined,
       controller.signal,
     )
-      .then(setListing)
+      .then((data) => {
+        if (!controller.signal.aborted) setListing(data);
+      })
       .catch((e) => {
         if (!controller.signal.aborted) setError(e.message);
       })

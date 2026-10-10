@@ -24,6 +24,7 @@ def main():
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/#settings')
+        page.get_by_role('tab', name='样本与回放', exact=True).click()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         assert page.request.post(args.url + '/api/capture', data={'action': 'pause'}).ok
         page.get_by_label('数据集清单路径', exact=True).fill(str(args.manifest.resolve()))

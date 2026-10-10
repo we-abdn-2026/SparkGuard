@@ -16,6 +16,8 @@
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
+- 安装与后台生命周期：`scripts/prepare_workstation.py`、`scripts/workstation.py`、`src/app_runtime.py`、`docs/quickstart.md`；实时认证控制器授予进程权限，历史 PID 不可接管，受管入口遇端口占用失败。
+- 操作引导与当前界面证据：`src/workflow.py`、`frontend/src/WorkflowGuide.tsx`、`docs/workflow.md`、`docs/screenshots.md`、`scripts/test_delivery_ui.py`；引导只读派生，不触发采样或推理；截图清单保留前端输入、采集版本和来源，历史截图不代表当前界面。
 - 工作台维护：`src/llm/tasks.py`、`src/storage.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；任务终态与重启中断保留，不自动重发；SQLite 在线快照，恢复只写新数据库，不覆盖原证据。
 - 采集与处理：`src/inspection/`、`src/pipeline.py`、`src/monitoring/`。
 - 采集预检与留存：`src/acquisition.py`、`frontend/src/AcquisitionPanel.tsx`、`docs/acquisition.md`；预览不计入监测，显式留存保存像素，发布不修改既有版本。
@@ -42,5 +44,6 @@
 - 后端：`python -m pytest tests -q`；前端：`npm run build --prefix frontend`、`npm run format:check --prefix frontend`。
 - 模型、浏览器与摄像头验证按 `docs/verification.md` 和 `docs/deployment.md` 执行，并说明实际硬件与范围。
 - React 构建产物由 FastAPI 同源托管，单 worker、仅 loopback。标签页共享工作站，切页和关闭浏览器不会暂停采集。默认合成演示不依赖模型；历史测试记录不能算作当前验证。
+- 前端改动须逐页／逐分区查看实际桌面与窄屏截图，检查文字与操作区内边距、换行、对齐及状态；功能通过和无横向溢出不能替代视觉检查。隔离回归入口 `scripts/test_workstation_ui.py`，截图与布局检查 `scripts/test_delivery_ui.py`。
 - 生成脚本会覆盖证据、PPT ；运行前检查目标，提交前审阅这些差异。
 - 实际参考外部代码时记录仓库、固定版本、文件、使用方式及许可，不以项目名称推定实现或授权。

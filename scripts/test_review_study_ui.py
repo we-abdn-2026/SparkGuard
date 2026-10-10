@@ -23,6 +23,7 @@ def main():
         page.goto(args.url+'/#evaluation')
         expect(page.get_by_role('heading', name='回放评估', exact=True)).to_be_visible()
         assert page.request.get(args.url+'/api/state').json()['source'] == 'synthetic', 'Dedicated workstation required'
+        page.locator('summary').filter(has_text='复核实验与人工评分').click()
         panel = page.locator('section').filter(has=page.get_by_role('heading', name='模型复核评估', exact=True))
         page.get_by_label('复核实验文件路径', exact=True).fill(str(args.study.resolve()))
         with page.expect_response('**/api/review-studies/import') as imported:

@@ -72,13 +72,15 @@ export function DiagnosticsPanel() {
             {info.environment.runtime_plan.guidance}
           </p>
           {info.environment.runtime_plan.install_url && (
-            <a
-              href={info.environment.runtime_plan.install_url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              官方运行时安装入口
-            </a>
+            <p>
+              <a
+                href={info.environment.runtime_plan.install_url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                官方运行时安装入口
+              </a>
+            </p>
           )}
           <details>
             <summary>视觉依赖与终端诊断</summary>
@@ -113,7 +115,7 @@ export function DiagnosticsPanel() {
         <button disabled={busy} onClick={() => void refresh()}>
           刷新环境检查
         </button>
-        <a href="/api/diagnostics" download>
+        <a className="button" href="/api/diagnostics" download>
           下载工作台诊断包
         </a>
       </div>

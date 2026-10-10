@@ -9,8 +9,59 @@ import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
 import { MaintenancePanel } from "./MaintenancePanel";
+import { WorkflowGuide } from "./WorkflowGuide";
+import { SectionTabs } from "./SectionTabs";
+import { useSessionValue } from "./useSessionValue";
 
-export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
+export function SettingsPage({
+  state: s,
+  act,
+  navigate,
+  requestedSection,
+}: {
+  state: State;
+  act: Act;
+  navigate: (page: string) => void;
+  requestedSection?: string;
+}) {
+  const sections = [
+    { id: "guide", title: "操作引导" },
+    { id: "capture", title: "采集准备" },
+    { id: "data", title: "样本与回放" },
+    { id: "maintenance", title: "证据与维护" },
+  ];
+  const [section, setSection] = useSessionValue("settings:section", "guide");
+  const requested = sections.some((item) => item.id === requestedSection)
+    ? requestedSection
+    : undefined;
+  const activeSection =
+    requested ??
+    (sections.some((item) => item.id === section) ? section : "guide");
+  useEffect(() => {
+    if (requested) setSection(requested);
+  }, [requested]);
+  const selectSection = (value: string) => {
+    setSection(value);
+    navigate(`settings/${value}`);
+  };
+  const descriptions: Record<string, { title: string; detail: string }> = {
+    guide: {
+      title: "从数据准备到证据归档",
+      detail: "按当前工作台状态衔接下一步，模型复核可选。",
+    },
+    capture: {
+      title: "连接输入，确认取景，再留存样本",
+      detail: "先连接数据源，再预览与留存；软件变化仅用于演示。",
+    },
+    data: {
+      title: "导入固定数据，建立可重复回放",
+      detail: "管理现有样本；需要跨批次组合时再展开编排。",
+    },
+    maintenance: {
+      title: "保存证据，维护本机工作空间",
+      detail: "先查看备份与保留范围，再执行维护。恢复只创建新副本。",
+    },
+  };
   const [mode, setMode] = useState(s.source),
     [device, setDevice] = useState(0),
     [video, setVideo] = useState("");
@@ -21,180 +72,253 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
     <>
       <div className="page-heading">
         <div>
-          <h1>设置与演示</h1>
-          <p>连接本地采集与推理服务，清晰标识每一份证据的来源。</p>
+          <h1>采集与维护</h1>
+          <p>管理数据输入、样本回放与证据存储。模型部署在本地模型页完成。</p>
         </div>
         <Badge>
           <ShieldCheck size={13} />
           本地工作站
         </Badge>
       </div>
-      <div className="settings-grid">
-        <Panel title="采集源" action={<Camera size={19} />}>
-          <p className="muted small">
-            连接后先在下方预检取景，再建立正常基线。未连接摄像头时可使用合成样本。
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(
-                "/source",
-                { mode, device, video },
-                "采集源已连接，请先预检取景，再建立正常基线。",
-              );
-            }}
-          >
-            <label>
-              采集源
-              <select
-                aria-label="采集源"
-                value={mode}
-                onChange={(e) => setMode(e.target.value)}
-              >
-                {mode === "dataset" && (
-                  <option value="dataset" disabled>
-                    数据集回放（由样本管理建立）
-                  </option>
-                )}
-                <option value="synthetic">合成演示 · PCB</option>
-                <option value="camera">本地摄像头</option>
-                <option value="video">本地视频</option>
-              </select>
-            </label>
-            {mode === "camera" && (
-              <label>
-                摄像头编号
-                <input
-                  type="number"
-                  min={0}
-                  max={16}
-                  value={device}
-                  onChange={(e) => setDevice(Number(e.target.value))}
-                />
-              </label>
-            )}
-            {mode === "video" && (
-              <PathInput
-                label="本地视频路径"
-                value={video}
-                onChange={setVideo}
-                placeholder="/path/to/inspection.mp4"
-              />
-            )}
-            <button type="submit" disabled={mode === "dataset"}>
-              <Camera size={15} />
-              连接采集源
-            </button>
-          </form>
-        </Panel>
-        <Panel title="扰动演示" action={<FlaskConical size={19} />}>
-          <p className="muted small">
-            软件扰动不改变设备参数。场景标签保留在证据中，不传给模型作为原因提示。
-          </p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(
-                "/scenario",
-                { scenario, intensity },
-                "演示场景已应用，下一帧开始生效。",
-              );
-            }}
-          >
-            <label>
-              演示场景
-              <select
-                aria-label="演示场景"
-                value={scenario}
-                onChange={(e) => setScenario(e.target.value)}
-              >
-                {Object.entries(scenarios).map(([key, value]) => (
-                  <option key={key} value={key}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              扰动强度{" "}
-              <span className="range-value">
-                {Math.round(intensity * 100)}%
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step=".1"
-                value={intensity}
-                onChange={(e) => setIntensity(Number(e.target.value))}
-              />
-            </label>
-            {s.replay && (
-              <p className="muted small">
-                固定回放期间禁止叠加扰动，请先切换采集源。
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={
-                !!s.replay || s.inspection_source.kind === "local_visual"
-              }
-            >
-              <FlaskConical size={15} />
-              应用演示场景
-            </button>
-          </form>
-        </Panel>
-        <AcquisitionPanel state={s} act={act} />
-        <CompositionPanel state={s} />
-        <DatasetPanel state={s} act={act} />
-        <Panel title="本地模型" action={<Cpu size={19} />}>
-          <p className="muted">
-            在模型管理页准备、运行和维护复核模型，连接或重载视觉检测模型。
-          </p>
-          <a className="button" href="#models">
-            <Cpu size={15} />
-            管理本地模型
-          </a>
-        </Panel>
-        <Panel title="证据与运行边界" action={<ShieldCheck size={19} />}>
-          <dl className="fact-list">
-            <div>
-              <dt>数据存储</dt>
-              <dd>当前工作台设备</dd>
-            </div>
-            <div>
-              <dt>证据内容</dt>
-              <dd>图像指标、事件与人工记录</dd>
-            </div>
-            <div>
-              <dt>模型输入</dt>
-              <dd>结构化文本指标</dd>
-            </div>
-            <div>
-              <dt>执行权限</dt>
-              <dd>仅人工核验</dd>
-            </div>
-          </dl>
-          <p className="muted">
-            导出当前会话的测量、事件和核验记录。超过 1,000
-            条记录时，导出包会明确标识截断。
-          </p>
-          <a className="button" href="/api/export" download>
-            <Download size={15} />
-            导出会话证据
-          </a>
-          <div className="boundary-note">
-            <ShieldCheck size={18} />
-            <p>
-              模型假设不能替代现场核验。
-              <br />
-              <span>不自动停线、放行或剔除。</span>
-            </p>
-          </div>
-        </Panel>
-        <MaintenancePanel />
+      <SectionTabs
+        id="settings"
+        label="工作空间分区"
+        items={sections}
+        value={activeSection}
+        onChange={selectSection}
+      />
+      <div className="section-context">
+        <h2>{descriptions[activeSection].title}</h2>
+        <p>{descriptions[activeSection].detail}</p>
       </div>
+      <section
+        role="tabpanel"
+        id="settings-panel-guide"
+        aria-labelledby="settings-tab-guide"
+        hidden={activeSection !== "guide"}
+      >
+        <WorkflowGuide state={s} navigate={navigate} />
+      </section>
+      <section
+        role="tabpanel"
+        id="settings-panel-capture"
+        aria-labelledby="settings-tab-capture"
+        hidden={activeSection !== "capture"}
+      >
+        <div className="capture-layout">
+          <div className="capture-preview">
+            <AcquisitionPanel state={s} act={act} />
+          </div>
+          <aside className="capture-controls">
+            <Panel title="采集源" action={<Camera size={19} />}>
+              <p className="muted small">
+                连接后先在预检区检查取景，再建立正常基线。未连接摄像头时可使用合成样本。
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act(
+                    "/source",
+                    { mode, device, video },
+                    "采集源已连接，请先预检取景，再建立正常基线。",
+                  );
+                }}
+              >
+                <label>
+                  采集源
+                  <select
+                    aria-label="采集源"
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value)}
+                  >
+                    {mode === "dataset" && (
+                      <option value="dataset" disabled>
+                        数据集回放（由样本管理建立）
+                      </option>
+                    )}
+                    <option value="synthetic">合成演示 · PCB</option>
+                    <option value="camera">本地摄像头</option>
+                    <option value="video">本地视频</option>
+                  </select>
+                </label>
+                {mode === "camera" && (
+                  <label>
+                    摄像头编号
+                    <input
+                      type="number"
+                      min={0}
+                      max={16}
+                      value={device}
+                      onChange={(e) => setDevice(Number(e.target.value))}
+                    />
+                  </label>
+                )}
+                {mode === "video" && (
+                  <PathInput
+                    label="本地视频路径"
+                    value={video}
+                    onChange={setVideo}
+                    placeholder="/path/to/inspection.mp4"
+                  />
+                )}
+                <button type="submit" disabled={mode === "dataset"}>
+                  <Camera size={15} />
+                  连接采集源
+                </button>
+              </form>
+            </Panel>
+            <details
+              className="settings-disclosure"
+              open={s.scenario !== "none"}
+            >
+              <summary>
+                软件扰动演示{" "}
+                <span>
+                  {s.scenario === "none"
+                    ? "未应用扰动，按需展开"
+                    : `已应用：${scenarios[s.scenario]}`}
+                </span>
+              </summary>
+              <Panel title="扰动演示" action={<FlaskConical size={19} />}>
+                <p className="muted small">
+                  软件扰动不改变设备参数。场景标签保留在证据中，不传给模型作为原因提示。
+                </p>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(
+                      "/scenario",
+                      { scenario, intensity },
+                      "演示场景已应用，下一帧开始生效。",
+                    );
+                  }}
+                >
+                  <label>
+                    演示场景
+                    <select
+                      aria-label="演示场景"
+                      value={scenario}
+                      onChange={(e) => setScenario(e.target.value)}
+                    >
+                      {Object.entries(scenarios).map(([key, value]) => (
+                        <option key={key} value={key}>
+                          {value}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    扰动强度{" "}
+                    <span className="range-value">
+                      {Math.round(intensity * 100)}%
+                    </span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step=".1"
+                      value={intensity}
+                      onChange={(e) => setIntensity(Number(e.target.value))}
+                    />
+                  </label>
+                  {s.replay && (
+                    <p className="muted small">
+                      固定回放期间禁止叠加扰动，请先切换采集源。
+                    </p>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={
+                      !!s.replay || s.inspection_source.kind === "local_visual"
+                    }
+                  >
+                    <FlaskConical size={15} />
+                    应用演示场景
+                  </button>
+                </form>
+              </Panel>
+            </details>
+            <div className="notice small">
+              预览不计入监测。确认取景后前往基线页采集正常参考，再开始监测。
+            </div>
+            <button onClick={() => navigate("baseline")}>前往基线与漂移</button>
+          </aside>
+        </div>
+      </section>
+      <section
+        role="tabpanel"
+        id="settings-panel-data"
+        aria-labelledby="settings-tab-data"
+        hidden={activeSection !== "data"}
+      >
+        <div className="data-workspace">
+          <DatasetPanel state={s} act={act} />
+          <details className="settings-disclosure">
+            <summary>
+              跨批次数据集编排 <span>组合已留存样本，发布新的固定数据集</span>
+            </summary>
+            <CompositionPanel state={s} />
+          </details>
+        </div>
+      </section>
+      <section
+        role="tabpanel"
+        id="settings-panel-maintenance"
+        aria-labelledby="settings-tab-maintenance"
+        hidden={activeSection !== "maintenance"}
+      >
+        <div className="maintenance-layout">
+          <div>
+            <MaintenancePanel />
+          </div>
+          <aside className="maintenance-context">
+            <Panel title="证据与运行边界" action={<ShieldCheck size={19} />}>
+              <dl className="fact-list">
+                <div>
+                  <dt>数据存储</dt>
+                  <dd>当前工作台设备</dd>
+                </div>
+                <div>
+                  <dt>证据内容</dt>
+                  <dd>图像指标、事件与人工记录</dd>
+                </div>
+                <div>
+                  <dt>模型输入</dt>
+                  <dd>结构化文本指标</dd>
+                </div>
+                <div>
+                  <dt>执行权限</dt>
+                  <dd>仅人工核验</dd>
+                </div>
+              </dl>
+              <p className="muted">
+                导出当前会话的完整测量、事件和核验记录，文件内保留数据来源与失败记录。
+              </p>
+              <a className="button" href="/api/export" download>
+                <Download size={15} />
+                导出会话证据
+              </a>
+              <div className="boundary-note">
+                <ShieldCheck size={18} />
+                <p>
+                  模型假设不能替代现场核验。
+                  <br />
+                  <span>不自动停线、放行或剔除。</span>
+                </p>
+              </div>
+            </Panel>
+            <Panel title="本地模型" action={<Cpu size={19} />}>
+              <p className="muted">
+                在模型管理页准备、运行和维护复核模型，连接或重载视觉检测模型。
+              </p>
+              <a className="button" href="#models">
+                <Cpu size={15} />
+                管理本地模型
+              </a>
+            </Panel>
+          </aside>
+        </div>
+      </section>
     </>
   );
 }

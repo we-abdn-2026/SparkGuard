@@ -519,5 +519,20 @@ export const metrics: Record<string, string> = {
   contrast: "对比度",
   noise_level: "噪声代理",
 };
+export const metricDetails: Record<
+  string,
+  { unit: string; description: string }
+> = {
+  sharpness: {
+    unit: "相对量",
+    description: "灰度拉普拉斯方差；不是清晰度百分比",
+  },
+  brightness: { unit: "灰度", description: "平均灰度，取值 0–255" },
+  contrast: { unit: "灰度", description: "灰度标准差" },
+  noise_level: {
+    unit: "灰度",
+    description: "高频残差标准差，包含图像纹理影响",
+  },
+};
 export const stamp = (value: number) =>
   new Date(value * 1000).toLocaleTimeString("zh-CN", { hour12: false });

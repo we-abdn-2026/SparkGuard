@@ -8,6 +8,9 @@ import sqlite3
 import time
 import json
 import re
+import secrets
+import signal
+import threading
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -28,6 +31,7 @@ from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 from src.diagnostics import workstation_diagnostics
+from src.workflow import operating_workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -213,7 +217,19 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "0.3.0"}
+        return {"status": "ok", "version": "0.3.0", "instance": os.environ.get('SPARK_APP_INSTANCE')}
+
+    @app.post('/api/runtime/shutdown')
+    def shutdown_owned_runtime(request: Request):
+        token = os.environ.get('SPARK_APP_TOKEN', '')
+        if not token or request.headers.get('origin') or not secrets.compare_digest(
+                request.headers.get('authorization', ''), 'Bearer '+token):
+            raise HTTPException(403, '此操作只允许创建工作台的本机控制器执行。')
+        # Python delivers the signal to the main thread on Windows too; lifespan
+        # closes the owned model and evidence before uvicorn exits.
+        timer = threading.Timer(.2, lambda: signal.raise_signal(signal.SIGTERM))
+        timer.daemon = True; timer.start()
+        return {'status': 'stopping'}
 
     @app.get("/api/state")
     def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
@@ -463,6 +479,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def diagnostics(request: Request):
         return JSONResponse(workstation_diagnostics(station(request)),
                             headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
+
+    @app.get('/api/workflow')
+    def workflow(request: Request):
+        return operating_workflow(station(request))
 
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):

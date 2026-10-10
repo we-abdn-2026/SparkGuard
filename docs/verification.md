@@ -1,5 +1,25 @@
 # 验证记录
 
+## 模型布局复查 — 2026-10-10
+
+复查发现部署面板的模型资产未使用统一外层缩进，且复用任务记录样式导致标题贴边、来源折叠分隔不一致。现改为独立资产卡片，区分“当前配置”与实际运行状态。独立 Chrome 检查桌面／390px 的标题缩进、卡片间隔、标题／状态不重叠及来源展开，完整引导回归、前端构建与格式检查通过；截图清单已重新采集。
+
+该修复不等于模型页或全站已完成视觉重设计。上一轮主要为交互补齐与局部可视化修整，功能和无横向溢出检查不能代替版式、间距及操作路径审阅。
+
+## 对外文档与截图 — 2026-10-10
+
+当前精选 React 截图及浏览器清单纳入 `artifacts/delivery-ui/`，说明见[截图索引](screenshots.md)。实际浏览器检查包括六页桌面／390px、四个设置分区、操作引导、人工记录、完整导出、失败重试、草稿、趋势键盘定位和冻结图像焦点。监测与事件截图使用明确标记的软件失焦，未调用模型或摄像头；代表截图已实际查看。
+
+README、操作手册和专项文档路径按当前页面同步，历史测量日期继续保留；未经确认的冲刺截止日期不再作为当前要求。PPT、打包脚本及历史提交材料本轮不更新。
+
+## 交付交互与服务管理 — 2026-10-10
+
+macOS arm64／Python 3.12／Chrome，隔离合成数据库：受管控制器实际子进程启动、重复启动、重启与正常关闭，过期记录、未知服务及错误凭据拒绝通过。操作引导为只读，人工记录与完整导出不依赖语言模型。
+
+后端全量 429 项通过，前端构建和格式检查通过。`scripts/test_delivery_ui.py` 检查六页面及四个设置分区的桌面／390px 布局、失败重试、草稿、键盘图表定位、冻结图像和弹窗焦点；`test_operations_ui.py`、`test_ui.py`、`test_dataset_ui.py`、`test_acquisition_ui.py` 分别检查维护、主流程、固定回放和采集留存，均通过。记录在 `artifacts/delivery-visual-ui-final/`、`delivery-operations-ui/`、`delivery-main-ui/`、`delivery-replay-ui/`、`delivery-acquisition-ui/`。部分代表截图已实际审阅；不把程序无溢出检查视作所有目标设备人工验收。
+
+本轮没有新的真实模型效果、物理摄像头、性能或断网评估。此前八小时合成长测进程已中断，旧报告停留 `running`，不计通过，不覆盖旧证据。受管后台入口是新的进程管理能力，不证明该旧长测已完成。
+
 ## 工作空间交互优化 — 2026-10-10
 
 macOS arm64／Python 3.12／Chrome，隔离合成工作台：事件草稿跨轮询、切页和刷新保留，跨事件不串写，人工保存及清空、同步缩放、本机路径浏览、桌面和 390px 布局、维护操作与 SQLite 下载通过。API 专项 10 项通过，React 构建通过。浏览器记录在 `artifacts/ui-refinements-interaction-v3/`；未调用语言模型、打开相机或开展效果实验。
@@ -27,7 +47,7 @@ PCB4 部署阈值仍为 13.790014266967773，原封存摘要 `c05231368afe8a3d04
 - 人工三维配对展示、待配对分母、第五候选、固定请求参数和满规模评分容量已覆盖。全部真实人工评分仍为空、整体 `accepted=false`；UI 评分／写失败是单独明确夹具，不算真人质量证据。历史 PCB3 原 study／report 摘要实测不变，当前实验重新统计摘要也不变。
 - Chrome 实际导入真实五方法报告、下载报告与匿名卡、待评展示、评分保存失败后重试、部分保存、原版本保留、刷新与读取失败恢复；桌面和 390px 截图已查看，配对指标逐项排列且无文档横向溢出或页面异常。日常合成工作台另做浏览器回归。最终专项在 `artifacts/ui-p1-independent-review-final/`，回归在 `artifacts/ui-p1-workbench-regression/`，真实实验在 `artifacts/p1-review-independent/experiment-metal/run/`；详见[复核结果](review-evaluation.md)与[视觉验收](vision-acceptance.md)。这些本机目录不入源码包。
 - 首轮模型调用被沙箱 Metal 限制全部失败，原失败包保留；新开发目录在允许 GPU 的环境运行，不混入成功结果。11436 服务正常关闭，receipt 为 `stopped`，端口已关闭；日常 8501／11435 健康。启动前拒绝源码不匹配或已消费题库，失败／中断关闭自有服务的路径有专项验证。
-- 8 小时合成采集／API 长测在独立 8504 实例后台运行，封存 revision `640ec8ccb48cc90f01d4ec9da81e3e615a428599`，研发改动不进入该实例。报告 `artifacts/p1-soak-8h/report.json` 持续写入；运行中不算通过。该负载不含真实视觉、模型或摄像头，也没有覆盖 CI、磁盘不足、保留策略及备份恢复，见[长测范围](soak.md)。
+- 当时启动的 8 小时合成采集／API 长测使用独立 8504 实例，封存 revision `640ec8ccb48cc90f01d4ec9da81e3e615a428599`，研发改动不进入该实例。原报告 `artifacts/p1-soak-8h/report.json` 保留最后一次心跳，未产生完整终态；不能因历史 `running` 字段计通过。该负载不含真实视觉、模型或摄像头，也没有覆盖 CI、磁盘不足、保留策略及备份恢复，见[长测范围](soak.md)。
 
 ## 用户模型维护闭环 — 2026-10-10
 
@@ -307,3 +327,18 @@ An earlier low-signal trial completed model calls before this gate was added; it
 Engineering prototype and submission draft available. **Not a final competition-ready or factory-validated release.**
 
 Before submission, follow `docs/submission.md` and `ROADMAP.md`. Do not present placeholders, synthetic cases, failed thinking calls or low-signal camera frames as completed field validation.
+
+## 模型页任务布局
+
+在 macOS arm64、Python 3.12 与 Chrome 上，前端构建、格式检查以及隔离浏览器检查通过：`artifacts/layout-model-pass2/` 覆盖四个模型分区、1440px／390px 布局、候选草稿与当前配置区分、忙碌进度／取消和故障跨分区显示；`artifacts/layout-operations-pass2/` 覆盖配置失败、操作记录持久化、视觉登记失败、诊断下载和证据维护。实际审阅日常运行及部署截图。忙碌与故障布局使用明确的显示夹具，不计真实模型调用；本次未做效果实验或跨平台真实部署。
+
+## 历史帧联动与面板边界
+
+`artifacts/layout-monitor-final2/` 的隔离 Chrome 检查通过，前端构建和格式检查通过。选中帧同步指标、观测与质检，原始事件图像保持冻结；未留存像素和异常周期后续测量不会替换为当前／初始图像。实际合成失焦后追加光照变化，确认后续测量关联原事件且不显示错误帧像素。事件查询与详情故障均可见并能重试，复核入口定位对应事件。模型全部分区在桌面／390px 检查文本、链接、状态标签与操作区边界；修复环境帮助、视觉状态和同步缩放贴边。截图逐分区审阅；检查不调用语言模型或摄像头。
+
+
+## 任务布局与导航收尾
+
+本次前端构建、格式检查及后端全量 **429 项**通过。隔离主流程、采集留存、固定回放与编排回归位于 `artifacts/layout-regression2/`；评估复测位于 `artifacts/layout-evaluation-pass3/`，维护专项位于 `artifacts/layout-operations-final/`。这些流程检查配置失败、图像身份、标签隔离、重复回放、备份恢复和归档，未启动语言模型或摄像头。
+
+最终截图与布局检查来自 `artifacts/layout-public-final2/`：六页桌面／390px、模型和工作空间全部分区、历史帧窄屏、展开的软件演示／编排／复核实验，分区深链接、刷新和浏览器历史、事件查询及详情重试。实际文字范围须保留 12px 面板边界，模型直接内容须至少 16px；可横向滚动的表格独立验证键盘滚动，终端日志独立滚动。修复环境帮助、视觉状态、同步缩放说明与窄屏趋势文字贴边，并移除固定日期和无效源码路径提示。逐分区审阅桌面与窄屏截图，精选图及前端输入摘要同步至 `artifacts/delivery-ui/`。效果实验、真实模型跨平台部署与现场数据仍不在本次检查范围。

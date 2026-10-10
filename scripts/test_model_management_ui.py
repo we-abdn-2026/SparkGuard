@@ -83,6 +83,7 @@ def main():
                         page.wait_for_timeout(100)
                     raise RuntimeError('Model operation did not complete')
                 def click_operation(label):
+                    page.get_by_role("tab", name="模型部署" if label == "下载并准备模型" else "日常运行", exact=True).click()
                     with page.expect_response(lambda response: response.request.method=='POST' and '/api/model/' in response.url) as submitted:
                         page.get_by_role('button',name=label,exact=True).click()
                     assert submitted.value.ok,submitted.value.text()
@@ -134,6 +135,7 @@ def main():
                 checks.append('UI owned startup, live health and bounded logs; capture advances while starting')
                 # Page preparation uses real cached official bytes, not a download mock.
                 click_operation('下载并准备模型')
+                page.get_by_role('tab',name='日常运行',exact=True).click()
                 expect(page.get_by_role('button', name='推理自检', exact=True)).to_be_enabled(timeout=90000)
                 assert page.request.get(url+'/api/state').json()['model']['deployment']['ready']
                 click_operation('推理自检')
@@ -153,6 +155,7 @@ def main():
                 expect(page.get_by_role('button', name='推理自检', exact=True)).to_be_enabled(timeout=180000)
                 assert page.request.get(url+'/api/state').json()['model']['pid']!=old_pid
                 checks.append('UI cached preparation, real structured self-check, owned candidate import, verified switch, rollback and restart')
+                page.locator('summary').filter(has_text='运行策略与自动恢复').click()
                 page.get_by_label('运行方案', exact=True).select_option('resource')
                 page.get_by_role('button', name='保存运行策略', exact=True).click()
                 expect(page.get_by_role('button', name='保存运行策略', exact=True)).to_be_disabled()

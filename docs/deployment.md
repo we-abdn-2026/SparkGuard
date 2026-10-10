@@ -16,6 +16,8 @@ Windows 笔记本；约 32GB 内存；RTX 5060 Laptop 8GB。Python 3.12.14、Oll
 
 ## 启动独立 React 工作台
 
+首次准备、受管后台启停及独立演示空间见[安装与日常启动](quickstart.md)。`scripts/workstation.py` 在三平台共用控制器和实际子进程所有权，不从旧 PID 恢复控制权；手工前台入口继续可用。
+
 Python 3.12、Node.js 22.12+。依照 README 创建虚拟环境、安装 `requirements-lock.txt`，然后执行：
 
 ```sh

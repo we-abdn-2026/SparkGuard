@@ -166,7 +166,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
           刷新报告
         </button>
       </div>
-      <ReviewStudyPanel />
       <Panel title="评估会话" action={<BarChart3 size={19} />}>
         <div className="evaluation-body">
           <label>
@@ -195,8 +194,11 @@ export function EvaluationPage({ state: s }: { state: State }) {
           {loading && <p role="status">正在读取回放证据…</p>}
           {!runs.length && !error && (
             <div className="empty-state">
-              <p>暂无回放会话。先在“设置与演示”导入数据集并建立回放。</p>
-              <a className="button" href="#settings">
+              <p>
+                暂无回放会话。先在“采集与维护 →
+                样本与回放”导入数据集并建立回放。
+              </p>
+              <a className="button" href="#settings/data">
                 进入样本管理
               </a>
             </div>
@@ -333,7 +335,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
             </Panel>
             <Panel title="规则观测与原因标签">
               <div className="evaluation-body">
-                <div className="evaluation-table-wrap">
+                <div
+                  className="evaluation-table-wrap"
+                  role="region"
+                  aria-label="评估结果表格"
+                  tabIndex={0}
+                >
                   <table className="evaluation-table evaluation-matrix">
                     <caption>行：原因标签 · 列：规则观测</caption>
                     <thead>
@@ -377,7 +384,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
           </div>
           <Panel title="按批次与数据来源核对">
             <div className="evaluation-body">
-              <div className="evaluation-table-wrap">
+              <div
+                className="evaluation-table-wrap"
+                role="region"
+                aria-label="评估结果表格"
+                tabIndex={0}
+              >
                 <table className="evaluation-table">
                   <thead>
                     <tr>
@@ -484,7 +496,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
               </div>
               <div className="evaluation-samples">
                 <div>
-                  <div className="evaluation-table-wrap">
+                  <div
+                    className="evaluation-table-wrap"
+                    role="region"
+                    aria-label="评估结果表格"
+                    tabIndex={0}
+                  >
                     <table className="evaluation-table">
                       <thead>
                         <tr>
@@ -667,7 +684,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
                           : "含演示检测，不比较缺陷判定"}{" "}
                         · 规则观测变化 {comparison.rule_changes}
                       </p>
-                      <div className="evaluation-table-wrap">
+                      <div
+                        className="evaluation-table-wrap"
+                        role="region"
+                        aria-label="评估结果表格"
+                        tabIndex={0}
+                      >
                         <table className="evaluation-table">
                           <caption>
                             共同已运行样本的计数 · 对比请求时的证据快照
@@ -725,7 +747,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         />
                         只显示变化样本
                       </label>
-                      <div className="evaluation-table-wrap">
+                      <div
+                        className="evaluation-table-wrap"
+                        role="region"
+                        aria-label="评估结果表格"
+                        tabIndex={0}
+                      >
                         <table className="evaluation-table">
                           <thead>
                             <tr>
@@ -786,6 +813,12 @@ export function EvaluationPage({ state: s }: { state: State }) {
           </Panel>
         </>
       )}
+      <details className="settings-disclosure">
+        <summary>
+          复核实验与人工评分 <span>导入已有研究报告，独立核对模型复核结果</span>
+        </summary>
+        <ReviewStudyPanel />
+      </details>
     </>
   );
 }
