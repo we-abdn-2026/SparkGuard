@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { api, apiUrl } from "./api";
 import { Panel } from "./components";
 
 interface Diagnostic {
@@ -115,7 +115,7 @@ export function DiagnosticsPanel() {
         <button disabled={busy} onClick={() => void refresh()}>
           刷新环境检查
         </button>
-        <a className="button" href="/api/diagnostics" download>
+        <a className="button" href={apiUrl("/api/diagnostics")} download>
           下载工作台诊断包
         </a>
       </div>

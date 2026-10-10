@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Panel } from "./components";
-import { api, downloadBackup } from "./api";
+import { api, downloadBackup, apiUrl } from "./api";
 
 interface StorageInfo {
   database_bytes: number;
@@ -247,7 +247,7 @@ export function MaintenancePanel() {
             {item.error ? (
               <span role="alert">{item.error}</span>
             ) : (
-              <a href={`/api/maintenance/archives/${item.id}`}>
+              <a href={apiUrl(`/api/maintenance/archives/${item.id}`)}>
                 下载归档 ·{" "}
                 {item.created
                   ? new Date(item.created * 1000).toLocaleString("zh-CN")

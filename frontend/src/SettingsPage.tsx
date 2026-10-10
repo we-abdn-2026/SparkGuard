@@ -1,3 +1,4 @@
+import { apiUrl } from "./api";
 import { useEffect, useState } from "react";
 import { PathInput } from "./PathInput";
 import { Camera, FlaskConical, Cpu, Download, ShieldCheck } from "lucide-react";
@@ -294,7 +295,7 @@ export function SettingsPage({
               <p className="muted">
                 导出当前会话的完整测量、事件和核验记录，文件内保留数据来源与失败记录。
               </p>
-              <a className="button" href="/api/export" download>
+              <a className="button" href={apiUrl("/api/export")} download>
                 <Download size={15} />
                 导出会话证据
               </a>

@@ -35,7 +35,17 @@ const pages = [
   { id: "models", name: "本地模型", sub: "Models", icon: Cpu },
   { id: "settings", name: "采集与维护", sub: "Workspace", icon: Settings2 },
 ];
-export default function App() {
+export default function App({
+  stationName,
+  remoteMode = false,
+  fleetMode = false,
+  logout,
+}: {
+  stationName?: string;
+  remoteMode?: boolean;
+  fleetMode?: boolean;
+  logout?: () => Promise<void>;
+}) {
   const initial = location.hash.slice(1);
   const [route, setRoute] = useState(
     pages.some((p) => p.id === initial.split("/")[0]) ? initial : "monitor",
@@ -182,17 +192,31 @@ export default function App() {
           </span>
         </a>
         <div className="workspace-label">
-          工作空间 <span>LOCAL</span>
+          工作空间 <span>{remoteMode ? "EDGE" : "LOCAL"}</span>
         </div>
         <div className="station-switch">
           <span className="station-icon">
             <Activity size={18} />
           </span>
           <div>
-            视觉质检工位<small>单工位 · 旁路复核</small>
+            {stationName || state?.station?.name || "视觉质检工位"}
+            <small>{remoteMode ? "边缘工位" : "本机工位"} · 视觉监测</small>
           </div>
           <ChevronRight size={14} />
         </div>
+        {fleetMode && (
+          <a className="fleet-back" href="/">
+            返回工位总览
+          </a>
+        )}
+        {remoteMode && logout && (
+          <button
+            className="fleet-back"
+            onClick={() => void logout().catch((e) => setError(e.message))}
+          >
+            退出登录
+          </button>
+        )}
         <div className="nav-label">WORKSPACE</div>
         <nav aria-label="主导航">
           {pages.map((p) => (
@@ -217,7 +241,7 @@ export default function App() {
                   ? "连接中断"
                   : !state
                     ? "正在连接"
-                    : "本地运行 · 数据留在本机"}
+                    : "边缘运行 · 数据保留在工位"}
               </small>
             </span>
             <ArrowUpRight size={14} />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PathInput } from "./PathInput";
 import { Database, Download, RefreshCw } from "lucide-react";
-import { api } from "./api";
+import { api, apiUrl } from "./api";
 import { Badge, ImageView, Panel } from "./components";
 import type { DatasetManifest, DatasetSummary, State } from "./types";
 import { defectLabels } from "./types";
@@ -379,7 +379,11 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                 >
                   {s.running ? "暂停回放" : "连续回放"}
                 </button>
-                <a className="button" href="/api/replay/export" download>
+                <a
+                  className="button"
+                  href={apiUrl("/api/replay/export")}
+                  download
+                >
                   <Download size={14} />
                   导出回放结果
                 </a>
@@ -412,7 +416,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
               {run && (
                 <a
                   className="button"
-                  href={`/api/sessions/${run}/replay`}
+                  href={apiUrl(`/api/sessions/${run}/replay`)}
                   download
                 >
                   <Download size={14} />

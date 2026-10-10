@@ -1,3 +1,10 @@
+export const stationScope =
+  location.pathname.match(/^\/stations\/[a-z][a-z0-9-]*\//)?.[0].slice(0, -1) ??
+  "";
+export function apiUrl(path: string) {
+  return path.startsWith("/api/") ? `${stationScope}${path}` : path;
+}
+
 async function request<T>(
   path: string,
   method: string,
@@ -18,7 +25,7 @@ async function request<T>(
     method === "GET" ? 15000 : 90000,
   );
   try {
-    const response = await fetch(`/api${path}`, {
+    const response = await fetch(apiUrl(`/api${path}`), {
       method,
       signal: controller.signal,
       headers:

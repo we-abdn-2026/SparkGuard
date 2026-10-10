@@ -1530,11 +1530,13 @@ ul {
 @media (max-width: 740px) {
   .sidebar {
     transform: translateX(-100%);
+    visibility: hidden;
     width: 230px;
     transition: transform 0.2s;
   }
   .menu-open .sidebar {
     transform: translateX(0);
+    visibility: visible;
   }
   .workspace {
     margin-left: 0;
@@ -2776,4 +2778,51 @@ input[type="range"] {
 
 .panel > .boundary-note {
   padding: 16px 18px;
+}
+
+.fleet-shell {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 40px 32px;
+}
+.fleet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 20px;
+}
+.fleet-card-body {
+  padding: 20px;
+}
+.fleet-card-body .fact-list {
+  margin: 16px 0 24px;
+}
+.fleet-card-body .button {
+  display: inline-flex;
+}
+.fleet-toolbar {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  margin: 24px 0;
+  flex-wrap: wrap;
+}
+.remote-login {
+  max-width: 540px;
+  margin: 32px auto;
+}
+.fleet-back {
+  display: block;
+  margin: 8px 20px 14px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 12px;
+}
+.fleet-shell .notice button {
+  margin-left: 12px;
+}
+@media (max-width: 600px) {
+  .fleet-shell {
+    padding: 24px 16px;
+  }
 }

@@ -1,0 +1,28 @@
+services:
+  gateway:
+    build: ..
+    command: ["fleet", "--host", "0.0.0.0", "--origin", "${SPARK_PUBLIC_ORIGIN:-http://127.0.0.1:8505}", "--token-file", "/run/secrets/gateway_key", "--config", "/app/config/fleet.example.json"]
+    ports: ["127.0.0.1:${SPARK_FLEET_PORT:-8505}:8501"]
+    secrets: [gateway_key, edge_a_key, edge_b_key]
+    restart: unless-stopped
+  edge-a:
+    build: ..
+    command: ["edge", "--host", "0.0.0.0", "--origin", "http://edge-a:8501", "--station-id", "pcb-a", "--token-file", "/run/secrets/edge_a_key", "--database", "/app/data/evidence.db"]
+    environment: {SPARK_STATION_NAME: "PCB 工位 A"}
+    volumes: ["edge_a:/app/data"]
+    secrets: [edge_a_key]
+    restart: unless-stopped
+  edge-b:
+    build: ..
+    command: ["edge", "--host", "0.0.0.0", "--origin", "http://edge-b:8501", "--station-id", "pcb-b", "--token-file", "/run/secrets/edge_b_key", "--database", "/app/data/evidence.db"]
+    environment: {SPARK_STATION_NAME: "PCB 工位 B"}
+    volumes: ["edge_b:/app/data"]
+    secrets: [edge_b_key]
+    restart: unless-stopped
+volumes:
+  edge_a:
+  edge_b:
+secrets:
+  gateway_key: {file: ./secrets/gateway.key}
+  edge_a_key: {file: ./secrets/edge-a.key}
+  edge_b_key: {file: ./secrets/edge-b.key}

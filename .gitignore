@@ -67,6 +67,7 @@ config/*.local.*
 !/artifacts/device-camera.json
 !/artifacts/ui-test.json
 /artifacts/screenshots/*
+!/artifacts/delivery-ui/
 /artifacts/delivery-ui/*
 !/artifacts/delivery-ui/report.json
 !/artifacts/delivery-ui/monitor.png
@@ -82,3 +83,6 @@ node_modules/
 # Local asset coordination files
 /models/**/*.lock
 /runtime/**/*.lock
+
+# Deployment credentials
+/deploy/secrets/

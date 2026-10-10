@@ -145,6 +145,7 @@ export interface ModelPolicy {
   auto_restart: boolean;
 }
 export interface State {
+  station?: { id: string; name: string };
   maintenance_busy?: boolean;
   vision_management_error: string;
   history_token: string;

@@ -4,7 +4,7 @@
 
 面向视觉调试、设备维护与质量工程人员，持续观测成像质量、画面位置和检测结果的变化，通过本地 Spark-X2.5 组织原因假设与核验步骤，形成从异常观测到人工记录、证据留存的完整流程。
 
-当前为单机工程原型，默认合成演示无需摄像头或模型。系统仅提供旁路观测与人工复核，不执行停线、放行或剔除；公开数据与软件扰动不代表现场效果验收。
+当前为工程原型，支持独立边缘工位与集中远程入口，默认合成演示无需摄像头或模型。系统仅提供旁路观测与人工复核，不执行停线、放行或剔除；公开数据与软件扰动不代表现场效果验收。
 
 ![监测工作台：合成图像上的软件失焦演示](artifacts/delivery-ui/monitor.png)
 
@@ -19,6 +19,7 @@
 | 检测接入 | 参考残差演示、上游结果文件接入、可选 PaDiM 独立进程推理；缺失、失败及超时明确留存 |
 | 本地模型 | 官方 Spark 1.7B／4B 准备、校验、启停、自检、切换与回滚；视觉配方版本维护及诊断 |
 | 事件复核 | 冻结图像与测量事实、异步模型假设、操作员记录及人工核验；保留错误、冲突和证据不足 |
+| 多工位与远程 | 独立边缘工位登记、状态总览、认证访问、身份核对及按工位隔离的操作与证据 |
 | 证据维护 | 跨会话查询、分页筛选、完整 JSON 导出、归档、备份与新目录恢复 |
 
 ## 架构
@@ -34,7 +35,7 @@ flowchart LR
     F --> G[历史查询与导出]
 ```
 
-前端采用 React、TypeScript、Vite 与 Recharts，由 FastAPI 同源托管。采集和模型任务运行于后端设备，关闭浏览器不会停止采集。应用采用单 worker，仅监听本机 loopback；不提供多工位或远程管理。
+前端采用 React、TypeScript、Vite 与 Recharts，由 FastAPI 同源托管。采集和模型任务运行于后端设备，关闭浏览器不会停止采集。每个边缘工作台采用单 worker，独立持有采集、模型与证据；集中入口通过认证代理访问多个工位。默认本机入口仅监听 loopback，远程部署须显式配置密钥和服务来源。
 
 视觉链路使用 OpenCV，可选 ResNet18／PaDiM。Spark 通过 Ollama 在本机推理，仅接收结构化文本指标与操作员记录，不直接读取图像。默认 **Spark-X2.5-1.7B Q4_K_M**，可选 **4B Q4_K_M**；官方文件固定版本并核验 SHA-256，推理上下文为 **4096 tokens**。
 
@@ -78,7 +79,7 @@ README 首图展示合成样本上的软件失焦；[窄屏监测界面](artifac
 | 安装与使用 | [安装、后台启停与离线准备](docs/quickstart.md) · [操作手册](docs/workflow.md) · [监测界面](#监测界面) |
 | 采集与数据 | [预检与留存](docs/acquisition.md) · [固定回放](docs/datasets.md) · [跨批次编排](docs/composition.md) |
 | 监测与检测 | [基线与告警](docs/reliability.md) · [上游质检结果](docs/inspection-results.md) · [PaDiM 检测](docs/visual-detector.md) · [视觉接入](docs/vision-validation.md) |
-| 部署与维护 | [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
+| 部署与维护 | [多工位与远程部署](docs/remote-workstations.md) · [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
 | 研发与证据 | [公开数据](docs/public-data.md) · [视觉研发协议](docs/vision-acceptance.md) · [回放评估](docs/evaluation.md) · [复核研究](docs/review-evaluation.md) · [长测范围](docs/soak.md) · [验证记录](docs/verification.md) |
 | 项目说明 | [开发计划](ROADMAP.md) · [界面设计与参考来源](docs/ui-design.md) · [仓库约定](docs/repository.md) · [第三方组件](docs/third_party.md) |
 
