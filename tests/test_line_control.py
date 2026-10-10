@@ -147,3 +147,123 @@ def test_api_synthetic_rule_stop_export_and_manual_reset(tmp_path):
         assert any(e['kind']=='line_command' for e in events)
         assert any(e['kind']=='line_feedback' for e in events)
         assert client.post('/api/line-control/policy',json={**enabled(),'adapter':'plc'}).status_code==422
+
+
+@pytest.mark.parametrize('scenario', ['delayed','rejected','timeout','disconnected'])
+def test_bounded_simulated_feedback_and_durable_confirmation(tmp_path, scenario):
+    import time
+    store=EvidenceStore(tmp_path/'evidence.db');control=LineControl(store,'s')
+    control.configure_simulation({'scenario':scenario,'delay_seconds':.1,'timeout_seconds':.2})
+    response=control.manual_stop(frame(1),'alice')
+    assert response['state']=='pending'  # Async feedback never blocks sampling's lock.
+    control.worker.join(2)
+    history=control.history()['items'][0]
+    assert history['command']['actor']=='alice'
+    assert history['command']['simulation']['scenario']==scenario
+    if scenario=='delayed':
+        assert control.snapshot()['state']=='stopped' and history['result']=='succeeded'
+    else:
+        assert control.snapshot()['state']=='unknown' and history['result']=='unknown'
+        command=control.snapshot()['last_command']['id']
+        control.confirm('已人工检查模拟状态','stopped','bob')
+        assert control.snapshot()['state']=='stopped'
+        assert control.snapshot()['last_command']['id']==command
+        history=control.history()['items'][0]
+        assert history['result']=='unknown' and history['confirmation']['actor']=='bob'
+        assert len(store.all_events('s','line_command'))==1
+    restarted=LineControl(store,'s2')
+    assert restarted.snapshot()['simulation']['scenario']=='normal'
+    assert not restarted.snapshot()['policy']['enabled']
+    restored_history = restarted.history()['items'][0]
+    assert restored_history['id']==history['id']
+    assert restored_history['feedback']==history['feedback'] and restored_history['confirmation']==history['confirmation']
+
+
+def test_pending_shutdown_preserves_unknown_without_late_success(tmp_path):
+    store=EvidenceStore(tmp_path/'evidence.db');control=LineControl(store,'s')
+    control.configure_simulation({'scenario':'delayed','delay_seconds':5,'timeout_seconds':5})
+    control.manual_stop(frame(1))
+    with pytest.raises(RuntimeError,match='待反馈'):
+        control.configure_simulation({'scenario':'normal'})
+    control.close()
+    assert not control.worker.is_alive()
+    assert control.snapshot()['state']=='unknown'
+    assert control.history()['items'][0]['result']=='unknown'
+    assert not store.all_events('s','line_feedback')
+
+
+def test_history_pagination_tied_times_and_legacy_migration(tmp_path, monkeypatch):
+    store=EvidenceStore(tmp_path/'evidence.db'); control=LineControl(store,'s')
+    monkeypatch.setattr('src.line_control.time.time',lambda:123.)
+    for _ in range(4):
+        control.manual_stop(frame(1));control.reset('检查后人工复位')
+    first=control.history(limit=3);second=control.history(first['next_cursor'],3);third=control.history(second['next_cursor'],3)
+    ids=[row['id'] for page in (first,second,third) for row in page['items']]
+    assert len(ids)==8 and len(set(ids))==8
+    with store.connect() as db:
+        db.execute('DROP TABLE line_commands')
+    restored=LineControl(store,'s2')
+    assert all(row['result']=='succeeded' for row in restored.history()['items'])
+
+
+def test_delay_leaves_sampling_available_and_api_confirmation(tmp_path, monkeypatch):
+    import threading
+    import time
+    with TestClient(create_app(tmp_path/'evidence.db',False)) as client:
+        adapter = client.app.state.station.line_control.adapter
+        entered, release = threading.Event(), threading.Event()
+        execute = adapter.execute
+        def held(command_id, action):
+            entered.set()
+            if not release.wait(5): raise TimeoutError('test release missing')
+            return {'command_id':command_id,'state':'stopped' if action=='stop' else 'running','simulated':True,'acknowledged':True}
+        monkeypatch.setattr(adapter,'execute',held)
+        client.post('/api/line-control/simulation',json={'scenario':'delayed','delay_seconds':1,'timeout_seconds':2})
+        try:
+            assert client.post('/api/line-control/stop').json()['state']=='pending'
+            assert entered.wait(1)
+            assert client.post('/api/capture',json={'action':'sample'}).status_code==200
+            assert client.get('/api/state').json()['line_control']['state']=='pending'
+        finally:
+            release.set()
+            client.app.state.station.line_control.worker.join(2)
+        assert client.get('/api/state').json()['line_control']['state']=='stopped'
+        client.post('/api/line-control/reset',json={'note':'人工复位'})
+        client.app.state.station.line_control.worker.join(2)
+        monkeypatch.setattr(adapter,'execute',execute)
+        client.post('/api/line-control/simulation',json={'scenario':'disconnected'})
+        client.post('/api/line-control/stop')
+        client.app.state.station.line_control.worker.join(2)
+        assert client.get('/api/state').json()['line_control']['state']=='unknown'
+        assert client.post('/api/line-control/confirm',json={'state':'running','note':'已核对模拟运行状态'}).json()['state']=='running'
+        row=client.get('/api/line-control/history').json()['items'][0]
+        assert row['result']=='unknown' and row['confirmation']['actor']=='local-operator'
+
+
+def test_storage_maintenance_cannot_race_pending_control_feedback(tmp_path):
+    with TestClient(create_app(tmp_path/'evidence.db',False)) as client:
+        client.post('/api/line-control/simulation',json={'scenario':'delayed','delay_seconds':5,'timeout_seconds':5})
+        assert client.post('/api/line-control/stop').json()['state']=='pending'
+        response = client.post('/api/maintenance/workspace-backup')
+        assert response.status_code == 409 and '控制反馈' in response.json()['detail']
+        assert client.get('/api/state').json()['line_control']['state']=='pending'
+        client.app.state.station.line_control.close()
+        assert client.post('/api/maintenance/workspace-backup').status_code == 200
+
+
+def test_control_shutdown_storage_failure_still_closes_models_and_capture(tmp_path, monkeypatch):
+    from src.api.service import Workstation
+    station = Workstation(tmp_path/'evidence.db')
+    closed = []
+    close_models, close_monitor = station.models.close, station.monitor.close
+    def fail_control(): raise sqlite3.OperationalError('control journal full')
+    def models():
+        closed.append('models'); close_models()
+    def monitor():
+        closed.append('monitor'); close_monitor()
+    monkeypatch.setattr(station.line_control,'close',fail_control)
+    monkeypatch.setattr(station.models,'close',models)
+    monkeypatch.setattr(station.monitor,'close',monitor)
+    with pytest.raises(sqlite3.OperationalError,match='journal full'):
+        station.close()
+    assert closed == ['models','monitor'] and station.stop.is_set()

@@ -119,13 +119,13 @@ def permitted(role, method, path):
         return True
     if role == 'admin':
         return True
-    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry')):
+    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry', '/api/fleet/jobs', '/api/fleet/assets')):
         return False
     if method in ('GET', 'HEAD', 'OPTIONS'):
         return True
     if role != 'operator':
         return False
     return bool(route in ('/api/capture', '/api/baseline', '/api/replay', '/api/acquisition/preview')
-                or re.fullmatch(r'/api/line-control/(stop|reset)', route)
+                or re.fullmatch(r'/api/line-control/(stop|reset|confirm)', route)
                 or re.fullmatch(r'/api/sessions/[^/]+/incidents/\d+/(assessment|review)', route)
                 or re.fullmatch(r'/api/acquisition/batches(?:/[^/]+/(?:samples(?:/[^/]+)?|publish))?', route))

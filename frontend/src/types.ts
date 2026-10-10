@@ -147,6 +147,11 @@ export interface ModelPolicy {
 export interface State {
   line_control?: {
     adapter: "simulator";
+    simulation: {
+      scenario: string;
+      delay_seconds: number;
+      timeout_seconds: number;
+    };
     physical_connected: false;
     state: "running" | "stopped" | "pending" | "unknown";
     streak: number;

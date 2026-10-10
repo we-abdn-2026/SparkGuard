@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
 import App from "./App";
+import { FleetModelPanel } from "./FleetModelPanel";
 import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
 import { stationScope } from "./api";
@@ -181,10 +182,10 @@ export default function WorkspaceEntry() {
               刷新工位
             </button>
           </div>
-          {access.account_login && (
+          {
             <div className="fleet-toolbar">
               <span className="muted">
-                {access.user?.username} ·{" "}
+                {access.user?.username ?? "兼容密钥登录"} ·{" "}
                 {
                   {
                     viewer: "查看权限",
@@ -193,7 +194,7 @@ export default function WorkspaceEntry() {
                   }[access.user?.role ?? "admin"]
                 }
               </span>
-              {access.user?.role === "admin" && (
+              {(!access.user || access.user.role === "admin") && (
                 <div className="fleet-actions">
                   <button
                     onClick={() => setTab("stations")}
@@ -201,17 +202,28 @@ export default function WorkspaceEntry() {
                   >
                     工位总览
                   </button>
+                  {access.account_login && (
+                    <button
+                      onClick={() => setTab("accounts")}
+                      aria-pressed={tab === "accounts"}
+                    >
+                      账号与操作记录
+                    </button>
+                  )}
                   <button
-                    onClick={() => setTab("accounts")}
-                    aria-pressed={tab === "accounts"}
+                    onClick={() => setTab("models")}
+                    aria-pressed={tab === "models"}
                   >
-                    账号与操作记录
+                    集中模型维护
                   </button>
                 </div>
               )}
             </div>
-          )}
-          {tab === "accounts" && access.user?.role === "admin" ? (
+          }
+          {tab === "models" &&
+          (!access.user || access.user.role === "admin") ? (
+            <FleetModelPanel stations={stations} />
+          ) : tab === "accounts" && access.user?.role === "admin" ? (
             <RemoteAdminPanel />
           ) : (
             <FleetPage

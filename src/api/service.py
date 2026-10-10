@@ -75,8 +75,9 @@ class Workstation:
     def begin_maintenance(self):
         with self.lock:
             if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                    self.vision_frame is not None or self.monitor.pending is not None or self.models.operation):
-                raise RuntimeError('请先暂停采集并等待其他保存、加载、复核或模型任务结束，再执行存储维护')
+                    self.vision_frame is not None or self.monitor.pending is not None or self.models.operation or
+                    self.line_control.snapshot()['state'] == 'pending'):
+                raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
             self.maintenance_busy = True
 
     def end_maintenance(self):
@@ -399,7 +400,10 @@ class Workstation:
     def close(self):
         self.stop.set()
         try:
-            self.models.close()
+            try:
+                self.line_control.close()
+            finally:
+                self.models.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)

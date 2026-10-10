@@ -15,7 +15,7 @@
 
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
-- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。
+- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。模拟故障独立线程等待、不持采集锁，关闭保存未知；命令历史按索引游标分页，人工确认不改写原反馈或发送新命令。
 - 远程账号与审计：`src/remote_identity.py`、`src/remote_access.py`、`frontend/src/RemoteAdminPanel.tsx`；个人角色由后端逐请求授权，账号变更撤销会话，服务密钥与浏览器账号隔离；先写审计再执行，不保存请求正文，HTTP 接受不冒充异步终态，未知结果不自动重发。
 - 多工位与远程：`src/fleet.py`、`src/remote_access.py`、`frontend/src/WorkspaceEntry.tsx`、`scripts/serve_remote.py`、`docs/remote-workstations.md`；每工位独立证据／模型，身份核对先于执行，写操作不自动重试，浏览器草稿按工位隔离。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
@@ -36,6 +36,7 @@
 - 回放评估：`src/evaluation.py`、`docs/evaluation.md`；标签只用于离线核对，缺失与证据不足保留分母，代理／合成／真实采集须明确标识。
 - 用户模型管理：`src/llm/management.py`、`src/llm/runtime.py`、`frontend/src/ModelPage.tsx`；`src/llm/deployment.py` 统一平台能力与运行时发现，`preparation.py` 管理官方文件续传和原子发布，`validation.py` 负责真实推理切换门；`policy.py` 定义有界策略，自动恢复禁止接管外部服务或重发复核；前端消费后端计划；CLI 与页面共用进程所有权，禁止从历史 PID 接管／停止外部服务；配置随数据库隔离，健康探测与部署任务不持锁阻塞采集。
 - 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
+- 集中模型维护：`src/fleet_jobs.py`、`src/fleet_maintenance.py`、`frontend/src/FleetModelPanel.tsx`；逐工位意图先留存，任务身份核验，不自动重发；登记变更不转移旧任务，未知结果须人工核对。`src/inspection/transfer.py` 有界传输完整视觉配方，核验包摘要和原资产身份，登记不自动启用。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
 - 历史与空间维护：`src/workspace.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；分页／关联查询不截断，归档先逐项核验再释放，当前会话受保护；受管 ZIP 与 SQLite 快照范围不同，恢复只写新目录，关闭模型自动动作，不含外部运行时和语言模型缓存。
 - 视觉资产维护与研发部署：`src/inspection/catalog.py`、`deployment_assets.py`、`release_deployment.py`；原部署 v1 与封存适配 v2 独立，保留阈值、ROI、统计与封存身份，不消费最终图像；加载检查源码与依赖版本，运行版本禁止修复／卸载，受损及回收副本保留。共用诊断入口：`src/diagnostics.py`、`scripts/diagnose_workstation.py`。
