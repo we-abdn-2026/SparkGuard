@@ -75,10 +75,12 @@ class FleetJobs:
             self.write(db, record)
         return record
 
-    def listing(self, before=None, limit=30):
+    def listing(self, before=None, limit=30, attention=False):
         with self.registry.connect() as db:
             raw = db.execute(
-                'SELECT record,rowid FROM fleet_jobs WHERE rowid < ? ORDER BY rowid DESC LIMIT ?',
+                'SELECT record,rowid FROM fleet_jobs WHERE rowid < ? ' +
+                ("AND status IN ('queued','sending','running','unknown','failed','interrupted') " if attention else '') +
+                'ORDER BY rowid DESC LIMIT ?',
                 (before or 2**63-1, limit+1)).fetchall()
             rows = [json.loads(row[0]) for row in raw]
         return {'items':rows[:limit], 'next_cursor':raw[limit-1][1] if len(rows)>limit else None}

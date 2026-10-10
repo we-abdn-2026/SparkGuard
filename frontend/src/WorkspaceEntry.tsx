@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
 import App from "./App";
 import { FleetModelPanel } from "./FleetModelPanel";
+import { FleetGuide } from "./FleetGuide";
+import { FleetInbox } from "./FleetInbox";
 import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
 import { stationScope } from "./api";
@@ -73,7 +75,17 @@ export default function WorkspaceEntry() {
       <div className="page-heading">
         <div>
           <div className="eyebrow">SPARK GUARD</div>
-          <h1>{access?.authenticated ? "工位总览" : "连接工作空间"}</h1>
+          <h1>
+            {access?.authenticated
+              ? ({
+                  stations: "工位总览",
+                  models: "集中模型维护",
+                  accounts: "账号与操作记录",
+                  guide: "部署与操作引导",
+                  inbox: "集中异常与待办",
+                }[tab] ?? "工位总览")
+              : "连接工作空间"}
+          </h1>
           <p>
             {access?.authenticated
               ? "查看边缘状态，进入独立工位处理采集、模型与证据。"
@@ -194,7 +206,7 @@ export default function WorkspaceEntry() {
                   }[access.user?.role ?? "admin"]
                 }
               </span>
-              {(!access.user || access.user.role === "admin") && (
+              {
                 <div className="fleet-actions">
                   <button
                     onClick={() => setTab("stations")}
@@ -202,7 +214,13 @@ export default function WorkspaceEntry() {
                   >
                     工位总览
                   </button>
-                  {access.account_login && (
+                  <button
+                    onClick={() => setTab("inbox")}
+                    aria-pressed={tab === "inbox"}
+                  >
+                    集中异常与待办
+                  </button>
+                  {access.account_login && access.user?.role === "admin" && (
                     <button
                       onClick={() => setTab("accounts")}
                       aria-pressed={tab === "accounts"}
@@ -210,18 +228,40 @@ export default function WorkspaceEntry() {
                       账号与操作记录
                     </button>
                   )}
+                  {(!access.user || access.user.role === "admin") && (
+                    <button
+                      onClick={() => setTab("models")}
+                      aria-pressed={tab === "models"}
+                    >
+                      集中模型维护
+                    </button>
+                  )}
                   <button
-                    onClick={() => setTab("models")}
-                    aria-pressed={tab === "models"}
+                    onClick={() => setTab("guide")}
+                    aria-pressed={tab === "guide"}
                   >
-                    集中模型维护
+                    部署与操作引导
                   </button>
                 </div>
-              )}
+              }
             </div>
           }
-          {tab === "models" &&
-          (!access.user || access.user.role === "admin") ? (
+          {tab === "inbox" ? (
+            <FleetInbox
+              stations={stations}
+              stale={!!error}
+              canManage={!access.user || access.user.role === "admin"}
+              open={setTab}
+            />
+          ) : tab === "guide" ? (
+            <FleetGuide
+              stations={stations}
+              stale={!!error}
+              accountLogin={!!access.account_login}
+              open={setTab}
+            />
+          ) : tab === "models" &&
+            (!access.user || access.user.role === "admin") ? (
             <FleetModelPanel stations={stations} />
           ) : tab === "accounts" && access.user?.role === "admin" ? (
             <RemoteAdminPanel />

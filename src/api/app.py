@@ -818,6 +818,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def sessions(request: Request, limit: int = Query(default=30, ge=1, le=100), offset: int = Query(default=0, ge=0)):
         return station(request).monitor.store.sessions(limit, offset)
 
+    @app.get('/api/inbox')
+    def inbox(request: Request, limit: int = Query(default=20, ge=1, le=50), before: int | None = Query(default=None, ge=1)):
+        return station(request).monitor.store.pending_incidents(limit, before)
+
     @app.get("/api/sessions/{session}/incidents")
     def incidents(session: str, request: Request, limit: int = Query(default=200, ge=1, le=200),
                   before: int | None = Query(default=None, ge=1), status: Literal['all', 'pending', 'done'] = 'all',
