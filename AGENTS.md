@@ -37,6 +37,8 @@
 - 用户模型管理：`src/llm/management.py`、`src/llm/runtime.py`、`frontend/src/ModelPage.tsx`；`src/llm/deployment.py` 统一平台能力与运行时发现，`preparation.py` 管理官方文件续传和原子发布，`validation.py` 负责真实推理切换门；`policy.py` 定义有界策略，自动恢复禁止接管外部服务或重发复核；前端消费后端计划；CLI 与页面共用进程所有权，禁止从历史 PID 接管／停止外部服务；配置随数据库隔离，健康探测与部署任务不持锁阻塞采集。
 - 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
 - 集中模型维护：`src/fleet_jobs.py`、`src/fleet_maintenance.py`、`frontend/src/FleetModelPanel.tsx`；逐工位意图先留存，任务身份核验，不自动重发；登记变更不转移旧任务，未知结果须人工核对。`src/inspection/transfer.py` 有界传输完整视觉配方，核验包摘要和原资产身份，登记不自动启用。
+- 多工位工作流：`src/fleet_demo.py`、`scripts/check_remote_deployment.py`、`frontend/src/FleetGuide.tsx`；隔离账号／端口／数据，受管身份核验，部分启动失败仅回收本次控制器，不自动启动模型。`src/fleet_inbox.py`、`frontend/src/FleetInbox.tsx` 汇总活动数据库全部会话待人工记录事件，按工位分页并直达原始会话证据，离线和归档范围明确。
+- 集中恢复与发布：`src/fleet_backup.py`、`src/fleet_operations.py`、`src/fleet_releases.py`；运维包含凭据、独立 SQLite 在线快照，恢复仅新目录、全部工位停用和发布暂停，不含边缘证据与集中视觉配方。发布先预检、单工位试运行和人工确认，再显式分批；失败／未知暂停，不重发，回退保存的原模型并核验当前身份。视觉只登记不启用，边缘切换前核验预期选择。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
 - 历史与空间维护：`src/workspace.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；分页／关联查询不截断，归档先逐项核验再释放，当前会话受保护；受管 ZIP 与 SQLite 快照范围不同，恢复只写新目录，关闭模型自动动作，不含外部运行时和语言模型缓存。
 - 视觉资产维护与研发部署：`src/inspection/catalog.py`、`deployment_assets.py`、`release_deployment.py`；原部署 v1 与封存适配 v2 独立，保留阈值、ROI、统计与封存身份，不消费最终图像；加载检查源码与依赖版本，运行版本禁止修复／卸载，受损及回收副本保留。共用诊断入口：`src/diagnostics.py`、`scripts/diagnose_workstation.py`。

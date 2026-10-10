@@ -43,7 +43,7 @@ class FleetJobs:
             raise ValueError('维护任务不存在')
         return json.loads(row[0])
 
-    def create(self, request, actor):
+    def create(self, request, actor, release=None, expected=None):
         ids = list(dict.fromkeys(request.stations))
         if len(ids) != len(request.stations):
             raise ValueError('同一请求不可重复选择工位')
@@ -57,12 +57,16 @@ class FleetJobs:
                     raise ValueError('目标工位不存在或已停用')
                 if station_id in busy:
                     raise ValueError('目标工位仍有进行中或结果待核对的维护任务')
+                if expected and row['revision']!=expected[station_id]['revision']:
+                    raise ValueError('工位登记在预检后变化')
                 edges.append(dict(row))
             jobs = []
             for edge in edges:
                 record = {'id': uuid.uuid4().hex, 'station_id':edge['id'], 'station_revision':edge['revision'],
                           'action':request.action, 'target':request.target, 'actor':actor, 'created':time.time(),
                           'status':'queued', 'message':'等待发送', 'edge_task_id':None, 'finished':None}
+                if release: record.update(release_id=release[0],release_stage=release[1])
+                if expected: record['expected_name']=expected[edge['id']].get('name')
                 self.write(db, record)
                 jobs.append(record)
         return jobs

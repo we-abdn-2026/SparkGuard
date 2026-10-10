@@ -34,6 +34,10 @@ def inspect_database(path, kind):
                 record=json.loads(row[3])
                 if (record.get('id'),record.get('station_id'),record.get('status'))!=tuple(row[:3]):
                     raise ValueError('维护记录身份不一致')
+            if 'fleet_releases' in tables:
+                for row in db.execute('SELECT id,record FROM fleet_releases'):
+                    record=json.loads(row[1])
+                    if record.get('id')!=row[0] or not isinstance(record.get('stages'),list): raise ValueError('发布记录身份不一致')
         else:
             if not db.execute("SELECT 1 FROM users WHERE enabled=1 AND role='admin'").fetchone():
                 raise ValueError('账号库缺少启用管理员')
@@ -116,6 +120,10 @@ def restore_fleet(source, destination):
                         for row in db.execute("SELECT record FROM fleet_jobs WHERE status IN ('queued','sending','running')").fetchall():
                             record=json.loads(row[0]); record.update(status='interrupted' if record['status']=='queued' else 'unknown',message='从备份恢复；人工核对原工位，不自动重发',finished=time.time())
                             db.execute('UPDATE fleet_jobs SET status=?,record=? WHERE id=?',(record['status'],json.dumps(record,ensure_ascii=False),record['id']))
+                        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fleet_releases'").fetchone():
+                            for row in db.execute('SELECT id,record FROM fleet_releases').fetchall():
+                                record=json.loads(row[1]); record.update(status='paused',restart_interrupted=True,message='发布计划从备份恢复；所有工位停用，不自动推进或重发')
+                                db.execute('UPDATE fleet_releases SET record=? WHERE id=?',(json.dumps(record,ensure_ascii=False),row[0]))
                 if 'accounts.sqlite' in names:
                     with closing(sqlite3.connect(root/'accounts.sqlite')) as db:
                         with db: db.execute("UPDATE access_audit SET result='unknown_after_restore' WHERE result='intent'")

@@ -72,6 +72,7 @@ class AssetRemovalCommand(BaseModel):
 class ModelTarget(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: Literal['spark-drift:1.7b-q4', 'spark-drift:4b-q4'] | None = None
+    expected_name: Literal['spark-drift:1.7b-q4', 'spark-drift:4b-q4'] | None = None
 
 
 class ReviewStudyImport(BaseModel):
@@ -914,6 +915,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
         manager = station(request).models
         with manager.lock:
+            if command and command.expected_name and manager.name!=command.expected_name:
+                raise HTTPException(409,'当前模型已变化；未执行发布操作，请核对原工位')
             manager.launch(action, command.name if command else None)
             return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
 

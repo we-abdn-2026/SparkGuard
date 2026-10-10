@@ -3236,3 +3236,44 @@ input[type="range"] {
   flex-shrink: 0;
   margin-top: 3px;
 }
+.fleet-release-selection {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.fleet-release-list {
+  margin: 18px;
+  display: grid;
+  gap: 18px;
+}
+.fleet-release-list article {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 0;
+}
+.fleet-release-list .panel-heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.fleet-release-list h3 {
+  margin: 0 0 8px;
+}
+.fleet-release-body {
+  padding: 18px;
+}
+.fleet-release-body .fleet-actions {
+  margin: 18px 0 0;
+}
+.fleet-release-body .fact-list dd {
+  overflow-wrap: anywhere;
+}
+.fleet-release-body p {
+  line-height: 1.7;
+}
+.fleet-release-body textarea {
+  width: 100%;
+}

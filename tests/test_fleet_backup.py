@@ -19,6 +19,9 @@ def data(tmp_path):
     jobs=FleetJobs(registry)
     record=jobs.create(JobRequest(stations=['a'],action='start'),'admin')[0]
     jobs.update(record['id'],status='sending',edge_task_id='a'*32)
+    with registry.connect() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS fleet_releases (id TEXT PRIMARY KEY,record TEXT NOT NULL)')
+        db.execute('INSERT INTO fleet_releases VALUES (?,?)',('release',json.dumps({'id':'release','status':'batch_running','stages':[]})))
     accounts=IdentityStore(tmp_path/'accounts.sqlite')
     accounts.save_user(UserDraft(username='admin',password='a-long-secret-password',role='admin'))
     accounts.intent({'username':'admin','role':'admin'},'POST','/api/fleet/jobs')
@@ -37,6 +40,8 @@ def test_online_snapshot_restore_inactive_preserves_original_and_credentials(tmp
         assert db.execute('SELECT enabled,revision FROM inventory').fetchone()==(0,2)
         row=db.execute('SELECT record FROM fleet_jobs').fetchone()
         assert json.loads(row[0])['status']=='unknown' and json.loads(row[0])['edge_task_id']=='a'*32
+        release=json.loads(db.execute('SELECT record FROM fleet_releases').fetchone()[0])
+        assert release['status']=='paused' and release['restart_interrupted']
     copy=IdentityStore(restored/'accounts.sqlite')
     assert copy.authenticate('admin','a-long-secret-password')['role']=='admin'
     assert copy.audit()['items'][0]['result']=='unknown_after_restore'

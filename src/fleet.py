@@ -89,6 +89,8 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
     install_inbox(app, registry)
     from src.fleet_operations import install_operations
     install_operations(app, registry, access)
+    from src.fleet_releases import install_releases
+    install_releases(app, registry, access)
 
     app.state.registry = registry
 
