@@ -249,3 +249,21 @@ def test_storage_maintenance_cannot_race_pending_control_feedback(tmp_path):
         assert client.get('/api/state').json()['line_control']['state']=='pending'
         client.app.state.station.line_control.close()
         assert client.post('/api/maintenance/workspace-backup').status_code == 200
+
+
+def test_control_shutdown_storage_failure_still_closes_models_and_capture(tmp_path, monkeypatch):
+    from src.api.service import Workstation
+    station = Workstation(tmp_path/'evidence.db')
+    closed = []
+    close_models, close_monitor = station.models.close, station.monitor.close
+    def fail_control(): raise sqlite3.OperationalError('control journal full')
+    def models():
+        closed.append('models'); close_models()
+    def monitor():
+        closed.append('monitor'); close_monitor()
+    monkeypatch.setattr(station.line_control,'close',fail_control)
+    monkeypatch.setattr(station.models,'close',models)
+    monkeypatch.setattr(station.monitor,'close',monitor)
+    with pytest.raises(sqlite3.OperationalError,match='journal full'):
+        station.close()
+    assert closed == ['models','monitor'] and station.stop.is_set()

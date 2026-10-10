@@ -399,9 +399,11 @@ class Workstation:
 
     def close(self):
         self.stop.set()
-        self.line_control.close()
         try:
-            self.models.close()
+            try:
+                self.line_control.close()
+            finally:
+                self.models.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)
