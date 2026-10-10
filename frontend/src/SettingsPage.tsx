@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PathInput } from "./PathInput";
 import { Camera, FlaskConical, Cpu, Download, ShieldCheck } from "lucide-react";
 import { Panel, Badge } from "./components";
 import type { State } from "./types";
@@ -73,15 +74,12 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
               </label>
             )}
             {mode === "video" && (
-              <label>
-                本地视频路径
-                <input
-                  required
-                  value={video}
-                  onChange={(e) => setVideo(e.target.value)}
-                  placeholder="/path/to/inspection.mp4"
-                />
-              </label>
+              <PathInput
+                label="本地视频路径"
+                value={video}
+                onChange={setVideo}
+                placeholder="/path/to/inspection.mp4"
+              />
             )}
             <button type="submit" disabled={mode === "dataset"}>
               <Camera size={15} />

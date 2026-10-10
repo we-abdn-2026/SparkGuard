@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PathInput } from "./PathInput";
 import { Database, Download, RefreshCw } from "lucide-react";
 import { api } from "./api";
 import { Badge, ImageView, Panel } from "./components";
@@ -113,15 +114,13 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
               }
             }}
           >
-            <label>
-              数据集清单路径
-              <input
-                required
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                placeholder="/path/to/dataset/manifest.json"
-              />
-            </label>
+            <PathInput
+              label="数据集清单路径"
+              value={path}
+              onChange={setPath}
+              disabled={busy}
+              placeholder="/path/to/dataset/manifest.json"
+            />
             <div className="actions">
               <button type="submit" disabled={busy}>
                 {busy ? "正在导入并校验…" : "导入数据集"}

@@ -315,7 +315,12 @@ export default function App() {
                 />
               )}
               {page === "review" && (
-                <ReviewPage state={state} act={act} initialId={selectedEvent} />
+                <ReviewPage
+                  state={state}
+                  act={act}
+                  initialId={selectedEvent}
+                  onOpened={() => setSelectedEvent(undefined)}
+                />
               )}
               {page === "baseline" && <BaselinePage state={state} act={act} />}
               {page === "evaluation" && <EvaluationPage state={state} />}

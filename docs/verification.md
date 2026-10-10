@@ -1,5 +1,9 @@
 # 验证记录
 
+## 工作空间交互优化 — 2026-10-10
+
+macOS arm64／Python 3.12／Chrome，隔离合成工作台：事件草稿跨轮询、切页和刷新保留，跨事件不串写，人工保存及清空、同步缩放、本机路径浏览、桌面和 390px 布局、维护操作与 SQLite 下载通过。API 专项 10 项通过，React 构建通过。浏览器记录在 `artifacts/ui-refinements-interaction-v3/`；未调用语言模型、打开相机或开展效果实验。
+
 ## P1 视觉与独立复核对照 — 2026-10-10
 
 环境：Apple M4／24GiB、macOS 26.6 arm64、Python 3.12、torch 2.8.0／torchvision 0.23.0、Ollama 0.40.2、Chrome 155。视觉在 CPU 运行，模型在允许 Metal 的独立 11436 服务运行；浏览器使用独立临时数据库。未打开摄像头、改动默认模型选择、覆盖历史基准或生成 PPT。

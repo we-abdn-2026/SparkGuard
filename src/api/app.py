@@ -193,6 +193,19 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def storage_info(request: Request):
         return station(request).monitor.store.storage_info()
 
+    @app.get('/api/local/paths')
+    def local_paths(path: str = Query(default='', max_length=4096)):
+        root = Path(path).expanduser().resolve() if path else ROOT
+        if not root.is_dir(): raise HTTPException(400, '目录不存在，请输入可访问的本机目录')
+        try:
+            entries = sorted(root.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
+            return {'path': str(root), 'parent': str(root.parent),
+                    'entries': [{'name': item.name, 'path': str(item), 'directory': item.is_dir()}
+                                for item in entries[:500] if not item.name.startswith('.')],
+                    'truncated': len(entries) > 500}
+        except OSError as exc:
+            raise HTTPException(400, '目录无法读取，请检查权限或手动输入路径') from exc
+
     @app.post('/api/maintenance/backup')
     def backup(request: Request):
         temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')

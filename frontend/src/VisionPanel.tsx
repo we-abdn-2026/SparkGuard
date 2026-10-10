@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PathInput } from "./PathInput";
 import { ScanEye } from "lucide-react";
 import { Panel, Badge } from "./components";
 import type { State } from "./types";
@@ -253,17 +254,14 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               placeholder="例如 PCB4 正常参考模型"
             />
           </label>
-          <label>
-            视觉模型目录
-            <input
-              aria-label="视觉模型目录"
-              required
-              value={path}
-              disabled={busy}
-              onChange={(event) => setPath(event.target.value)}
-              placeholder="填写后端设备上的固定配方目录"
-            />
-          </label>
+          <PathInput
+            label="视觉模型目录"
+            value={path}
+            onChange={setPath}
+            directory
+            disabled={busy}
+            placeholder="填写后端设备上的固定配方目录"
+          />
           <button disabled={busy} type="submit">
             {busy ? "正在登记…" : "校验并登记视觉模型"}
           </button>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Download,
   Search,
@@ -23,27 +23,60 @@ import {
 } from "./types";
 import type { Act } from "./MonitorPage";
 import { InspectionEvidence } from "./InspectionResults";
+import { useSessionValue } from "./useSessionValue";
+import { ImageCompare } from "./ImageCompare";
 
 export function ReviewPage({
   state,
   act,
   initialId,
+  onOpened,
 }: {
   state: State;
   act: Act;
   initialId?: number;
+  onOpened: () => void;
 }) {
-  const [session, setSession] = useState(state.session);
+  const [session, setSession] = useSessionValue(
+    "review:session",
+    state.session,
+  );
   const [sessions, setSessions] = useState<Session[]>([]);
   const [events, setEvents] = useState<Incident[]>([]);
-  const [selected, setSelected] = useState<number | undefined>(initialId);
+  const [savedSelected, setSelected] = useSessionValue<number | undefined>(
+    `review:selected:${session}`,
+    undefined,
+  );
+  const selected = savedSelected;
   const [bundle, setBundle] = useState<Bundle | null>(null);
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [note, setNote] = useState(""),
-    [outcome, setOutcome] = useState("insufficient_evidence");
-  const [context, setContext] = useState(""),
-    [error, setError] = useState("");
+  const [filter, setFilter] = useSessionValue("review:filter", "all");
+  const [search, setSearch] = useSessionValue("review:search", "");
+  const draftKey = `review:draft:${session}:${selected}`;
+  const [note, setNote] = useSessionValue(draftKey + ":note", "");
+  const [outcome, setOutcome] = useSessionValue(
+    draftKey + ":outcome",
+    "insufficient_evidence",
+  );
+  const [context, setContext] = useSessionValue(draftKey + ":context", "");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const activeEvent = useRef("");
+  activeEvent.current = `${session}:${selected}`;
+  useEffect(() => {
+    if (initialId !== undefined) {
+      try {
+        sessionStorage.setItem(
+          `spark:review:selected:${state.session}`,
+          JSON.stringify(initialId),
+        );
+      } catch {
+        /* optional tab storage */
+      }
+      setSession(state.session);
+      if (session === state.session) setSelected(initialId);
+      onOpened();
+    }
+  }, [initialId]);
   useEffect(() => {
     api<Session[]>("/sessions")
       .then(setSessions)
@@ -76,8 +109,7 @@ export function ReviewPage({
   }, [session, selected]);
   useEffect(() => {
     setBundle(null);
-    setNote("");
-    setContext("");
+    setLoading(selected !== undefined);
     if (selected === undefined) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -91,8 +123,12 @@ export function ReviewPage({
             controller.signal,
           ),
         );
+        setLoading(false);
       } catch (e) {
-        if (!controller.signal.aborted) setError((e as Error).message);
+        if (!controller.signal.aborted) {
+          setError((e as Error).message);
+          setLoading(false);
+        }
       }
       if (!controller.signal.aborted) timer = setTimeout(load, 1500);
     };
@@ -152,7 +188,6 @@ export function ReviewPage({
               value={session}
               onChange={(e) => {
                 setSession(e.target.value);
-                setSelected(undefined);
               }}
             >
               <option value={state.session}>当前会话</option>
@@ -235,7 +270,7 @@ export function ReviewPage({
           {!payload ? (
             <div className="empty-state">
               <FileCheck2 size={42} />
-              <h2>选择一条事件</h2>
+              <h2>{loading ? "正在读取事件证据…" : "选择一条事件"}</h2>
               <p>查看图像、测量和人工核验记录。</p>
             </div>
           ) : (
@@ -293,13 +328,23 @@ export function ReviewPage({
               )}
               <div className="review-evidence">
                 <div>
-                  <ImageView
-                    label="事件图像"
-                    meta={`FRAME ${payload.frame}`}
-                    src={`data:image/png;base64,${payload.images.current}`}
+                  <ImageCompare
+                    identity={`${session}:${selected}`}
+                    images={[
+                      {
+                        label: "事件图像",
+                        src: `data:image/png;base64,${payload.images.current}`,
+                      },
+                      {
+                        label: `基线 B${payload.baseline_generation}`,
+                        src: payload.images.baseline
+                          ? `data:image/png;base64,${payload.images.baseline}`
+                          : null,
+                      },
+                    ]}
                   />
                   <div className="image-grid thumbnails">
-                    {["previous", "baseline"].map((key) => (
+                    {["previous"].map((key) => (
                       <ImageView
                         key={key}
                         compact
@@ -469,6 +514,7 @@ export function ReviewPage({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
+                      const target = `${session}:${selected}`;
                       if (
                         await act(
                           base + "/assessment",
@@ -477,7 +523,9 @@ export function ReviewPage({
                         )
                       ) {
                         try {
-                          setBundle(await api<Bundle>(base));
+                          const updated = await api<Bundle>(base);
+                          if (activeEvent.current === target)
+                            setBundle(updated);
                         } catch (e) {
                           setError((e as Error).message);
                         }
@@ -509,8 +557,18 @@ export function ReviewPage({
                       />
                     </label>
                     <p className="muted small">
-                      确认变化不等于确认产品缺陷，不触发设备动作。
+                      草稿按事件保留在本标签页，切页和刷新可继续编辑；关闭标签页或禁止浏览器存储后可能丢失。保存后才进入证据记录。
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNote("");
+                        setContext("");
+                        setOutcome("insufficient_evidence");
+                      }}
+                    >
+                      清空此事件草稿
+                    </button>
                     <button className="primary" type="submit">
                       <Check size={15} />
                       记录人工复核

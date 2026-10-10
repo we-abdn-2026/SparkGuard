@@ -30,6 +30,16 @@ def test_observe_sample_and_background_capture(client):
     assert not client.get('/api/state').json()['running']
 
 
+def test_local_path_listing_is_bounded_and_reports_missing(client, tmp_path):
+    (tmp_path / 'image.png').write_bytes(b'fixture')
+    (tmp_path / 'folder').mkdir()
+    response = client.get('/api/local/paths', params={'path': str(tmp_path)}).json()
+    assert response['path'] == str(tmp_path.resolve())
+    assert response['entries'][0]['directory']
+    assert any(entry['name'] == 'image.png' for entry in response['entries'])
+    assert client.get('/api/local/paths', params={'path': str(tmp_path / 'missing')}).status_code == 400
+
+
 def test_incident_review_export_and_reset(client):
     session = client.get('/api/state').json()['session']
     client.post('/api/scenario', json={'scenario': 'focus_change', 'intensity': 0.8})

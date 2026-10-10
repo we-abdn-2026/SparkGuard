@@ -45,6 +45,33 @@ def main():
                     browser = pw.chromium.launch(channel='chrome', headless=True)
                     page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                     page.on('pageerror', lambda error: errors.append(str(error)))
+                    page.goto(url)
+                    page.get_by_role('button', name='标记待复核', exact=True).click()
+                    expect(page.locator('.mini-events button').first).to_be_visible()
+                    page.locator('.mini-events button').first.click()
+                    expect(page.get_by_role('heading', name='人工结论', exact=True)).to_be_visible()
+                    draft = page.get_by_placeholder('记录检查方法、观察结果与仍缺少的证据。')
+                    draft.fill('未保存草稿：核查光源')
+                    page.get_by_placeholder('例如：近期调整过光源，曝光参数尚未检查。').fill('独立补充记录')
+                    page.wait_for_timeout(1800)
+                    expect(draft).to_have_value('未保存草稿：核查光源')
+                    page.get_by_label('同步缩放', exact=True).fill('2')
+                    assert page.locator('.image-comparison img').count() == 2
+                    assert all('scale(2)' in value for value in page.locator('.image-comparison img').evaluate_all('(images) => images.map(img => img.style.transform)'))
+                    page.goto(url + '/#monitor')
+                    expect(page.get_by_role('heading', name='监测工作台', exact=True)).to_be_visible()
+                    page.get_by_role('button', name='标记待复核', exact=True).click()
+                    expect(page.locator('.mini-events button')).to_have_count(2)
+                    page.locator('.mini-events button').first.click()
+                    expect(draft).to_have_value('')
+                    page.locator('.event-card').last.click()
+                    expect(draft).to_have_value('未保存草稿：核查光源')
+                    page.reload()
+                    expect(draft).to_have_value('未保存草稿：核查光源')
+                    page.get_by_role('button', name='记录人工复核', exact=True).click()
+                    expect(page.get_by_text('已记录：证据不足', exact=True)).to_be_visible()
+                    page.get_by_role('button', name='清空此事件草稿', exact=True).click()
+                    expect(draft).to_have_value('')
                     page.goto(url + '/#models')
                     expect(page.get_by_role('heading', name='本地模型', exact=True)).to_be_visible()
                     expect(page.get_by_label('模型状态概览')).to_be_visible()
@@ -97,6 +124,10 @@ def main():
                         page.screenshot(path=str(args.output / f'model-{label}.png'), full_page=True)
                     page.set_viewport_size({'width': 1440, 'height': 1000})
                     page.goto(url + '/#settings')
+                    page.get_by_label('采集源', exact=True).select_option('video')
+                    page.get_by_role('button', name='浏览本机文件', exact=True).first.click()
+                    expect(page.get_by_label('本地视频路径路径选择')).to_contain_text(str(ROOT))
+                    page.get_by_role('button', name='关闭路径选择', exact=True).click()
                     expect(page.get_by_role('heading', name='证据存储与备份', exact=True)).to_be_visible()
                     with page.expect_download() as download:
                         page.get_by_role('button', name='下载会话证据备份', exact=True).click()
@@ -110,6 +141,7 @@ def main():
                 assert not errors, errors
                 (args.output / 'report.json').write_text(json.dumps({'data': 'synthetic',
                     'model_calls': False, 'real_visual_recipe_loaded': bool(args.vision_model), 'page_errors': errors, 'checks': ['status provenance',
+                    'event drafts survive polling/navigation/reload and remain isolated', 'synchronized image zoom', 'local path navigation',
                     'external service controls disabled', 'invalid configuration preserved',
                     'desktop and 390px layout', 'operation result survives reload', 'SQLite backup download',
                     'offline and recovery with incremental polling', 'per-model asset status', 'visual registry error feedback']}, ensure_ascii=False, indent=2))
