@@ -17,6 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.remote_access import RemoteAccess
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
+from src.fleet_maintenance import install_maintenance
 from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,11 +69,19 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
         async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=3), trust_env=False,
                                      follow_redirects=False, transport=transport) as client:
             app.state.client = client
-            yield
+            try:
+                yield
+            finally:
+                workers = list(app.state.fleet_workers)
+                for worker in workers:
+                    worker.cancel()
+                if workers:
+                    await asyncio.gather(*workers, return_exceptions=True)
 
     app = FastAPI(title='Spark Guard Fleet', lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[access.hostname, 'testserver', '127.0.0.1', 'localhost'])
     access.install(app, mode='fleet')
+    install_maintenance(app, registry, access)
 
     app.state.registry = registry
 

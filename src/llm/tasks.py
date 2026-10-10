@@ -52,3 +52,10 @@ class ModelTasks:
 
     def snapshot(self):
         return copy.deepcopy(self.records)
+
+    def get(self, task_id):
+        with self.connect() as db:
+            row = db.execute('SELECT record FROM model_tasks WHERE id=?', (task_id,)).fetchone()
+        if row is None:
+            raise ValueError('模型任务不存在')
+        return json.loads(row[0])

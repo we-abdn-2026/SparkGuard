@@ -3069,3 +3069,40 @@ input[type="range"] {
   font-size: 12px;
   line-height: 1.6;
 }
+
+.fleet-targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+.fleet-targets .check-label {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 14px;
+}
+.fleet-targets span {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.fleet-targets strong {
+  overflow-wrap: anywhere;
+}
+.fleet-targets small {
+  color: var(--muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.fleet-asset-import {
+  padding: 18px 20px;
+  margin: 24px 0;
+}
+.fleet-asset-import summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fleet-asset-import form {
+  margin-top: 20px;
+}

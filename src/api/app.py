@@ -33,6 +33,8 @@ from src.workspace import backup_workspace, retention_preview, archive_sessions,
 from src.diagnostics import workstation_diagnostics
 from src.workflow import operating_workflow
 from src.remote_access import RemoteAccess
+import asyncio
+import hashlib
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
 from src.line_control import StopPolicy
 
@@ -456,6 +458,32 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def visual_assets(request: Request):
         return station(request).vision_catalog.snapshot()
 
+    @app.post('/api/vision/models/transfer')
+    async def transfer_visual_asset(request: Request, name: str = Query(min_length=1, max_length=100),
+                                    model_id: str = Query(pattern=r'^[a-f0-9]{64}$')):
+        from src.inspection.transfer import MAX_BYTES, unpack_bundle
+        s = station(request)
+        expected = request.headers.get('x-spark-bundle-sha256', '')
+        if len(expected) != 64 or any(c not in 'abcdef0123456789' for c in expected):
+            raise HTTPException(422, '缺少传输包摘要')
+        with tempfile.TemporaryDirectory(prefix='spark-vision-transfer-') as temporary:
+            root = Path(temporary)
+            bundle = root/'bundle.zip'
+            count, digest = 0, hashlib.sha256()
+            with bundle.open('wb') as writer:
+                async for chunk in request.stream():
+                    count += len(chunk)
+                    if count > MAX_BYTES + 128 * 1024:
+                        raise HTTPException(413, '视觉传输包过大')
+                    writer.write(chunk); digest.update(chunk)
+            if digest.hexdigest() != expected:
+                raise HTTPException(422, '视觉传输包摘要不一致')
+            target = root/'unpacked'; target.mkdir()
+            identity = await asyncio.to_thread(unpack_bundle, bundle, target)
+            if identity != model_id:
+                raise HTTPException(422, '视觉配方身份与发送任务不一致')
+            return await asyncio.to_thread(s.vision_catalog.register, target, name)
+
     @app.post('/api/vision/models/import')
     def import_visual_asset(command: VisionImportCommand, request: Request):
         try:
@@ -856,6 +884,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with manager.lock:
             manager.launch(action, command.name if command else None)
             return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
+
+    @app.get('/api/model/tasks/{task_id}')
+    def model_task(task_id: str, request: Request):
+        return station(request).models.tasks.get(task_id)
 
     @app.get('/api/model/logs')
     def model_logs(request: Request):
