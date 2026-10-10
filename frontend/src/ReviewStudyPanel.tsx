@@ -52,6 +52,15 @@ interface Report {
     improved: number;
     regressed: number;
     unavailable_pairs: number;
+    human: Record<
+      Dimension,
+      {
+        paired_rated: number;
+        pending_pairs: number;
+        improved: number;
+        regressed: number;
+      }
+    >;
   }[];
   rows: {
     case_id: string;
@@ -207,7 +216,7 @@ export function ReviewStudyPanel() {
     <Panel title="模型复核评估" action={<FileCheck2 size={19} />}>
       <div className="evaluation-body">
         <p className="muted small">
-          固定同一份测量，对比规则、模型规模和上下文。未知原因、失败和未执行均保留；软件变化只能检查类别响应。
+          固定同一份测量，对比规则、模型及上下文。未知原因、失败和未执行均保留；软件变化只能检查类别响应。
         </p>
         <form
           onSubmit={async (e) => {
@@ -397,12 +406,35 @@ export function ReviewStudyPanel() {
                 <details>
                   <summary>同题增益与退化</summary>
                   {report.pairs.map((p) => (
-                    <p key={`${p.left}:${p.right}`}>
-                      {p.left} → {p.right}：改善 {p.improved}，退化{" "}
-                      {p.regressed}，不可用配对 {p.unavailable_pairs}
-                      。仅描述本题库。
-                    </p>
+                    <div
+                      className="notice review-pair"
+                      key={`${p.left}:${p.right}`}
+                    >
+                      <strong>
+                        {report.summaries.find((s) => s.id === p.left)?.name} →{" "}
+                        {report.summaries.find((s) => s.id === p.right)?.name}
+                      </strong>
+                      <p>
+                        类别：改善 {p.improved}，退化 {p.regressed}，不可用配对{" "}
+                        {p.unavailable_pairs}。
+                      </p>
+                      {Object.keys(labels).map((d) => {
+                        const metric = p.human[d as Dimension];
+                        return (
+                          <p key={d}>
+                            {labels[d as Dimension]}：
+                            {metric.paired_rated === 0
+                              ? "待评"
+                              : `改善 ${metric.improved}，退化 ${metric.regressed}，已配对 ${metric.paired_rated}`}
+                            {`，待配对 ${metric.pending_pairs}`}
+                          </p>
+                        );
+                      })}
+                    </div>
                   ))}
+                  <p className="muted small">
+                    仅描述本题库。危害建议从“有”变“无”计为改善；尚未评分或仅评一侧不计为通过。
+                  </p>
                 </details>
               </>
             )}

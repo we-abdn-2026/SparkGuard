@@ -25,7 +25,7 @@
 - 用户模型管理：`src/llm/management.py`、`src/llm/runtime.py`、`frontend/src/ModelPage.tsx`；`src/llm/deployment.py` 统一平台能力与运行时发现，`preparation.py` 管理官方文件续传和原子发布，`validation.py` 负责真实推理切换门；`policy.py` 定义有界策略，自动恢复禁止接管外部服务或重发复核；前端消费后端计划；CLI 与页面共用进程所有权，禁止从历史 PID 接管／停止外部服务；配置随数据库隔离，健康探测与部署任务不持锁阻塞采集。
 - 本地 Spark 部署：`scripts/install_model_runtime.py`、`scripts/start_model.py`；真实并行复核验收 `scripts/validate_local_review.py`，需独立模型服务与公开图像／视觉配方，不打开摄像头。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
-- 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用、数值核对不代替模型回答，历史配方按封存版本验证；留出实验声明已观察根且单次消费，人工未评不得补成安全，软件类别对照不称现场验收。
+- 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`scripts/run_review_experiment.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用、数值核对不代替模型回答，历史配方按封存版本验证；独立 Qwen 研究模型固定身份并使用独立服务，不进入日常模型候选；留出实验声明已观察根且单次消费，人工未评不得补成安全，软件类别对照不称现场验收。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 
 ## 验证

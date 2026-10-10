@@ -1867,6 +1867,12 @@ ul {
 .evaluation-body .actions {
   flex-wrap: wrap;
 }
+.review-pair {
+  display: block;
+}
+.review-pair p {
+  margin: 6px 0 0;
+}
 .evaluation-metrics,
 .evaluation-grid,
 .evaluation-filters,

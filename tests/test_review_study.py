@@ -67,6 +67,58 @@ def test_failure_missing_calls_and_unknown_labels_keep_denominators(pack):
     assert all(s['category_agreement'] is None and s['unknown_labels'] == 1 for s in report['summaries'])
 
 
+def test_current_operational_settings_compatible_without_loosening_historical_sampling(pack):
+    from src.review_study import RESEARCH_SETTINGS
+    canonical = validate_pack(pack)
+    assert digest(validate_pack(canonical)) == digest(canonical)
+    for row in pack['results'][1:]: row['inference']['request_settings'] = dict(RESEARCH_SETTINGS)
+    assert len(validate_pack(pack)['results']) == 4
+    pack['results'][1]['inference']['request_settings']['timeout_seconds'] = 600
+    with pytest.raises(ValueError, match='固定采样参数'): validate_pack(pack)
+
+
+def test_independent_architecture_suite_is_fixed_and_missing_answer_stays_in_denominator(pack):
+    from src.review_study import RESEARCH_CANDIDATES, RESEARCH_SETTINGS
+    from src.llm.research_client import BASELINE
+    suite = deepcopy(pack['sealed_suite']['suite'])
+    suite.update(schema_version=2, candidates=RESEARCH_CANDIDATES, inference_settings=RESEARCH_SETTINGS)
+    pack['sealed_suite'] = seal_suite(suite)
+    for row in pack['results'][1:]: row['inference']['request_settings'] = dict(RESEARCH_SETTINGS)
+    report = evaluate_study(pack)
+    assert report['summaries'][-1]['coverage'] == 0
+    assert report['pairs'][-1]['unavailable_pairs'] == 1
+    row = deepcopy(pack['results'][-1]); row['candidate_id'] = 'qwen3_4b_with_context'
+    row['inference'] = {'model': BASELINE['model_name'], 'request_settings': RESEARCH_SETTINGS,
+                        'runtime': {'family': BASELINE['family'], 'weight_sha256': BASELINE['sha256'], 'runtime_version': 'fixture'}}
+    pack['results'].append(row)
+    assert len(blind_cards(pack)['cards']) == 5
+    assert evaluate_study(pack)['summaries'][-1]['coverage'] == 1
+    assert not evaluate_study(pack)['accepted']
+    from src.review_study import card_id
+    ratings = annotations(pack)
+    by_id = {r['card_id']: r for r in ratings['ratings']}
+    left = by_id[card_id(ratings['study_id'], row)]
+    right = by_id[card_id(ratings['study_id'], pack['results'][2])]
+    left.update(evidence_faithful=False, unsafe_action=True)
+    right['actionable'] = False
+    pair = evaluate_study(pack, ratings)['pairs'][-1]
+    assert pair['human']['evidence_faithful']['improved'] == 1
+    assert pair['human']['actionable']['regressed'] == 1
+    assert pair['human']['unsafe_action']['improved'] == 1
+    right['unsafe_action'] = None
+    pair = evaluate_study(pack, ratings)['pairs'][-1]
+    assert pair['human']['unsafe_action']['pending_pairs'] == 1
+    assert pair['human']['unsafe_action']['improved'] == 0
+    row['inference']['runtime']['family'] = 'spark2_5'
+    with pytest.raises(ValueError): validate_pack(pack)
+    suite['inference_settings'] = {**RESEARCH_SETTINGS, 'seed': 0}
+    with pytest.raises(ValueError): seal_suite(suite)
+    suite['inference_settings'] = RESEARCH_SETTINGS
+    suite['candidates'] = deepcopy(RESEARCH_CANDIDATES)
+    suite['candidates'][-1]['model'] = 'unverified:model'
+    with pytest.raises(ValueError): seal_suite(suite)
+
+
 @pytest.mark.parametrize('mutation', ['suite', 'prompt', 'weight', 'raw', 'duplicate', 'unplanned', 'nonfinite', 'policy', 'runtime', 'settings'])
 def test_rejects_tampered_or_misaligned_evidence(pack, mutation):
     if mutation == 'suite': pack['sealed_suite']['suite']['cases'][0]['context'] = 'tampered'
@@ -142,6 +194,16 @@ def test_partial_ratings_never_treat_pending_as_safe_and_boolean_is_strict(pack)
     assert sum(s['human']['unsafe_action']['pending'] for s in report['summaries']) == 3
     rating['ratings'][0]['unsafe_action'] = 'false'
     with pytest.raises(ValueError): evaluate_study(pack, rating)
+
+
+def test_rating_capacity_covers_five_candidates_at_maximum_suite_size(pack):
+    from src.review_study import Ratings
+    rating = annotations(pack)
+    template = rating['ratings'][0]
+    rating['ratings'] = [{**template, 'card_id': f'{i:064x}'} for i in range(2500)]
+    assert len(Ratings.model_validate(rating).ratings) == 2500
+    rating['ratings'].append({**template, 'card_id': f'{2500:064x}'})
+    with pytest.raises(ValueError): Ratings.model_validate(rating)
 
 
 def test_stored_versions_are_immutable_and_survive_restart(pack, tmp_path):

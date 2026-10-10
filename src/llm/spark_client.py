@@ -49,11 +49,9 @@ class SparkXClient:
             data = self._request("POST", "/api/show", timeout=5, json={"model": self.model_name})
             self.details = data.get("details", {})
             family = self.details.get("family", "").lower()
-            if "spark" not in family:
-                raise ValueError(f"Expected Spark architecture, got {family!r}")
-            expected_digest = OFFICIAL_WEIGHT_DIGESTS.get(self.model_name)
-            if expected_digest is None:
-                raise ValueError("Only the two verified official project imports are supported")
+            expected_family, expected_digest = self.expected_identity()
+            if family != expected_family and not (expected_family == 'spark' and 'spark' in family):
+                raise ValueError(f"Expected {expected_family} architecture, got {family!r}")
             from_lines = [line.strip() for line in data.get("modelfile", "").splitlines()
                           if line.strip().startswith("FROM ")]
             if not from_lines or not from_lines[0].endswith("sha256-" + expected_digest):
@@ -67,6 +65,12 @@ class SparkXClient:
             self.last_error = str(exc)
             logger.warning("Local Spark unavailable: %s", exc)
             return False
+
+    def expected_identity(self):
+        expected_digest = OFFICIAL_WEIGHT_DIGESTS.get(self.model_name)
+        if expected_digest is None:
+            raise ValueError("Only the two verified official project imports are supported")
+        return 'spark', expected_digest
 
     def generate(self, prompt: str, max_tokens: int = 1024,
                  temperature: float = 0.2, thinking: bool = False, **kwargs) -> str:
