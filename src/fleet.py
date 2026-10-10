@@ -4,6 +4,9 @@ from contextlib import asynccontextmanager
 import asyncio
 import time
 import os
+import secrets
+import signal
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -101,6 +104,15 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
         if not isinstance(state.get('alert'), dict) or not isinstance(state.get('frame_count'), int):
             raise ValueError('边缘状态协议不完整')
         return state
+
+    @app.post('/api/runtime/shutdown')
+    def shutdown_owned_gateway(request: Request):
+        token = os.environ.get('SPARK_APP_TOKEN', '')
+        if not token or request.headers.get('origin') or not secrets.compare_digest(request.headers.get('x-spark-controller-token', ''), token):
+            raise HTTPException(403, '此操作只允许创建网关的本机控制器执行')
+        timer = threading.Timer(.2, lambda: signal.raise_signal(signal.SIGTERM))
+        timer.daemon = True; timer.start()
+        return {'status':'stopping'}
 
     @app.get('/api/health')
     def health():

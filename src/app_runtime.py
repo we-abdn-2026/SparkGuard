@@ -208,12 +208,12 @@ def supervise(receipt):
         try:
             if child is not None and child.poll() is None:
                 try:
+                    headers = {'Authorization':'Bearer '+record['token']}
                     if remote:
-                        child.terminate()
-                    else:
-                        request = Request(record['url']+'/api/runtime/shutdown', method='POST',
-                                      headers={'Authorization': 'Bearer '+record['token']})
-                        with OPENER.open(request, timeout=3) as response: response.read()
+                        headers = {'Authorization':'Bearer '+Path(remote['token_file']).read_text().strip(),
+                                   'X-Spark-Controller-Token':record['token']}
+                    request = Request(record['url']+'/api/runtime/shutdown', method='POST', headers=headers)
+                    with OPENER.open(request, timeout=3) as response: response.read()
                 except OSError:
                     # Startup may fail before HTTP is available. This is still
                     # the process handle created by this controller.

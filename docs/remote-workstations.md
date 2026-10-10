@@ -80,7 +80,7 @@ python scripts/workstation.py status --port 8505
 python scripts/workstation.py stop --port 8505
 ```
 
-边缘使用 `--mode edge --station-id pcb-a --database /path/to/evidence.db`，同时提供来源和密钥；需要内网监听时显式 `--host 0.0.0.0`。每个端口有独立、仅回环可访问的认证控制器，持有实际子进程；旧 PID 不授予控制权。停止向自有远程子进程发送正常退出信号，FastAPI 生命周期保留中断状态；不停止外部服务或删除数据。重启必须重新提供完整部署参数，以免无意使用旧地址或旧凭据。
+边缘使用 `--mode edge --station-id pcb-a --database /path/to/evidence.db`，同时提供来源和密钥；需要内网监听时显式 `--host 0.0.0.0`。每个端口有独立、仅回环可访问的认证控制器，持有实际子进程；旧 PID 不授予控制权。停止由回环控制器携带独立控制凭据请求自有进程正常退出，Windows 也通过应用退出入口完成生命周期清理；服务密钥或浏览器管理员身份单独不能关闭受管服务。启动未完成时才使用实际子进程句柄退出。不停止外部服务或删除数据。重启必须重新提供完整部署参数，以免无意使用旧地址或旧凭据。
 
 TLS 配置示例见 [Caddyfile](../deploy/Caddyfile.example)：域名、DNS、证书及 `--origin` 须按实际部署配置，反向代理转发至回环入口。不要暴露控制器或 Ollama 端口。模板与本机 HTTP 工程检查不代表公网证书或跨设备部署已验收。
 
