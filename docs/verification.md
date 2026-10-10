@@ -327,3 +327,7 @@ An earlier low-signal trial completed model calls before this gate was added; it
 Engineering prototype and submission draft available. **Not a final competition-ready or factory-validated release.**
 
 Before submission, follow `docs/submission.md` and `ROADMAP.md`. Do not present placeholders, synthetic cases, failed thinking calls or low-signal camera frames as completed field validation.
+
+## 模型页任务布局
+
+在 macOS arm64、Python 3.12 与 Chrome 上，前端构建、格式检查以及隔离浏览器检查通过：`artifacts/layout-model-pass2/` 覆盖四个模型分区、1440px／390px 布局、候选草稿与当前配置区分、忙碌进度／取消和故障跨分区显示；`artifacts/layout-operations-pass2/` 覆盖配置失败、操作记录持久化、视觉登记失败、诊断下载和证据维护。实际审阅日常运行及部署截图。忙碌与故障布局使用明确的显示夹具，不计真实模型调用；本次未做效果实验或跨平台真实部署。

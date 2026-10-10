@@ -2497,3 +2497,106 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Task-based model workspace: independent content height and device rail. */
+.model-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 20px;
+  align-items: start;
+}
+.model-content,
+.model-device {
+  min-width: 0;
+}
+.model-device {
+  position: sticky;
+  top: 20px;
+}
+.model-content .panel > .check-label {
+  display: flex;
+  align-items: center;
+}
+.model-device .fact-list > div {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.model-device .fact-list dd {
+  overflow-wrap: anywhere;
+}
+.model-device .panel > p {
+  line-height: 1.7;
+}
+.model-asset.is-selected {
+  border-color: var(--orange);
+  background: #242019;
+}
+.model-asset > button {
+  margin-top: 14px;
+}
+.settings-disclosure {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  margin-bottom: 18px;
+}
+.settings-disclosure > summary {
+  padding: 18px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.settings-disclosure > summary span {
+  display: block;
+  margin: 6px 0 0 16px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.settings-disclosure > .panel {
+  border: 0;
+  margin-bottom: 0;
+}
+.settings-disclosure > .panel > .panel-heading {
+  display: none;
+}
+.model-content > section > .primary {
+  margin-bottom: 18px;
+}
+@media (max-width: 1100px) {
+  .model-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-device {
+    position: static;
+  }
+  .model-device .fact-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+  }
+}
+@media (max-width: 600px) {
+  .model-device .fact-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .model-overview .status-fact {
+    padding: 12px;
+  }
+}
+.model-task-status:empty {
+  display: none;
+}
+.model-task-status > p {
+  margin: 0 0 12px;
+}
+.model-task-status > button {
+  margin-bottom: 16px;
+}
+.control-group-title {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
