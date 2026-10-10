@@ -51,6 +51,14 @@ export function ReviewPage({
   const [bundle, setBundle] = useState<Bundle | null>(null);
   const [filter, setFilter] = useSessionValue("review:filter", "all");
   const [search, setSearch] = useSessionValue("review:search", "");
+  const [pages, setPages] = useSessionValue<number[]>(
+    `review:pages:${session}:${filter}:${search}`,
+    [],
+  );
+  const before = pages.at(-1);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [sessionsMore, setSessionsMore] = useState(true);
   const draftKey = `review:draft:${session}:${selected}`;
   const [note, setNote] = useSessionValue(draftKey + ":note", "");
   const [outcome, setOutcome] = useSessionValue(
@@ -79,25 +87,44 @@ export function ReviewPage({
   }, [initialId]);
   useEffect(() => {
     api<Session[]>("/sessions")
-      .then(setSessions)
+      .then((data) => {
+        setSessions(data);
+        setSessionsMore(data.length === 30);
+      })
       .catch((e) => setError(e.message));
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    setQueueLoading(true);
+    setEvents([]);
+    setNextBefore(null);
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        const data = await api<Incident[]>(
-          `/sessions/${session}/incidents`,
+        const term =
+          Object.entries(driftLabels).find(
+            ([, label]) => label === search.trim(),
+          )?.[0] ?? search.trim();
+        const data = await api<{
+          items: Incident[];
+          next_before: number | null;
+        }>(
+          `/sessions/${session}/incidents?page=true&limit=50&status=${filter}&search=${encodeURIComponent(term)}${before ? `&before=${before}` : ""}`,
           "GET",
           undefined,
           controller.signal,
         );
-        setEvents(data);
+        setEvents(data.items);
+        setNextBefore(data.next_before);
+        setQueueLoading(false);
         setError("");
-        if (selected === undefined && data.length) setSelected(data[0].id);
+        if (selected === undefined && data.items.length)
+          setSelected(data.items[0].id);
       } catch (e) {
-        if (!controller.signal.aborted) setError((e as Error).message);
+        if (!controller.signal.aborted) {
+          setError((e as Error).message);
+          setQueueLoading(false);
+        }
       }
       if (!controller.signal.aborted) timer = setTimeout(load, 1500);
     };
@@ -106,7 +133,7 @@ export function ReviewPage({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [session, selected]);
+  }, [session, selected, filter, search, before]);
   useEffect(() => {
     setBundle(null);
     setLoading(selected !== undefined);
@@ -138,13 +165,9 @@ export function ReviewPage({
       clearTimeout(timer);
     };
   }, [session, selected]);
-  const visible = events.filter(
-    (e) =>
-      (filter === "all" ||
-        (filter === "pending" ? !e.assessment : !!e.assessment)) &&
-      `${e.id} ${driftLabels[e.drift_type]}`.includes(search),
-  );
-  const payload = bundle?.event.payload,
+  const visible = events;
+  const payload =
+      bundle?.event.id === selected ? bundle?.event.payload : undefined,
     review = bundle?.reviews.at(-1)?.payload,
     assessment = bundle?.assessments.at(-1)?.payload;
   const base = `/sessions/${session}/incidents/${selected}`;
@@ -199,6 +222,24 @@ export function ReviewPage({
                   </option>
                 ))}
             </select>
+            {sessionsMore && (
+              <button
+                className="text-button"
+                onClick={async () => {
+                  try {
+                    const data = await api<Session[]>(
+                      `/sessions?offset=${sessions.length}`,
+                    );
+                    setSessions([...sessions, ...data]);
+                    setSessionsMore(data.length === 30);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                加载更早会话
+              </button>
+            )}
             <div className="search-field">
               <Search size={15} />
               <input
@@ -259,12 +300,36 @@ export function ReviewPage({
             {!visible.length && (
               <div className="empty-inline">
                 <FileCheck2 />
-                <span>暂无匹配事件</span>
+                <span>
+                  {queueLoading
+                    ? "正在读取事件…"
+                    : error
+                      ? "事件读取失败，请检查服务"
+                      : "暂无匹配事件"}
+                </span>
                 <small>在监测页标记或触发变化后查看</small>
               </div>
             )}
           </div>
-          <p className="list-footer">显示该会话最近 200 个事件</p>
+          <div className="list-footer actions">
+            <button
+              disabled={!pages.length || queueLoading}
+              onClick={() => setPages(pages.slice(0, -1))}
+            >
+              上一页
+            </button>
+            <span>
+              第 {pages.length + 1} 页 · {events.length} 条
+            </span>
+            <button
+              disabled={nextBefore === null || queueLoading}
+              onClick={() => {
+                if (nextBefore !== null) setPages([...pages, nextBefore]);
+              }}
+            >
+              下一页
+            </button>
+          </div>
         </aside>
         <div className="event-detail">
           {!payload ? (

@@ -39,10 +39,12 @@ class Workstation:
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.running = False
+        self.maintenance_busy = False
+        self.write_requests = 0
         self.scenario = "none"
         self.intensity = 0.8
         self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
-                                   self.lock, lambda: self.monitor.pending is not None)
+                                   self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
         self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
         self.composition = Composition(self.datasets, self.acquisition)
@@ -67,6 +69,16 @@ class Workstation:
     def start(self):
         self.models.start_health()
         self.thread.start()
+
+    def begin_maintenance(self):
+        with self.lock:
+            if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
+                    self.vision_frame is not None or self.monitor.pending is not None or self.models.operation):
+                raise RuntimeError('请先暂停采集并等待其他保存、加载、复核或模型任务结束，再执行存储维护')
+            self.maintenance_busy = True
+
+    def end_maintenance(self):
+        with self.lock: self.maintenance_busy = False
 
     def _loop(self):
         interval = self.monitor.settings["monitoring"]["refresh_seconds"]
@@ -327,7 +339,7 @@ class Workstation:
         config = provenance["config"]
         manifest = self.datasets.load(config["dataset_id"])
         results = []
-        for event in self.monitor.store.events(session, limit=10000, kind="frame"):
+        for event in self.monitor.store.all_events(session, kind="frame"):
             payload = event["payload"]
             # Wall-clock timestamps and elapsed time are deliberately excluded from the comparison digest.
             measured = {"sample_id": payload["sample"]["id"], "image_sha256": payload["sample"]["sha256"],
@@ -353,6 +365,7 @@ class Workstation:
         token = f'{m.session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
         result = {
             "session": m.session, "running": self.running, "source": m.source,
+            "maintenance_busy": self.maintenance_busy,
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
             "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,

@@ -10,6 +10,9 @@ import tempfile
 import time
 
 import httpx
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.storage import EvidenceStore
+from src.workspace import restore_workspace
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +30,9 @@ def main():
     url = f'http://127.0.0.1:{port}'
     errors = []
     with tempfile.TemporaryDirectory(prefix='spark-operations-ui-') as temporary:
+        store = EvidenceStore(Path(temporary) / 'evidence.db')
+        store.append('old-browser-fixture', 'incident', 1, {'frame': 1, 'source': 'synthetic', 'injected': False, 'baseline_generation': 1,
+            'trigger': 'operator_bookmark', 'rule_report': {'drift_type': 'unknown'}})
         with (args.output / 'api.log').open('wb') as log:
             server = subprocess.Popen([sys.executable, '-c',
                 'import sys; from pathlib import Path; import uvicorn; from src.api.app import create_app; '
@@ -133,6 +139,19 @@ def main():
                         page.get_by_role('button', name='下载会话证据备份', exact=True).click()
                     download.value.save_as(args.output / 'evidence.sqlite')
                     assert (args.output / 'evidence.sqlite').read_bytes().startswith(b'SQLite format 3')
+                    with page.expect_download() as download:
+                        page.get_by_role('button', name='下载工作空间备份', exact=True).click()
+                    download.value.save_as(args.output / 'workspace.zip')
+                    restored = restore_workspace(args.output / 'workspace.zip', args.output / 'restored-workspace')
+                    assert EvidenceStore(restored['database']).count('old-browser-fixture') == 1
+                    page.get_by_text('旧会话归档与空间管理', exact=True).click()
+                    page.get_by_label('保留会话数', exact=True).fill('1')
+                    page.get_by_role('button', name='预览保留范围', exact=True).click()
+                    expect(page.get_by_text('将归档 1 个会话', exact=False)).to_be_visible()
+                    page.get_by_role('button', name='确认归档并释放旧会话', exact=True).click()
+                    expect(page.get_by_text('下载归档 ·', exact=False)).to_be_visible()
+                    page.get_by_role('button', name='回收数据库未使用空间', exact=True).click()
+                    expect(page.get_by_text('活动数据库未使用空间已回收，原记录保留。', exact=True)).to_be_visible()
                     page.route('**/api/state*', lambda route: route.abort())
                     expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_be_visible(timeout=15000)
                     page.unroute('**/api/state*')

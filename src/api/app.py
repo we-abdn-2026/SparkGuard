@@ -7,12 +7,13 @@ import os
 import sqlite3
 import time
 import json
+import re
 from typing import Literal
 from urllib.parse import urlsplit
 
 import cv2
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import JSONResponse, Response, FileResponse
+from fastapi.responses import JSONResponse, Response, FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationError
@@ -25,6 +26,7 @@ from src.datasets import Label, Text
 from src.acquisition import acquisition_io
 from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
+from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -36,6 +38,13 @@ class ModelPolicy(BaseModel):
     timeout_seconds: int = Field(ge=30, le=600)
     autostart: bool
     auto_restart: bool
+
+
+class RetentionCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    before: float = Field(gt=0)
+    keep_latest: int = Field(default=5, ge=1, le=10000)
+    token: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
 
 
 class ModelTarget(BaseModel):
@@ -159,7 +168,17 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
             if urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Cross-origin writes are not permitted"}, status_code=403)
-        response = await call_next(request)
+        s = getattr(request.app.state, 'station', None)
+        write = request.method not in ('GET', 'HEAD', 'OPTIONS') and request.url.path.startswith('/api/')
+        if write and s:
+            with s.lock:
+                if s.maintenance_busy: return JSONResponse({'detail': '存储维护进行中，请等待完成后再操作'}, status_code=409)
+                s.write_requests += 1
+        try:
+            response = await call_next(request)
+        finally:
+            if write and s:
+                with s.lock: s.write_requests -= 1
         if request.url.path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -217,6 +236,74 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         except Exception:
             temporary.cleanup()
             raise
+
+    @app.post('/api/maintenance/workspace-backup')
+    def workspace_backup(request: Request):
+        s = station(request)
+        s.begin_maintenance()
+        temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
+        try:
+            target = Path(temporary.name) / 'spark-workspace.zip'
+            backup_workspace(s.monitor.store, target)
+            return FileResponse(target, media_type='application/zip', filename='spark-workspace.zip',
+                                background=BackgroundTask(temporary.cleanup))
+        except OSError as exc:
+            temporary.cleanup()
+            raise HTTPException(400, '工作空间备份无法完成，请检查磁盘空间和文件权限') from exc
+        except Exception:
+            temporary.cleanup()
+            raise
+        finally: s.end_maintenance()
+
+    @app.post('/api/maintenance/retention-preview')
+    def retention(command: RetentionCommand, request: Request):
+        s = station(request)
+        return retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
+
+    @app.post('/api/maintenance/archive')
+    def archive(command: RetentionCommand, request: Request):
+        s = station(request)
+        s.begin_maintenance()
+        try:
+            preview = retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
+            if not command.token or command.token != preview['token']: raise RuntimeError('保留范围已变化，请重新预览后确认归档')
+            return archive_sessions(s.monitor.store, preview)
+        except OSError as exc:
+            raise HTTPException(400, '归档未完成，请检查磁盘空间和权限；原证据或已验证归档仍保留') from exc
+        finally: s.end_maintenance()
+
+    @app.post('/api/maintenance/compact')
+    def compact(request: Request):
+        s = station(request)
+        s.begin_maintenance()
+        try: return compact_store(s.monitor.store)
+        finally: s.end_maintenance()
+
+    @app.get('/api/maintenance/archives')
+    def archives(request: Request):
+        root = station(request).monitor.store.path.parent / 'archives'
+        items = []
+        for path in sorted(root.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
+            if re.fullmatch(r'[a-f0-9]{32}', path.stem):
+                try:
+                    info = json.loads(path.read_bytes())
+                    items.append({'id': path.stem, 'created': info['created'], 'events': info['preview']['events'],
+                                  'sessions': len(info['preview']['sessions']), 'bytes': path.with_suffix('.sqlite').stat().st_size})
+                except (OSError, ValueError, KeyError):
+                    items.append({'id': path.stem, 'error': '归档记录或文件不可用，原文件保留'})
+        return items
+
+    @app.get('/api/maintenance/archives/{archive_id}')
+    def archive_download(archive_id: str, request: Request):
+        if not re.fullmatch(r'[a-f0-9]{32}', archive_id): raise HTTPException(404, '归档不存在')
+        root = station(request).monitor.store.path.parent / 'archives'
+        target = root / (archive_id + '.sqlite')
+        if target.is_symlink() or not target.is_file(): raise HTTPException(404, '归档文件不存在或不属于受管文件')
+        from src.datasets import file_digest
+        try: info = json.loads(target.with_suffix('.json').read_bytes())
+        except (OSError, ValueError) as exc: raise HTTPException(400, '归档清单不可用') from exc
+        if file_digest(target) != info['sha256']: raise HTTPException(400, '归档摘要不匹配，拒绝下载为有效备份')
+        return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
 
     @app.post("/api/capture")
     def capture(command: CaptureCommand, request: Request):
@@ -538,29 +625,23 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             return Response(encoded.tobytes(), media_type="image/png")
 
     @app.get("/api/sessions")
-    def sessions(request: Request):
-        return station(request).monitor.store.sessions()
+    def sessions(request: Request, limit: int = Query(default=30, ge=1, le=100), offset: int = Query(default=0, ge=0)):
+        return station(request).monitor.store.sessions(limit, offset)
 
     @app.get("/api/sessions/{session}/incidents")
-    def incidents(session: str, request: Request):
+    def incidents(session: str, request: Request, limit: int = Query(default=200, ge=1, le=200),
+                  before: int | None = Query(default=None, ge=1), status: Literal['all', 'pending', 'done'] = 'all',
+                  search: str = Query(default='', max_length=100), page: bool = False):
         s = station(request)
-        with s.lock:
-            store = s.monitor.store
-            assessments = {e["payload"]["incident_id"]: e["payload"]
-                           for e in store.events(session, limit=10000, kind="incident_assessment")}
-            lifecycle = lifecycle_events(store, session)
-            events = store.events(session, limit=200, kind="incident")
-            return [{"id": e["id"], "created": e["created"], "frame": e["payload"]["frame"],
-                     "source": e["payload"]["source"], "injected": e["payload"]["injected"],
-                     "drift_type": e["payload"]["rule_report"]["drift_type"],
-                     "baseline_generation": e["payload"]["baseline_generation"],
-                     "trigger": e["payload"]["trigger"],
-                     "lifecycle": incident_lifecycle(s, session, e, lifecycle),
-                     "assessment": assessments.get(e["id"])} for e in reversed(events)]
+        result = s.monitor.store.incident_page(session, limit=limit, before=before, status=status, search=search)
+        for item in result['items']:
+            lifecycle = lifecycle_events(s.monitor.store, session, item['id'])
+            item['lifecycle'] = incident_lifecycle(s, session, {'id': item['id'], 'payload': item}, lifecycle)
+        return result if page else result['items']
 
-    def lifecycle_events(store, session: str):
-        events = [*store.events(session, limit=10000, kind="incident_recovered"),
-                  *store.events(session, limit=10000, kind="incident_closed")]
+    def lifecycle_events(store, session: str, incident_id: int):
+        events = [*store.all_events(session, kind="incident_recovered", incident_id=incident_id),
+                  *store.all_events(session, kind="incident_closed", incident_id=incident_id)]
         return sorted(events, key=lambda e: e["id"])
 
     def incident_lifecycle(s: Workstation, session: str, event: dict, lifecycle: list):
@@ -572,9 +653,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                     "created": latest["created"]}
         if event["payload"]["trigger"] == "operator_bookmark":
             return {"state": "bookmark"}
-        alert = s.monitor.alerts.snapshot()
-        active = (session == s.monitor.session and alert["active"] and
-                  alert["episode"]["incident_id"] == event["id"])
+        with s.lock:
+            alert = s.monitor.alerts.snapshot()
+            active = (session == s.monitor.session and alert["active"] and
+                      alert["episode"]["incident_id"] == event["id"])
         return {"state": "active" if active else "unresolved"}
 
     def bundle(s: Workstation, session: str, event_id: int):
@@ -585,10 +667,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             raise HTTPException(404, str(exc)) from exc
         if event["kind"] != "incident":
             raise HTTPException(404, "Not an incident")
-        related = {kind: [e for e in store.events(session, limit=10000, kind=kind)
-                          if e["payload"].get("incident_id") == event_id]
+        related = {kind: store.all_events(session, kind=kind, incident_id=event_id)
                    for kind in ("incident_assessment", "model_review", "model_error", "incident_updated")}
-        lifecycle = lifecycle_events(store, session)
+        lifecycle = lifecycle_events(store, session, event_id)
         return {"event": event, "assessments": related["incident_assessment"],
                 "reviews": related["model_review"], "errors": related["model_error"],
                 "updates": related["incident_updated"],
@@ -598,8 +679,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     @app.get("/api/sessions/{session}/incidents/{event_id}")
     def incident(session: str, event_id: int, request: Request):
         s = station(request)
-        with s.lock:
-            return bundle(s, session, event_id)
+        return bundle(s, session, event_id)
 
     @app.post("/api/sessions/{session}/incidents/{event_id}/assessment")
     def assessment(session: str, event_id: int, command: AssessmentCommand, request: Request):
@@ -663,8 +743,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def export(request: Request):
         s = station(request)
         with s.lock:
-            return Response(s.monitor.export(), media_type="application/json",
-                            headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
+            session, baseline = s.monitor.session, s.monitor.baseline
+        return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
+            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; no automatic actuation.'}),
+            media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")
