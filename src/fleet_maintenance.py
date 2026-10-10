@@ -101,7 +101,8 @@ def install_maintenance(app, registry, access):
             jobs.update(job_id, status='sending', message='已留存维护意图，正在发送')
             sent = True
             response = await app.state.client.post(edge['endpoint']+'/api/model/'+record['action'],
-                json={'name':record['target']} if record['target'] else {}, headers=headers(edge))
+                json={**({'name':record['target']} if record['target'] else {}),
+                      **({'expected_name':record['expected_name']} if record.get('expected_name') else {})}, headers=headers(edge))
             response.raise_for_status()
             body = response.json()
             task_id = body.get('task_id')
@@ -148,8 +149,7 @@ def install_maintenance(app, registry, access):
     def listing(before: int | None = Query(default=None, ge=1), limit: int = Query(default=20, ge=1, le=50), attention: bool = False):
         return jobs.listing(before, limit, attention)
 
-    @app.post('/api/fleet/jobs')
-    async def submit(command: JobRequest, request: Request):
+    async def dispatch(command, actor, release=None, expected=None):
         if command.action == 'distribute-vision':
             if not command.target:
                 raise HTTPException(422, '请选择已登记视觉配方')
@@ -159,9 +159,8 @@ def install_maintenance(app, registry, access):
                 raise HTTPException(422, str(error))
         elif command.target is not None and command.target not in OFFICIAL_WEIGHT_DIGESTS:
             raise HTTPException(422, '仅支持官方 Spark 模型候选')
-        actor = access.actor(request)
         try:
-            records = jobs.create(command, actor['username'])
+            records = jobs.create(command, actor, release, expected)
         except ValueError as error:
             raise HTTPException(409, str(error))
         for record in records:
@@ -169,6 +168,14 @@ def install_maintenance(app, registry, access):
             app.state.fleet_workers.add(task)
             task.add_done_callback(app.state.fleet_workers.discard)
         return {'jobs': records}
+
+    app.state.fleet_dispatch = dispatch
+    app.state.fleet_reconcile = reconcile
+    app.state.fleet_checked_get = checked_get
+
+    @app.post('/api/fleet/jobs')
+    async def submit(command: JobRequest, request: Request):
+        return await dispatch(command, access.actor(request)['username'])
 
     @app.post('/api/fleet/jobs/{job_id}/reconcile')
     async def reconcile_job(job_id: str):

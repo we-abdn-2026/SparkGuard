@@ -20,7 +20,7 @@
 | 本地模型 | 官方 Spark 1.7B／4B 准备、校验、启停、自检、切换与回滚；视觉配方版本维护及诊断 |
 | 事件复核 | 冻结图像与测量事实、异步模型假设、操作员记录及人工核验；保留错误、冲突和证据不足 |
 | 模拟停线 | 连续有效帧规则、命令历史及延迟／拒绝／超时／断连模拟；停线锁定、人工确认与复位 |
-| 多工位与远程 | 持久工位登记、异常总览、个人角色与审计、受管远程服务、逐工位模型维护及视觉配方分发 |
+| 多工位与远程 | 持久工位登记、集中待办与原始事件直达、个人角色与审计、独立双工位演示、运维备份恢复、模型试运行及分批发布 |
 | 证据维护 | 跨会话查询、分页筛选、完整 JSON 导出、归档、备份与新目录恢复 |
 
 ## 架构
@@ -65,6 +65,10 @@ python scripts/prepare_workstation.py
 
 同一入口支持 `status`、`restart` 和 `stop`，端口占用时明确失败，不接管未知服务。离线准备、独立演示目录与前台调试见[安装说明](docs/quickstart.md)。
 
+## 本机多工位演示
+
+无需第二台设备或容器，可通过 `python scripts/fleet_demo.py prepare` 准备独立双工位工作空间，再执行 `python scripts/fleet_demo.py start`。使用个人管理员账号访问 `http://127.0.0.1:8505`，按页面“部署与操作引导”完成连接、监测与留证。日常工作台和模型服务保持独立，详细参数与停止方式见[多工位部署](docs/remote-workstations.md#本机双工位演示)。
+
 ## 监测界面
 
 README 首图展示独立工位上的软件失焦与模拟停线；[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)及[采集来源清单](artifacts/delivery-ui/report.json)供查看。截图使用合成样本，仅用于界面说明，不作为检测或真实停线效果证据。
@@ -97,7 +101,3 @@ npm run format:check --prefix frontend
 上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output artifacts/ui-workstation`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
 
 Spark-X2.5 官方模型采用 Apache-2.0 许可。项目代码与第三方代码、权重和数据的授权分别核验，详见[第三方说明](docs/third_party.md)。
-
-## 本机多工位演示
-
-无需第二台设备或容器，可通过 `python scripts/fleet_demo.py prepare` 准备独立双工位工作空间，再执行 `python scripts/fleet_demo.py start`。使用个人管理员账号访问 `http://127.0.0.1:8505`，按页面“部署与操作引导”完成连接、监测与留证。日常工作台和模型服务保持独立，详细参数与停止方式见[多工位部署](docs/remote-workstations.md#本机双工位演示)。
