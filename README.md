@@ -100,4 +100,6 @@ npm run format:check --prefix frontend
 
 上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output artifacts/ui-workstation`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
 
-Spark-X2.5 官方模型采用 Apache-2.0 许可。项目代码与第三方代码、权重和数据的授权分别核验，详见[第三方说明](docs/third_party.md)。
+## 许可证
+
+Spark Guard 项目代码采用 [Apache License 2.0](LICENSE)。第三方组件、模型权重和数据遵循各自许可，不受本项目代码许可证替代；来源与许可范围见[第三方说明](docs/third_party.md)。
