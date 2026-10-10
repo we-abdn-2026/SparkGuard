@@ -60,6 +60,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
   }, [showLog]);
   const dirty =
     name !== m.name || endpoint !== m.endpoint || executable !== m.executable;
+  const selectionChanged = name !== m.name;
   const busy = !!m.operation || m.pending;
   const run = (action: string) =>
     void act(
@@ -105,7 +106,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               aria-label="模型名称"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              disabled={busy || m.owned}
+              disabled={busy}
             >
               <option value="spark-drift:1.7b-q4">
                 Spark-X2.5 · 1.7B · 资源优先
@@ -119,7 +120,9 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             分析观测指标，不直接读取图像或控制生产设备。
           </p>
           <button
-            disabled={busy || !dirty || m.owned}
+            disabled={
+              busy || !dirty || m.owned || (selectionChanged && !!m.validation)
+            }
             onClick={() =>
               void act(
                 "/model/configure",
@@ -130,6 +133,48 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           >
             保存模型选择
           </button>
+          <p className="muted small">
+            当前模型：{m.name.includes("4b") ? "4B" : "1.7B"} ·{" "}
+            {m.validation
+              ? `最近推理自检通过（${new Date(m.validation.created * 1000).toLocaleString("zh-CN")}）`
+              : "尚未执行推理自检"}
+          </p>
+          <div className="model-actions">
+            <button
+              disabled={busy || !m.connected || selectionChanged}
+              onClick={() => run("validate")}
+            >
+              推理自检
+            </button>
+            <button
+              disabled={
+                busy ||
+                !m.connected ||
+                !selectionChanged ||
+                endpoint !== m.endpoint ||
+                executable !== m.executable
+              }
+              onClick={() =>
+                void act(
+                  "/model/switch",
+                  { name },
+                  "正在验证候选模型，通过后才切换。",
+                  "POST",
+                )
+              }
+            >
+              验证并切换候选
+            </button>
+            <button
+              disabled={busy || !m.connected || !m.previous_name}
+              onClick={() => run("rollback")}
+            >
+              恢复上一版本
+            </button>
+          </div>
+          <p className="muted small">
+            自检确认模型能生成可解析的复核结果，不代表诊断正确率。候选失败会保留当前选择。
+          </p>
           {dirty && (
             <p className="muted small">请先保存选择，再进行部署操作。</p>
           )}
@@ -173,7 +218,15 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             <p role="status">{operations[m.operation]}；切换页面不取消操作。</p>
           )}
           {m.operation &&
-            ["check", "start", "restart", "prepare"].includes(m.operation) && (
+            [
+              "check",
+              "start",
+              "restart",
+              "prepare",
+              "validate",
+              "switch",
+              "rollback",
+            ].includes(m.operation) && (
               <button onClick={() => run("cancel")}>取消操作</button>
             )}
           {m.pending && (
@@ -203,8 +256,10 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
         </Panel>
         <Panel title="部署与设备">
           <button
-            disabled={busy || dirty || !m.runtime_plan.prepare_supported}
-            onClick={() => run("prepare")}
+            disabled={busy || !m.runtime_plan.prepare_supported}
+            onClick={() =>
+              void act("/model/prepare", { name }, "正在准备所选模型。", "POST")
+            }
           >
             下载并准备模型
           </button>

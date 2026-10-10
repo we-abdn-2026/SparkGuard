@@ -11,6 +11,7 @@ from src.acquisition import write_json
 from .deployment import preflight, resource_snapshot, runtime_plan
 from .runtime import OwnedRuntime
 from .preparation import prepare_model
+from .validation import validate_model
 from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
 
@@ -45,6 +46,8 @@ class ModelManager:
         self.directory = database.parent / (database.name + '-model-runtime')
         self.name, self.endpoint = defaults['name'], defaults['endpoint']
         self.executable = ''
+        self.validations = []
+        self.previous_name = None
         self.connected = False
         self.details = {}
         self.checked_at = None
@@ -70,6 +73,9 @@ class ModelManager:
                 executable = validate_executable(config.get('executable', ''))
                 self.name, self.endpoint = config['name'], endpoint
                 self.executable = executable
+                self.validations = config.get('validations', [])[-10:]
+                self.previous_name = config.get('previous_name')
+                if self.previous_name not in OFFICIAL_WEIGHT_DIGESTS: self.previous_name = None
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 self.error = f'模型配置读取失败，使用默认选择：{exc}'
 
@@ -81,13 +87,20 @@ class ModelManager:
         if self.operation is not None: raise RuntimeError('模型管理操作进行中，请等待完成')
         if self.pending(): raise RuntimeError('模型复核进行中，请等待完成后操作')
 
+    def _persist(self, name, endpoint, executable, validations=None, previous_name=None):
+        write_json(self.config_path, {'name':name, 'endpoint':endpoint, 'executable':executable,
+            'validations':self.validations if validations is None else validations,
+            'previous_name':self.previous_name if previous_name is None else previous_name})
+
     def _save(self, name, endpoint, executable=None):
         endpoint = validate_selection(name, endpoint)
         executable = self.executable if executable is None else validate_executable(executable)
+        if self.validations and name != self.name:
+            raise RuntimeError('已验收模型须通过候选自检后切换')
         if self.runtime.owned and (name, endpoint, executable) != (self.name, self.endpoint, self.executable):
             raise RuntimeError('请先停止本应用的服务，再切换模型或端口')
         try:
-            write_json(self.config_path, {'name': name, 'endpoint': endpoint, 'executable': executable})
+            self._persist(name, endpoint, executable)
         except OSError as exc:
             raise RuntimeError(f'模型配置保存失败，原选择保留：{exc}') from exc
         if (name, endpoint, executable) != (self.name, self.endpoint, self.executable):
@@ -138,10 +151,17 @@ class ModelManager:
         finally:
             with self.lock: self.operation = None
 
-    def launch(self, action):
-        if action not in ('check', 'start', 'stop', 'restart', 'prepare'): raise ValueError('不支持的模型管理操作')
+    def launch(self, action, name=None):
+        if action not in ('check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'): raise ValueError('不支持的模型管理操作')
         with self.lock:
             self._require_idle()
+            target = self.previous_name if action == 'rollback' else name or self.name
+            validate_selection(target, self.endpoint)
+            if action in ('validate','switch','rollback') and not self.snapshot()['connected']:
+                raise RuntimeError('请先启动服务或核验连接')
+            if action == 'switch' and target == self.name: raise ValueError('请选择不同的候选模型')
+            if action == 'rollback' and not self.previous_name: raise ValueError('尚无可恢复版本')
+            if action not in ('prepare','switch','rollback') and target != self.name: raise ValueError('此操作仅支持当前模型')
             if action == 'start' and self.runtime.owned: raise RuntimeError('本应用的服务已启动')
             if action == 'start' and not runtime_plan(self.executable or None)['start_supported']:
                 raise ValueError('当前系统／架构不支持本地启动')
@@ -153,17 +173,19 @@ class ModelManager:
             self.progress = None
             self.cancel_event = threading.Event()
             self.revision += 1
-            self.worker = threading.Thread(target=self._operate, args=(action,), name='model-operation', daemon=True)
+            self.worker = threading.Thread(target=self._operate, args=(action, target), name='model-operation', daemon=True)
             self.worker.start()
 
-    def _operate(self, action):
+    def _operate(self, action, target):
         try:
             if action == 'restart':
                 self.runtime.close()
                 with self.lock: self.connected = False
             check_cancel(self.cancel_event)
-            if action == 'prepare':
-                report = prepare_model('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
+            if action in ('validate','switch','rollback'):
+                self._validate_and_select(action, target)
+            elif action == 'prepare':
+                report = prepare_model('4b' if target == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
                 with self.lock: self.deployment = report
             elif action == 'stop':
                 self.runtime.close()
@@ -207,12 +229,46 @@ class ModelManager:
         finally:
             with self.lock: self.operation = None
 
+    def _validate_and_select(self, action, target):
+        if target != self.name and self.runtime.owned:
+            report = preflight('4b' if '4b' in target else '1.7b', self.executable or None, self.cancel_event)
+            self._set_progress({'phase':'导入候选模型'})
+            self.runtime.import_model('4b' if '4b' in target else '1.7b', report, self.cancel_event)
+        self._set_progress({'phase':'真实推理自检'})
+        record = validate_model(target, self.endpoint, self.cancel_event)
+        with self.lock:
+            check_cancel(self.cancel_event)
+            if self.stop_event.is_set(): return
+            records = (self.validations + [record])[-10:]
+            previous = self.name if target != self.name else self.previous_name
+            # Publish configuration only after real inference and durable atomic save succeed.
+            self._persist(target, self.endpoint, self.executable, records, previous)
+            self.validations, self.previous_name = records, previous
+            self.name = target
+            self.connected = True
+            self.checked_at = time.time()
+            self.details = record['details']
+            self.loaded = []
+            self.resident_checked_at = None
+            self.health_error = ''
+            if target != self.deployment_name: self.deployment = None
+
+    @property
+    def deployment_name(self):
+        return (self.deployment or {}).get('model')
+
+    def active_validation(self):
+        for record in reversed(self.validations):
+            if (record.get('name'), record.get('endpoint')) == (self.name, self.endpoint):
+                return record
+        return None
+
     def _set_progress(self, value):
         with self.lock: self.progress = value
 
     def cancel_operation(self):
         with self.lock:
-            if self.operation not in ('check', 'start', 'restart', 'prepare'):
+            if self.operation not in ('check', 'start', 'restart', 'prepare', 'validate', 'switch', 'rollback'):
                 raise RuntimeError('当前操作不能取消')
             self.cancel_event.set()
             # Runtime uses the same event for startup, preventing a late spawn.
@@ -271,6 +327,7 @@ class ModelManager:
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'deployment': self.deployment,
                 'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
+                'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
                 'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})
 
     def log_tail(self):

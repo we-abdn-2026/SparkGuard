@@ -97,6 +97,31 @@ class OwnedRuntime:
             self.close()
             raise
 
+    def import_model(self, size, report, cancel):
+        if not self.owned or not report['ready']: raise RuntimeError('候选模型文件或服务尚未就绪')
+        modelfile = ROOT/'models'/('Modelfile-4b' if size == '4b' else 'Modelfile')
+        check_cancel(cancel)
+        with self.lock:
+            if not self.owned or self.cancel.is_set(): raise RuntimeError('服务已停止')
+            self.importer = subprocess.Popen([self.report['runtime_cli'], 'create', report['model'], '-f', str(modelfile)],
+                cwd=ROOT, env=serving_environment(int(self.report['endpoint'].rsplit(':',1)[1])),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+            process = self.importer
+            self.log.attach(process)
+        try:
+            deadline = time.monotonic()+240
+            while process.poll() is None:
+                check_cancel(cancel)
+                if time.monotonic() > deadline: raise TimeoutError('候选模型导入超时')
+                cancel.wait(.1)
+            if process.returncode: raise RuntimeError('候选模型导入失败，请查看服务日志')
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try: process.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    process.kill(); process.wait(timeout=5)
+
     def close(self):
         self.cancel.set()
         with self.close_lock:

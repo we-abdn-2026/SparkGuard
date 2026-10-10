@@ -25,6 +25,11 @@ from src.review_study import Ratings
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class ModelTarget(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    name: Literal['spark-drift:1.7b-q4', 'spark-drift:4b-q4'] | None = None
+
+
 class ReviewStudyImport(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: str = Field(min_length=1, max_length=2000)
@@ -542,8 +547,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                         headers={'Content-Disposition': 'attachment; filename="spark-model-diagnostics.json"'})
 
     @app.post('/api/model/{action}')
-    def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare'], request: Request):
-        station(request).models.launch(action)
+    def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
+        station(request).models.launch(action, command.name if command else None)
         return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
 
     @app.get('/api/model/logs')
@@ -561,7 +566,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                 raise RuntimeError('模型管理操作进行中，请等待完成')
             if not model['connected']:
                 raise RuntimeError("请先在设置中连接本地模型")
-            s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id)
+            s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id, deployment=model['validation'])
         return {"status": "pending"}
 
     @app.get("/api/export")

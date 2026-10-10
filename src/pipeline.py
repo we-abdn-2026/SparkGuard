@@ -5,6 +5,7 @@ from copy import deepcopy
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict
 import base64
+import copy
 import hashlib
 import json
 import sqlite3
@@ -52,7 +53,7 @@ def report_dict(report) -> dict[str, Any]:
 
 
 def review_snapshot(snapshot: dict[str, Any], context: str, model: str, endpoint: str,
-                    thinking: bool = False) -> dict[str, Any]:
+                    thinking: bool = False, deployment: dict | None = None) -> dict[str, Any]:
     prompt = build_review_prompt(snapshot, context)
     with MODEL_LOCK:
         client = SparkXClient(model, base_url=endpoint)
@@ -64,11 +65,11 @@ def review_snapshot(snapshot: dict[str, Any], context: str, model: str, endpoint
         except (ValueError, RuntimeError) as exc:
             raise ReviewFailure(str(exc), {
                 "error": str(exc), "snapshot": snapshot, "operator_context": context[:2000],
-                "raw_response": client.last_response, "inference": client.last_metrics,
+                "raw_response": client.last_response, "inference": client.last_metrics, "deployment": deployment,
                 "prompt": prompt, "prompt_sha256": prompt_digest, "created": time.time(),
             }) from exc
         return {"analysis": result, "raw_response": raw, "inference": client.last_metrics,
-                "snapshot": snapshot, "operator_context": context[:2000],
+                "snapshot": snapshot, "operator_context": context[:2000], "deployment": deployment,
                 "created": time.time(), "provenance": "local_official_model",
                 "evidence_warnings": evidence_warnings(snapshot, result),
                 "prompt": prompt, "prompt_sha256": prompt_digest, "review_id": uuid.uuid4().hex}
@@ -425,7 +426,7 @@ class Monitor:
         return json.loads(json.dumps(safe, allow_nan=False))
 
     def request_review(self, context: str, model: str, endpoint: str, thinking: bool = False,
-                       incident_id: int | None = None) -> None:
+                       incident_id: int | None = None, deployment: dict | None = None) -> None:
         if self.pending and not self.pending.done():
             raise RuntimeError("A review is already pending")
         snapshot = self.snapshot() if incident_id is None else self.store.event(self.session, incident_id)
@@ -439,7 +440,7 @@ class Monitor:
         self.assessment = None
         self.pending_generation = self.baseline_generation
         self.pending_incident_id = incident_id
-        self.pending = REVIEW_POOL.submit(review_snapshot, snapshot, context, model, endpoint, thinking)
+        self.pending = REVIEW_POOL.submit(review_snapshot, snapshot, context, model, endpoint, thinking, copy.deepcopy(deployment))
 
     def poll_review(self) -> None:
         if not self.pending or not self.pending.done():

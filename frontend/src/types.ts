@@ -207,6 +207,15 @@ export interface State {
       completed_bytes?: number;
       total_bytes?: number;
     } | null;
+    validation: {
+      id: string;
+      name: string;
+      created: number;
+      status: string;
+      scope: string;
+      details: Record<string, unknown>;
+    } | null;
+    previous_name: string | null;
     owned: boolean;
     pid: number | null;
     config_path: string;
