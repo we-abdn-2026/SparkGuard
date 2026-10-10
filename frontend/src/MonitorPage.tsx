@@ -47,7 +47,6 @@ export function MonitorPage({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">WORKSTATION / 01</div>
           <h1>
             监测工作台
             <span className="heading-dot" />
@@ -106,7 +105,7 @@ export function MonitorPage({
           {s.replay ? (
             <Badge tone="blue">数据集回放</Badge>
           ) : s.source === "synthetic" ? (
-            <Badge tone="orange">MOCK</Badge>
+            <Badge tone="orange">合成演示</Badge>
           ) : s.source === "video" ? (
             <Badge>视频输入</Badge>
           ) : (
@@ -153,7 +152,6 @@ export function MonitorPage({
         <div className="monitor-main">
           <Panel
             title="视觉观测"
-            eyebrow="VISUAL EVIDENCE"
             action={
               <div className="segmented">
                 <button
@@ -220,7 +218,6 @@ export function MonitorPage({
           </Panel>
           <Panel
             title={`${metrics[metric]}趋势`}
-            eyebrow="SIGNAL HISTORY"
             action={
               <div className="legend">
                 <span className="green-line" />
@@ -245,11 +242,7 @@ export function MonitorPage({
           </Panel>
         </div>
         <aside className="evidence-rail">
-          <Panel
-            title="观测结论"
-            eyebrow="OBSERVATION"
-            action={<Activity size={17} />}
-          >
+          <Panel title="观测结论" action={<Activity size={17} />}>
             <div
               className={`observation-status ${report?.drift_detected || latest?.detection_availability?.unavailable ? "warning" : ""}`}
             >
@@ -301,7 +294,7 @@ export function MonitorPage({
               </div>
             </dl>
           </Panel>
-          <Panel title="质检结果" eyebrow="INSPECTION RESULTS">
+          <Panel title="质检结果">
             <InspectionEvidence
               source={s.inspection_source}
               detection={latest?.detection}
@@ -311,7 +304,6 @@ export function MonitorPage({
           <AlertEvidence alert={s.alert} ready={ready} />
           <Panel
             title="待复核事件"
-            eyebrow="REVIEW QUEUE"
             action={<Badge tone={pending ? "orange" : ""}>{pending}</Badge>}
           >
             <div className="mini-events">
@@ -356,8 +348,7 @@ export function MonitorPage({
       </div>
       {s.source === "synthetic" && (
         <p className="bottom-note">
-          MOCK
-          演示使用合成图像与参考残差代理，不提供真实缺陷标签，也不代表产线验证结果。
+          合成演示不提供真实缺陷标签，检测结果仅用于演示，不代表产线验证。
         </p>
       )}
     </>

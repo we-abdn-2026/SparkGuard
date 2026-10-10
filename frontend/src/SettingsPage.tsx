@@ -7,7 +7,6 @@ import type { Act } from "./MonitorPage";
 import { DatasetPanel } from "./DatasetPanel";
 import { AcquisitionPanel } from "./AcquisitionPanel";
 import { CompositionPanel } from "./CompositionPanel";
-import { VisionPanel } from "./VisionPanel";
 
 export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
   const [mode, setMode] = useState(s.source),
@@ -15,14 +14,11 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
     [video, setVideo] = useState("");
   const [scenario, setScenario] = useState(s.scenario),
     [intensity, setIntensity] = useState(s.intensity);
-  const [model, setModel] = useState(s.model.name),
-    [endpoint, setEndpoint] = useState(s.model.endpoint);
   useEffect(() => setMode(s.source), [s.source]);
   return (
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">CONFIGURATION / LOCAL RUNTIME</div>
           <h1>设置与演示</h1>
           <p>连接本地采集与推理服务，清晰标识每一份证据的来源。</p>
         </div>
@@ -32,11 +28,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         </Badge>
       </div>
       <div className="settings-grid">
-        <Panel
-          title="采集源"
-          eyebrow="ACQUISITION"
-          action={<Camera size={19} />}
-        >
+        <Panel title="采集源" action={<Camera size={19} />}>
           <p className="muted small">
             连接后先在下方预检取景，再建立正常基线。未连接摄像头时可使用合成样本。
           </p>
@@ -62,7 +54,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
                     数据集回放（由样本管理建立）
                   </option>
                 )}
-                <option value="synthetic">MOCK · 合成 PCB</option>
+                <option value="synthetic">合成演示 · PCB</option>
                 <option value="camera">本地摄像头</option>
                 <option value="video">本地视频</option>
               </select>
@@ -96,11 +88,7 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
             </button>
           </form>
         </Panel>
-        <Panel
-          title="扰动演示"
-          eyebrow="SYNTHETIC SCENARIOS"
-          action={<FlaskConical size={19} />}
-        >
+        <Panel title="扰动演示" action={<FlaskConical size={19} />}>
           <p className="muted small">
             软件扰动不改变设备参数。场景标签保留在证据中，不传给模型作为原因提示。
           </p>
@@ -161,89 +149,24 @@ export function SettingsPage({ state: s, act }: { state: State; act: Act }) {
         <AcquisitionPanel state={s} act={act} />
         <CompositionPanel state={s} />
         <DatasetPanel state={s} act={act} />
-        <VisionPanel state={s} act={act} />
-        <Panel
-          title="本地模型"
-          eyebrow="OPTIONAL INTELLIGENCE"
-          action={<Cpu size={19} />}
-        >
-          <div className="model-status">
-            <Badge tone={s.model.connected ? "green" : ""}>
-              {s.model.connected ? "官方模型已连接" : "尚未连接"}
-            </Badge>
-            <span className="muted small">人工复核不依赖模型</span>
-          </div>
-          {s.model.connected && (
-            <dl className="fact-list">
-              <div>
-                <dt>运行时</dt>
-                <dd>Ollama {s.model.details.runtime_version}</dd>
-              </div>
-              <div>
-                <dt>架构与量化</dt>
-                <dd>
-                  {s.model.details.family} · {s.model.details.parameter_size} ·{" "}
-                  {s.model.details.quantization_level}
-                </dd>
-              </div>
-              <div>
-                <dt>权重摘要</dt>
-                <dd>{s.model.details.weight_sha256?.slice(0, 16)}…</dd>
-              </div>
-            </dl>
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(
-                "/model/connect",
-                { name: model, endpoint },
-                "官方本地模型已连接。",
-              );
-            }}
-          >
-            <label>
-              模型名称
-              <input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              本地服务
-              <input
-                value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
-                required
-              />
-            </label>
-            {s.model.error && (
-              <div className="notice danger">{s.model.error}</div>
-            )}
-            <button type="submit">
-              <Cpu size={15} />
-              核验连接
-            </button>
-          </form>
-          <p className="muted small">
-            连接状态为上次架构与权重摘要核验结果，不代表模型已加载或推理成功。仅允许
-            loopback 地址；实际推理失败会保留错误与原始证据。
+        <Panel title="本地模型" action={<Cpu size={19} />}>
+          <p className="muted">
+            在模型管理页准备、运行和维护复核模型，连接或重载视觉检测模型。
           </p>
+          <a className="button" href="#models">
+            <Cpu size={15} />
+            管理本地模型
+          </a>
         </Panel>
-        <Panel
-          title="证据与运行边界"
-          eyebrow="EVIDENCE & SCOPE"
-          action={<ShieldCheck size={19} />}
-        >
+        <Panel title="证据与运行边界" action={<ShieldCheck size={19} />}>
           <dl className="fact-list">
             <div>
               <dt>数据存储</dt>
-              <dd>本地 SQLite</dd>
+              <dd>当前工作台设备</dd>
             </div>
             <div>
-              <dt>视觉测量</dt>
-              <dd>OpenCV</dd>
+              <dt>证据内容</dt>
+              <dd>图像指标、事件与人工记录</dd>
             </div>
             <div>
               <dt>模型输入</dt>

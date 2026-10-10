@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .schema import ANALYSIS_SCHEMA
+from .policy import DEFAULT_POLICY, validate_policy
 
 logger = logging.getLogger(__name__)
 
@@ -19,12 +20,13 @@ OFFICIAL_WEIGHT_DIGESTS = {
 
 class SparkXClient:
     def __init__(self, model_path: str = "spark-drift:1.7b-q4", device: str = "auto",
-                 base_url: str = "http://127.0.0.1:11435"):
+                 base_url: str = "http://127.0.0.1:11435", policy: dict | None = None):
         parsed = urlsplit(base_url)
         if parsed.scheme != "http" or parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("Only loopback model endpoints are permitted")
         if parsed.username or parsed.password or parsed.query or parsed.fragment or parsed.path not in ("", "/"):
             raise ValueError("Model endpoint must be a plain loopback origin")
+        self.policy = validate_policy(DEFAULT_POLICY if policy is None else policy)
         self.base_url = base_url.rstrip("/")
         self.model_name = model_path
         self.device = device
@@ -36,7 +38,7 @@ class SparkXClient:
         self.last_metrics: dict[str, Any] = {}
 
     def _request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
-        with httpx.Client(timeout=kwargs.pop("timeout", 180), trust_env=False) as client:
+        with httpx.Client(timeout=kwargs.pop("timeout", self.policy["timeout_seconds"]), trust_env=False) as client:
             response = client.request(method, self.base_url + path, **kwargs)
             response.raise_for_status()
             return response.json()
@@ -80,7 +82,7 @@ class SparkXClient:
                 "model": self.model_name,
                 "messages": [{"role": "user", "content": prompt}],
                 "stream": False, "think": thinking, "format": ANALYSIS_SCHEMA,
-                "keep_alive": "10m",
+                "keep_alive": f"{self.policy['keep_alive_minutes']}m",
                 "options": {"num_predict": max_tokens, "num_ctx": 4096,
                             "temperature": temperature, "top_p": 0.95, "seed": 42},
             })
@@ -97,7 +99,9 @@ class SparkXClient:
                 "load_ms": data.get("load_duration", 0) / 1e6,
                 "finish_reason": data.get("done_reason"), "runtime": self.details,
                 "request_settings": {"thinking": thinking, "max_tokens": max_tokens, "context_length": 4096,
-                                     "temperature": temperature, "top_p": 0.95, "seed": 42},
+                                     "temperature": temperature, "top_p": 0.95, "seed": 42,
+                                     "timeout_seconds": self.policy["timeout_seconds"],
+                                     "keep_alive_minutes": self.policy["keep_alive_minutes"]},
             }
             if not text.strip():
                 raise RuntimeError("Model returned an empty answer")

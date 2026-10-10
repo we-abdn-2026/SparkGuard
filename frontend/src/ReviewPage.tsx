@@ -126,7 +126,6 @@ export function ReviewPage({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">EVIDENCE / HUMAN REVIEW</div>
           <h1>事件复核</h1>
           <p>从发生时的证据出发，留下可追溯的判断。</p>
         </div>
@@ -250,13 +249,12 @@ export function ReviewPage({
                   tone={payload.synthetic || payload.injected ? "orange" : ""}
                 >
                   {payload.synthetic || payload.injected
-                    ? "MOCK 证据"
+                    ? "合成证据"
                     : "真实采集"}
                 </Badge>
               </div>
               <Panel
                 title="告警生命周期"
-                eyebrow="EPISODE EVIDENCE"
                 action={
                   <Badge
                     tone={
@@ -319,7 +317,7 @@ export function ReviewPage({
                     ))}
                   </div>
                 </div>
-                <Panel title="测量事实" eyebrow="MEASURED SIGNALS">
+                <Panel title="测量事实">
                   <table>
                     <thead>
                       <tr>
@@ -372,11 +370,7 @@ export function ReviewPage({
                 </Panel>
               </div>
               <div className="review-bottom">
-                <Panel
-                  title="原因假设"
-                  eyebrow="LOCAL MODEL"
-                  action={<Sparkles size={17} />}
-                >
+                <Panel title="原因假设" action={<Sparkles size={17} />}>
                   <p className="muted small">
                     模型仅接收文本指标，结论需结合现场核验。
                   </p>
@@ -462,11 +456,7 @@ export function ReviewPage({
                     请求模型复核
                   </button>
                 </Panel>
-                <Panel
-                  title="人工结论"
-                  eyebrow="HUMAN DECISION"
-                  action={<FileCheck2 size={17} />}
-                >
+                <Panel title="人工结论" action={<FileCheck2 size={17} />}>
                   {assessment && (
                     <div className="saved-assessment">
                       <Check size={16} />

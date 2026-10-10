@@ -137,6 +137,13 @@ export interface Baseline {
   quality_samples: Quality[];
   operator_note: string;
 }
+export interface ModelPolicy {
+  profile: string;
+  keep_alive_minutes: number;
+  timeout_seconds: number;
+  autostart: boolean;
+  auto_restart: boolean;
+}
 export interface State {
   vision_runtime: {
     status: "disabled" | "loading" | "ready" | "processing" | "failed";
@@ -177,6 +184,8 @@ export interface State {
   model: {
     name: string;
     endpoint: string;
+    executable: string;
+    runtime_plan: RuntimePlan;
     connected: boolean;
     checked_at: number | null;
     details: {
@@ -189,7 +198,83 @@ export interface State {
     pending: boolean;
     error: string;
     review_error: string;
+    stale: boolean;
+    health_error: string;
+    log_error: string;
+    resident_checked_at: number | null;
+    operation: string | null;
+    fault: {
+      code: string;
+      message: string;
+      remedy: string;
+      impact: string;
+      detail: string;
+    } | null;
+    progress: {
+      phase: string;
+      completed_bytes?: number;
+      total_bytes?: number;
+    } | null;
+    policy: ModelPolicy;
+    policy_presets: Record<
+      string,
+      { keep_alive_minutes: number; timeout_seconds: number }
+    >;
+    recovery: { message: string; attempts_in_window: number };
+    validation: {
+      id: string;
+      name: string;
+      created: number;
+      status: string;
+      scope: string;
+      details: Record<string, unknown>;
+    } | null;
+    previous_name: string | null;
+    owned: boolean;
+    pid: number | null;
+    config_path: string;
+    health_interval_seconds: number;
+    loaded: {
+      name: string;
+      size: number | null;
+      size_vram: number | null;
+      context_length: number | null;
+      expires_at: string;
+    }[];
+    resources: {
+      memory_total_bytes?: number | null;
+      memory_available_bytes?: number | null;
+      swap_used_bytes?: number | null;
+      disk_free_bytes?: number | null;
+      platform?: string;
+      architecture?: string;
+    };
+    deployment: {
+      ready: boolean;
+      weight_verified: boolean;
+      expected_weight_sha256: string;
+      runtime_cli: string | null;
+      runtime_error: string;
+      weight_path: string;
+      checked_at: number;
+      runtime_plan: RuntimePlan;
+    } | null;
   };
+}
+export interface RuntimePlan {
+  system: string;
+  architecture: string;
+  label: string;
+  start_supported: boolean;
+  prepare_supported: boolean;
+  source: "project_pinned" | "system" | "explicit";
+  candidate: string | null;
+  pinned_version: string | null;
+  minimum_version: string;
+  install_url: string | null;
+  install_commands: string[];
+  integrity: string;
+  guidance: string;
 }
 export interface CapturePreview {
   token: string;

@@ -21,6 +21,7 @@ from src.review_study import ReviewStudyStore
 from src.inspection.results import ResultStore, detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
+from src.llm.management import ModelManager
 
 MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
@@ -39,12 +40,8 @@ class Workstation:
         self.running = False
         self.scenario = "none"
         self.intensity = 0.8
-        self.model = self.monitor.settings["model"]["name"]
-        self.endpoint = self.monitor.settings["model"]["endpoint"]
-        self.model_connected = False
-        self.model_error = ""
-        self.model_details = {}
-        self.model_checked_at = None
+        self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
+                                   self.lock, lambda: self.monitor.pending is not None)
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
         self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
         self.composition = Composition(self.datasets, self.acquisition)
@@ -65,6 +62,7 @@ class Workstation:
         self.thread = threading.Thread(target=self._loop, name="workstation", daemon=True)
 
     def start(self):
+        self.models.start_health()
         self.thread.start()
 
     def _loop(self):
@@ -364,16 +362,17 @@ class Workstation:
                             "revision": self.acquisition_revision},
             "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
             "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
-            "model": {"name": self.model, "endpoint": self.endpoint, "connected": self.model_connected,
-                      "details": self.model_details, "checked_at": self.model_checked_at,
-                      "error": self.model_error, "pending": m.pending is not None,
+            "model": {**self.models.snapshot(), "pending": m.pending is not None,
                       "review_error": m.review_error},
         }
 
     def close(self):
         self.stop.set()
-        if self.thread.is_alive():
-            self.thread.join(timeout=10)
-        with self.lock:
-            self.running = False
-            self.monitor.close()
+        try:
+            self.models.close()
+        finally:
+            if self.thread.is_alive():
+                self.thread.join(timeout=10)
+            with self.lock:
+                self.running = False
+                self.monitor.close()

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Cpu,
   LayoutDashboard,
   Files,
   Layers,
@@ -21,6 +22,7 @@ import type { Incident, State } from "./types";
 import { MonitorPage } from "./MonitorPage";
 import { ReviewPage } from "./ReviewPage";
 import { BaselinePage } from "./BaselinePage";
+import { ModelPage } from "./ModelPage";
 import { SettingsPage } from "./SettingsPage";
 import { EvaluationPage } from "./EvaluationPage";
 import "./styles.css";
@@ -30,6 +32,7 @@ const pages = [
   { id: "review", name: "事件复核", sub: "Evidence", icon: Files },
   { id: "baseline", name: "基线与漂移", sub: "Baseline", icon: Layers },
   { id: "evaluation", name: "回放评估", sub: "Evaluation", icon: BarChart3 },
+  { id: "models", name: "本地模型", sub: "Models", icon: Cpu },
   { id: "settings", name: "设置与演示", sub: "Settings", icon: Settings2 },
 ];
 export default function App() {
@@ -188,8 +191,7 @@ export default function App() {
             运行与使用说明
           </button>
           <div className="sidebar-version">
-            <span>GRAPHITE</span>
-            <span>v0.3</span>
+            <span>本地工作台</span>
           </div>
         </div>
       </aside>
@@ -283,6 +285,7 @@ export default function App() {
               )}
               {page === "baseline" && <BaselinePage state={state} act={act} />}
               {page === "evaluation" && <EvaluationPage state={state} />}
+              {page === "models" && <ModelPage state={state} act={act} />}
               {page === "settings" && <SettingsPage state={state} act={act} />}
             </>
           )}

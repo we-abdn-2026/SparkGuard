@@ -78,3 +78,7 @@ config/*.local.*
 *.larkcache
 node_modules/
 *.tsbuildinfo
+
+# Local asset coordination files
+/models/**/*.lock
+/runtime/**/*.lock

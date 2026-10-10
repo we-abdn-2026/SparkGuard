@@ -24,7 +24,7 @@ def workspace(tmp_path, monkeypatch):
         "README.md", "SUMMARY.md", "ROADMAP.md", "run.py",
         "docs/composition.md", "docs/public-data.md", "docs/visual-detector.md", "docs/vision-validation.md", "docs/review-evaluation.md", "requirements-vision.txt",
         "requirements.txt", "requirements-model.txt", "requirements-lock.txt", "docs/team_profile.yaml",
-        "models/manifest.json", "models/Modelfile", "models/runtime-macos.json", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
+        "models/manifest.json", "models/Modelfile", "models/runtime-macos.json", "models/runtime-platforms.json", "config/system_config.yaml", "docs/datasets.md", "docs/inspection-results.md", "docs/evaluation.md", "docs/reliability.md", "docs/acquisition.md",
         "frontend/package.json", "frontend/package-lock.json", "frontend/src/App.tsx", "artifacts/benchmark.json", "artifacts/ui-test.json",
     ]:
         destination = tmp_path / name

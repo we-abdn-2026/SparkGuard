@@ -148,11 +148,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
     : null;
   return (
     <div className="composition-panel">
-      <Panel
-        title="跨批次数据集编排"
-        eyebrow="COMPOSITION / EVIDENCE CHECKS"
-        action={<Layers size={19} />}
-      >
+      <Panel title="跨批次数据集编排" action={<Layers size={19} />}>
         <div className="acquisition-body">
           <p className="muted small">
             从采集批次或已导入数据集选择参考与评估样本，保留原样本身份、标签和来源。发布前检查批次交叉与重复像素；检查通过不等于完成盲测。
@@ -389,8 +385,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     </p>
                   ))}
                   <p className="muted small">
-                    检查摘要 {check.checked_sha256.slice(0, 16)}
-                    ；发布时重新校验源记录与像素。
+                    数据检查完成 ；发布时重新校验源记录与像素。
                   </p>
                   <button
                     disabled={busy}

@@ -27,7 +27,6 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">REFERENCE / DRIFT ANALYSIS</div>
           <h1>基线与漂移</h1>
           <p>把变化放回参考坐标，判断哪些信号值得关注。</p>
         </div>
@@ -90,13 +89,14 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               <small>采集来源</small>
               <strong className="source-value">
                 {sourceLabels[s.source]}{" "}
-                {s.source === "synthetic" && <Badge tone="orange">MOCK</Badge>}
+                {s.source === "synthetic" && (
+                  <Badge tone="orange">合成演示</Badge>
+                )}
               </strong>
             </div>
           </div>
           <Panel
             title="基线与最新测量"
-            eyebrow="SIGNAL COMPARISON"
             action={
               <small className="muted">
                 {b
@@ -166,10 +166,10 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
             </p>
           </Panel>
           <div className="two-charts">
-            <Panel title={`${metrics[metric]}趋势`} eyebrow="CURRENT WINDOW">
+            <Panel title={`${metrics[metric]}趋势`}>
               <Trend history={history} baseline={b} metric={metric} />
             </Panel>
-            <Panel title="样本分布" eyebrow="REFERENCE VS CURRENT">
+            <Panel title="样本分布">
               {b && q && b.quality_samples?.length ? (
                 <Distribution
                   reference={b.quality_samples}
@@ -189,11 +189,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               帧且窗口内检测结果全部可用，当前证据不足。
             </div>
           )}
-          <Panel
-            title="位置与配准"
-            eyebrow="REGISTRATION"
-            action={<Crosshair size={18} />}
-          >
+          <Panel title="位置与配准" action={<Crosshair size={18} />}>
             {registration && registration.response > 0.25 ? (
               <div className="registration">
                 <div>
@@ -229,7 +225,6 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
         <aside>
           <Panel
             title="基线质量门"
-            eyebrow="REFERENCE VALIDATION"
             action={
               <Badge tone={b?.quality_gate ? "blue" : "orange"}>
                 {b?.quality_gate
@@ -263,11 +258,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
             </p>
           </Panel>
           <AlertEvidence alert={s.alert} ready={!!b} />
-          <Panel
-            title="建立参考基线"
-            eyebrow="BASELINE MANAGEMENT"
-            action={<Layers size={18} />}
-          >
+          <Panel title="建立参考基线" action={<Layers size={18} />}>
             <p className="muted small">
               {s.replay
                 ? "回放基线由数据集清单固定。重新建立回放会创建新会话，历史证据保留。"
@@ -347,7 +338,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </button>
             </details>
           </Panel>
-          <Panel title="基线版本" eyebrow="VERSION HISTORY">
+          <Panel title="基线版本">
             <div className="version-list">
               {[...versions].reverse().map((e) => (
                 <div key={e.id}>
