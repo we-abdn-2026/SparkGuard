@@ -1,6 +1,6 @@
 # 单机长时运行验证
 
-`scripts/run_soak.py` 在独立端口和数据库上启动真实 FastAPI 服务，连续运行合成采集并读取工作台状态。启动前要求干净的 Git 工作树，将当前提交封存到输出目录；后续开发不会改变测试代码。默认工作台和模型服务不参与测试。
+`scripts/run_soak.py` 在独立端口和数据库上启动真实 FastAPI 服务，连续运行合成采集并读取工作台状态。启动前要求测试脚本已经提交，将 HEAD 提交封存到输出目录；未提交的产品改动不会进入测试，后续开发不会改变测试代码。默认工作台和模型服务不参与测试。
 
 ```bash
 .venv/bin/python scripts/run_soak.py run --output artifacts/soak-8h --port 8504

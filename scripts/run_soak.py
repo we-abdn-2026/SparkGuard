@@ -27,10 +27,10 @@ POLICY = {'id': 'synthetic-soak-v1', 'minimum_seconds': 8*3600,
 
 
 def snapshot(output):
-    """Refuse dirty source; archive HEAD so subsequent development cannot affect this run."""
-    dirty = subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT)
+    """Archive committed HEAD; uncommitted product development is excluded from the run."""
+    dirty = subprocess.check_output(['git', 'status', '--porcelain', '--', 'scripts/run_soak.py'], cwd=ROOT)
     if dirty:
-        raise ValueError('Commit source before launching a reproducible soak')
+        raise ValueError('Commit the soak runner before launching a reproducible soak')
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     source = output/'source'; source.mkdir()
     archive = subprocess.check_output(['git', 'archive', revision], cwd=ROOT)
@@ -51,6 +51,9 @@ def decision(report):
 def serve(database, port):
     import uvicorn
     from src.api.app import create_app
+    # Uvicorn handles shutdown and then re-raises the original signal to this handler.
+    # Let run() return after lifespan cleanup so the parent can distinguish it from a kill.
+    signal.signal(signal.SIGTERM, lambda *_: None)
     uvicorn.run(create_app(database, serve_frontend=False), host='127.0.0.1', port=port,
                 workers=1, log_level='warning', access_log=False)
 
