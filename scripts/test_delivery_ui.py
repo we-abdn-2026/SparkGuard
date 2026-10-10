@@ -6,6 +6,9 @@ from pathlib import Path
 import socket
 import sys
 import tempfile
+import time
+import platform
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -123,10 +126,35 @@ def main():
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,tab)
                                 page.screenshot(path=str(args.output/f'settings-{tab}-{size}.png'), full_page=True, animations='disabled')
                 checks.append('Six pages at desktop and 390px without document overflow')
+                page.set_viewport_size({'width': 1440, 'height': 1000})
+                page.request.post(url+'/api/scenario', data={'scenario': 'focus_change', 'intensity': .8})
+                page.request.post(url+'/api/capture', data={'action': 'sample'})
+                page.goto(url+'/#monitor')
+                page.get_by_role('button', name='重置对照', exact=True).click()
+                page.get_by_label('趋势纵轴范围').select_option('zero')
+                expect(page.locator('.observation-status')).to_have_text('光学变化')
+                page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                page.screenshot(path=str(args.output/'monitor.png'), animations='disabled')
+                page.goto(url+'/#review')
+                page.locator('.event-card').first.click()
+                expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
+                page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                page.screenshot(path=str(args.output/'review.png'), animations='disabled')
+                checks.append('Current React documentation captures use measured synthetic blur, without a model answer')
+                browser_version = browser.version
                 browser.close()
         finally: stop(receipt, port)
-    files = {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted((ROOT/'frontend/src').glob('*')) if p.is_file()}
-    report = {'checks': checks, 'page_errors': errors, 'frontend_files': files,
+    inputs = [p for folder in ('frontend/src', 'frontend/public')
+              for p in (ROOT/folder).rglob('*') if p.is_file()]
+    inputs.extend(ROOT/name for name in ('frontend/package.json', 'frontend/package-lock.json',
+                  'frontend/index.html', 'frontend/tsconfig.json', 'frontend/vite.config.ts'))
+    files = {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in sorted(inputs) if p.is_file() and p.suffix != '.tsbuildinfo'}
+    screenshots = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(args.output.glob('*.png'))}
+    report = {'format': 'spark-delivery-ui-v1', 'observed': time.time(), 'platform': platform.platform(),
+              'browser': 'Chrome', 'browser_version': browser_version,
+              'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+              'checks': checks, 'page_errors': errors, 'frontend_files': files, 'screenshots': screenshots,
               'scope': 'Isolated synthetic browser and lifecycle checks; no real model, camera or effect evaluation.'}
     (args.output/'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({'checks':checks,'page_errors':errors},ensure_ascii=False))

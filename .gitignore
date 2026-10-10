@@ -71,6 +71,17 @@ config/*.local.*
 !/artifacts/screenshots/desktop.png
 !/artifacts/screenshots/mobile.png
 !/artifacts/screenshots/model-review.png
+!/artifacts/delivery-ui/
+/artifacts/delivery-ui/*
+!/artifacts/delivery-ui/report.json
+!/artifacts/delivery-ui/monitor.png
+!/artifacts/delivery-ui/review.png
+!/artifacts/delivery-ui/models-desktop.png
+!/artifacts/delivery-ui/baseline-desktop.png
+!/artifacts/delivery-ui/evaluation-desktop.png
+!/artifacts/delivery-ui/settings-操作引导-desktop.png
+!/artifacts/delivery-ui/monitor-mobile.png
+!/artifacts/delivery-ui/settings-操作引导-mobile.png
 !/artifacts/submission/
 /artifacts/submission/*
 !/artifacts/submission/SparkGuard-初赛项目介绍-草稿.pptx
