@@ -32,6 +32,8 @@ from src.review_study import Ratings
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 from src.diagnostics import workstation_diagnostics
 from src.workflow import operating_workflow
+from src.remote_access import RemoteAccess
+from src.line_control import StopPolicy
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -77,6 +79,11 @@ class ReviewStudyImport(BaseModel):
 
 class CaptureCommand(BaseModel):
     action: Literal["sample", "start", "pause", "bookmark"]
+
+
+class LineResetCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class ScenarioCommand(BaseModel):
@@ -162,12 +169,13 @@ class SavePreviewCommand(CaptureAnnotation):
     origin: Literal["real", "synthetic"]
 
 
-def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
+def create_app(database: Path | None = None, serve_frontend: bool = True, remote: RemoteAccess | None = None) -> FastAPI:
+    remote = remote or RemoteAccess.from_environment()
     if database is None and os.environ.get('SPARK_DATABASE'):
         database = Path(os.environ['SPARK_DATABASE']).expanduser().resolve()
     @asynccontextmanager
     async def lifespan(app):
-        station = Workstation(database)
+        station = Workstation(database, station_id=remote.station_id if remote else 'local')
         app.state.station = station
         station.start()
         try:
@@ -176,7 +184,12 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             station.close()
 
     app = FastAPI(title="Spark Guard Local API", version="0.3.0", lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"]
+                       + ([remote.hostname] if remote else []))
+    if not remote:
+        @app.get('/api/access')
+        def local_access():
+            return {'mode': 'local', 'authenticated': True, 'station_id': 'local'}
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
@@ -200,6 +213,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    if remote:
+        remote.install(app)
+
     @app.exception_handler(ValueError)
     async def invalid_value(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -217,7 +233,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "0.3.0", "instance": os.environ.get('SPARK_APP_INSTANCE')}
+        return {"status": "ok", "version": "0.3.0", "instance": os.environ.get('SPARK_APP_INSTANCE'),
+                'station_id': remote.station_id if remote else 'local'}
 
     @app.post('/api/runtime/shutdown')
     def shutdown_owned_runtime(request: Request):
@@ -235,11 +252,36 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
         s = station(request)
         with s.lock:
-            return s.state(history_token)
+            return {**s.state(history_token), 'station': {
+                'id': remote.station_id if remote else 'local',
+                'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
 
     @app.get('/api/maintenance/storage')
     def storage_info(request: Request):
         return station(request).monitor.store.storage_info()
+
+    @app.post('/api/line-control/policy')
+    def line_policy(command: StopPolicy, request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
+            return s.line_control.configure(command.model_dump(), latest)
+
+    @app.post('/api/line-control/stop')
+    def line_stop(request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
+            return s.line_control.manual_stop(latest)
+
+    @app.post('/api/line-control/reset')
+    def line_reset(command: LineResetCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            return s.line_control.reset(command.note)
 
     @app.get('/api/local/paths')
     def local_paths(path: str = Query(default='', max_length=4096)):
@@ -838,7 +880,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             session, baseline = s.monitor.session, s.monitor.baseline
         return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
-            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; no automatic actuation.'}),
+            'station_id': remote.station_id if remote else 'local',
+            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
             media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():

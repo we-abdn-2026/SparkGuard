@@ -243,11 +243,17 @@ def test_overlong_team_content_blocks_packaging(workspace):
     assert not list(output.glob("*.zip"))
 
 
-def test_project_snapshot_with_actual_screenshot_and_early_records(tmp_path, monkeypatch):
+@pytest.mark.parametrize('include_screenshot', [False, True])
+def test_project_snapshot_with_optional_screenshot_and_early_records(tmp_path, monkeypatch, include_screenshot):
     for source in builder.submission_files():
         destination = tmp_path / source.relative_to(PROJECT)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
+    screenshot = tmp_path / 'artifacts/screenshots/model-review.png'
+    if include_screenshot:
+        # Test the optional historical-media contract without retaining that asset.
+        screenshot.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PROJECT / 'artifacts/delivery-ui/monitor.png', screenshot)
     monkeypatch.setattr(builder, "ROOT", tmp_path)
     monkeypatch.setattr(builder, "OUTPUT", tmp_path / "artifacts/submission")
     assert builder.main() == 0
@@ -269,8 +275,11 @@ def test_project_snapshot_with_actual_screenshot_and_early_records(tmp_path, mon
     with zipfile.ZipFile(tmp_path / "artifacts/submission" / report["pptx"]) as archive:
         assert archive.testzip() is None
         media = [name for name in archive.namelist() if name.startswith("ppt/media/")]
-        assert len(media) == 1
-        assert archive.read(media[0]) == (tmp_path / "artifacts/screenshots/model-review.png").read_bytes()
+        assert len(media) == int(include_screenshot)
+        if include_screenshot:
+            assert archive.read(media[0]) == screenshot.read_bytes()
+        else:
+            assert '截图待采集；此处不展示虚构界面' in deck_text(presentation)
         namespaces = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
         for name in archive.namelist():
             if name.endswith(".xml"):

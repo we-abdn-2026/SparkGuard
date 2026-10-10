@@ -1,0 +1,6 @@
+{
+  "stations": [
+    {"id": "pcb-a", "name": "PCB 工位 A", "endpoint": "http://edge-a:8501", "token_file": "/run/secrets/edge_a_key"},
+    {"id": "pcb-b", "name": "PCB 工位 B", "endpoint": "http://edge-b:8501", "token_file": "/run/secrets/edge_b_key"}
+  ]
+}

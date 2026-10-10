@@ -1,3 +1,4 @@
+import { apiUrl } from "./api";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Expand, X, ImageOff, ArrowUpRight, Download } from "lucide-react";
@@ -81,7 +82,7 @@ export function Panel({
   );
 }
 export function ImageView({
-  src,
+  src: inputSource,
   label,
   meta,
   compact = false,
@@ -93,6 +94,7 @@ export function ImageView({
   compact?: boolean;
   transform?: { zoom: number; x: number; y: number };
 }) {
+  const src = inputSource ? apiUrl(inputSource) : inputSource;
   const [open, setOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState<{

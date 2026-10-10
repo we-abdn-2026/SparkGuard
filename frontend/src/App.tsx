@@ -35,7 +35,17 @@ const pages = [
   { id: "models", name: "本地模型", sub: "Models", icon: Cpu },
   { id: "settings", name: "采集与维护", sub: "Workspace", icon: Settings2 },
 ];
-export default function App() {
+export default function App({
+  stationName,
+  remoteMode = false,
+  fleetMode = false,
+  logout,
+}: {
+  stationName?: string;
+  remoteMode?: boolean;
+  fleetMode?: boolean;
+  logout?: () => Promise<void>;
+}) {
   const initial = location.hash.slice(1);
   const [route, setRoute] = useState(
     pages.some((p) => p.id === initial.split("/")[0]) ? initial : "monitor",
@@ -182,17 +192,31 @@ export default function App() {
           </span>
         </a>
         <div className="workspace-label">
-          工作空间 <span>LOCAL</span>
+          工作空间 <span>{remoteMode ? "EDGE" : "LOCAL"}</span>
         </div>
         <div className="station-switch">
           <span className="station-icon">
             <Activity size={18} />
           </span>
           <div>
-            视觉质检工位<small>单工位 · 旁路复核</small>
+            {stationName || state?.station?.name || "视觉质检工位"}
+            <small>{remoteMode ? "边缘工位" : "本机工位"} · 视觉监测</small>
           </div>
           <ChevronRight size={14} />
         </div>
+        {fleetMode && (
+          <a className="fleet-back" href="/">
+            返回工位总览
+          </a>
+        )}
+        {remoteMode && logout && (
+          <button
+            className="fleet-back"
+            onClick={() => void logout().catch((e) => setError(e.message))}
+          >
+            退出登录
+          </button>
+        )}
         <div className="nav-label">WORKSPACE</div>
         <nav aria-label="主导航">
           {pages.map((p) => (
@@ -217,7 +241,7 @@ export default function App() {
                   ? "连接中断"
                   : !state
                     ? "正在连接"
-                    : "本地运行 · 数据留在本机"}
+                    : "边缘运行 · 数据保留在工位"}
               </small>
             </span>
             <ArrowUpRight size={14} />
@@ -230,7 +254,7 @@ export default function App() {
             运行与使用说明
           </button>
           <div className="sidebar-version">
-            <span>本地工作台</span>
+            <span>{remoteMode ? "远程访问 · 独立边缘" : "本地工作台"}</span>
           </div>
         </div>
       </aside>
@@ -262,8 +286,8 @@ export default function App() {
               {offline
                 ? "服务离线"
                 : !state
-                  ? "正在连接本地服务"
-                  : "本地服务已连接"}
+                  ? "正在连接工位服务"
+                  : "工位服务已连接"}
             </span>
             <span className="topbar-divider" />
             <button
@@ -286,7 +310,7 @@ export default function App() {
           {offline && (
             <div role="alert" className="notice danger">
               <AlertTriangle size={16} />
-              无法连接本地服务，当前数据显示可能已过期。{offline}
+              无法连接工位服务，当前数据显示可能已过期。{offline}
             </div>
           )}
           {error && (

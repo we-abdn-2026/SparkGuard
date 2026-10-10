@@ -2,7 +2,7 @@
 
 ## 产品边界
 
-- 工业视觉质检旁路复核台；仅提供观测、原因假设和人工核验，不自动停线、放行或剔除。
+- 工业视觉监测与旁路复核台，新增软件模拟自动停线；实际 PLC 未接入，不自动放行或剔除。语言模型只提供原因假设，不能直接触发控制命令。
 - Spark 接收文本指标；参考残差检测是演示代理。合成扰动、真实采集和真实缺陷标签必须区分。
 - 模型错误、证据冲突和证据不足须保留；不得用默认正常结果替代推理失败。
 
@@ -15,9 +15,11 @@
 
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
+- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。
+- 多工位与远程：`src/fleet.py`、`src/remote_access.py`、`frontend/src/WorkspaceEntry.tsx`、`scripts/serve_remote.py`、`docs/remote-workstations.md`；每工位独立证据／模型，身份核对先于执行，写操作不自动重试，浏览器草稿按工位隔离。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
 - 安装与后台生命周期：`scripts/prepare_workstation.py`、`scripts/workstation.py`、`src/app_runtime.py`、`docs/quickstart.md`；实时认证控制器授予进程权限，历史 PID 不可接管，受管入口遇端口占用失败。
-- 操作引导与当前界面证据：`src/workflow.py`、`frontend/src/WorkflowGuide.tsx`、`docs/workflow.md`、`docs/screenshots.md`、`scripts/test_delivery_ui.py`；引导只读派生，不触发采样或推理；截图清单保留前端输入、采集版本和来源，历史截图不代表当前界面。
+- 操作引导与当前界面证据：`src/workflow.py`、`frontend/src/WorkflowGuide.tsx`、`docs/workflow.md`、`scripts/test_delivery_ui.py`；引导只读派生，不触发采样或推理；仅保留监测工作台桌面／窄屏图，清单保留前端输入、采集版本和来源，历史截图不代表当前界面。
 - 工作台维护：`src/llm/tasks.py`、`src/storage.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；任务终态与重启中断保留，不自动重发；SQLite 在线快照，恢复只写新数据库，不覆盖原证据。
 - 采集与处理：`src/inspection/`、`src/pipeline.py`、`src/monitoring/`。
 - 采集预检与留存：`src/acquisition.py`、`frontend/src/AcquisitionPanel.tsx`、`docs/acquisition.md`；预览不计入监测，显式留存保存像素，发布不修改既有版本。
@@ -43,7 +45,7 @@
 
 - 后端：`python -m pytest tests -q`；前端：`npm run build --prefix frontend`、`npm run format:check --prefix frontend`。
 - 模型、浏览器与摄像头验证按 `docs/verification.md` 和 `docs/deployment.md` 执行，并说明实际硬件与范围。
-- React 构建产物由 FastAPI 同源托管，单 worker、仅 loopback。标签页共享工作站，切页和关闭浏览器不会暂停采集。默认合成演示不依赖模型；历史测试记录不能算作当前验证。
+- React 构建产物由 FastAPI 同源托管，每个边缘单 worker；默认本机入口仅 loopback，远程入口必须显式认证并核对工位身份。标签页共享工作站，切页和关闭浏览器不会暂停采集。默认合成演示不依赖模型；历史测试记录不能算作当前验证。
 - 前端改动须逐页／逐分区查看实际桌面与窄屏截图，检查文字与操作区内边距、换行、对齐及状态；功能通过和无横向溢出不能替代视觉检查。隔离回归入口 `scripts/test_workstation_ui.py`，截图与布局检查 `scripts/test_delivery_ui.py`。
 - 生成脚本会覆盖证据、PPT ；运行前检查目标，提交前审阅这些差异。
 - 实际参考外部代码时记录仓库、固定版本、文件、使用方式及许可，不以项目名称推定实现或授权。

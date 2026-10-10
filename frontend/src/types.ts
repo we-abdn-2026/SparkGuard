@@ -145,6 +145,22 @@ export interface ModelPolicy {
   auto_restart: boolean;
 }
 export interface State {
+  line_control?: {
+    adapter: "simulator";
+    physical_connected: false;
+    state: "running" | "stopped" | "pending" | "unknown";
+    streak: number;
+    error: string;
+    reason: string;
+    policy: {
+      enabled: boolean;
+      consecutive_frames: number;
+      rule_types: string[];
+    };
+    last_command: { id: string; action: string; reason: string } | null;
+    last_feedback: { acknowledged: boolean; simulated: boolean } | null;
+  };
+  station?: { id: string; name: string };
   maintenance_busy?: boolean;
   vision_management_error: string;
   history_token: string;

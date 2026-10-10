@@ -1,12 +1,12 @@
 # 初赛材料与演示
 
-本文保留历史材料流程，当前阶段不更新 PPT 或提交包。工作台操作以[操作手册](workflow.md)为准，当前界面见[截图索引](screenshots.md)。正式提交要求、赛程及材料需另行确认。
+本文保留历史材料流程，当前阶段不更新 PPT 或提交包。工作台操作以[操作手册](workflow.md)为准，当前界面见[监测界面](../README.md#监测界面)。正式提交要求、赛程及材料需另行确认。
 
 ## 必交 PPT
 
 运行 `scripts/build_submission.py` 后生成 `artifacts/submission/SparkGuard-初赛项目介绍-草稿.pptx`。内容涵盖团队介绍、背景、功能、技术架构、模型作用、实际测量、安全边界、原创性声明草稿与后续验证。团队资料未提供，不能替你编写履历和合作方；没有签署声明。
 
-PPT 中全部测量由 `artifacts/benchmark*.json` 读取，历史模型截图来自先前浏览器验证，PPT 明确标记为历史界面；当前 React 界面见[截图索引](screenshots.md)。草稿不应未经审核直接提交。
+PPT 中全部测量由 `artifacts/benchmark*.json` 读取，历史模型截图来自先前浏览器验证，PPT 明确标记为历史界面；当前 React 界面见[监测界面](../README.md#监测界面)。草稿不应未经审核直接提交。
 
 ## 3–5 分钟真机视频脚本
 

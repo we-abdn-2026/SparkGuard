@@ -1,0 +1,219 @@
+import { useEffect, useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import { Panel, Badge } from "./components";
+import type { State } from "./types";
+import type { Act } from "./MonitorPage";
+
+const ruleNames = {
+  optical: "光学变化",
+  illumination: "光照变化",
+  mechanical: "位置变化",
+  product: "检测结果变化",
+};
+export function LineControlPanel({ state, act }: { state: State; act: Act }) {
+  const control = state.line_control;
+  const [enabled, setEnabled] = useState(false);
+  const [count, setCount] = useState(3);
+  const [rules, setRules] = useState<string[]>(["optical"]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!control || dirty) return;
+    setEnabled(control.policy.enabled);
+    setCount(control.policy.consecutive_frames);
+    setRules(control.policy.rule_types);
+  }, [
+    control?.policy.enabled,
+    control?.policy.consecutive_frames,
+    control?.policy.rule_types.join(","),
+    dirty,
+  ]);
+  if (!control) return null;
+  const run = async (path: string, body?: unknown) => {
+    setBusy(true);
+    try {
+      const ok = await act(path, body);
+      if (ok) {
+        setDirty(false);
+        setNote("");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel title="模拟产线控制" action={<ShieldCheck size={19} />}>
+      <div className="line-control-body">
+        <div className="line-control-summary">
+          <Badge tone={control.state === "running" ? "green" : "orange"}>
+            {control.state === "running"
+              ? "模拟运行中"
+              : control.state === "stopped"
+                ? "模拟已停线"
+                : control.state === "pending"
+                  ? "命令待反馈"
+                  : "执行结果待确认"}
+          </Badge>
+          <p className="muted small">
+            仅运行软件模拟，不连接 PLC。采集继续留证，停线不会自动复位。
+          </p>
+          <dl className="fact-list">
+            <div>
+              <dt>自动触发</dt>
+              <dd>{control.policy.enabled ? "已启用" : "已关闭"}</dd>
+            </div>
+            <div>
+              <dt>连续有效触发</dt>
+              <dd>
+                {control.streak} / {control.policy.consecutive_frames} 帧
+              </dd>
+            </div>
+          </dl>
+          <p className="muted small" role="status">
+            {control.reason}
+          </p>
+          {control.error && (
+            <p className="notice small" role="alert">
+              {control.error}
+            </p>
+          )}
+        </div>
+        <div className="line-control-actions">
+          <details>
+            <summary>自动停线规则</summary>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run("/line-control/policy", {
+                  enabled,
+                  consecutive_frames: count,
+                  rule_types: rules,
+                });
+              }}
+            >
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  disabled={busy || (control.state !== "running" && !enabled)}
+                  onChange={(event) => {
+                    setEnabled(event.target.checked);
+                    setDirty(true);
+                  }}
+                />
+                启用模拟自动停线
+              </label>
+              <label>
+                连续触发帧数
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={count}
+                  onChange={(event) => {
+                    setCount(Number(event.target.value));
+                    setDirty(true);
+                  }}
+                />
+              </label>
+              <fieldset>
+                <legend>触发规则</legend>
+                {Object.entries(ruleNames).map(([id, name]) => (
+                  <label className="check-label" key={id}>
+                    <input
+                      type="checkbox"
+                      checked={rules.includes(id)}
+                      onChange={(event) => {
+                        setRules((current) =>
+                          event.target.checked
+                            ? [...current, id]
+                            : current.filter((value) => value !== id),
+                        );
+                        setDirty(true);
+                      }}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </fieldset>
+              <p className="muted small">
+                预热、检测不可用及采集失败不计数。变更基线或会话重新计数；重启后须重新启用。
+              </p>
+              <button type="submit" disabled={busy || !rules.length || !dirty}>
+                保存模拟规则
+              </button>
+            </form>
+          </details>
+          {control.state === "running" ? (
+            <button
+              disabled={busy}
+              onClick={() => void run("/line-control/stop")}
+            >
+              测试模拟停线
+            </button>
+          ) : (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run("/line-control/reset", { note });
+              }}
+            >
+              <label>
+                人工复位说明
+                <textarea
+                  value={note}
+                  maxLength={2000}
+                  required
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="确认模拟状态和复位原因"
+                />
+              </label>
+              <button
+                disabled={busy || !note.trim() || control.state === "pending"}
+              >
+                人工复位模拟产线
+              </button>
+            </form>
+          )}
+          {control.last_command && (
+            <details>
+              <summary>最近命令与反馈</summary>
+              <dl className="fact-list">
+                <div>
+                  <dt>动作</dt>
+                  <dd>
+                    {control.last_command.action === "stop"
+                      ? "模拟停线"
+                      : "人工复位"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>原因</dt>
+                  <dd>
+                    {control.last_command.reason === "automatic_rule"
+                      ? "连续规则触发"
+                      : control.last_command.reason === "operator_test"
+                        ? "人工测试"
+                        : control.last_command.reason}
+                  </dd>
+                </div>
+                <div>
+                  <dt>反馈</dt>
+                  <dd>
+                    {control.last_feedback?.acknowledged
+                      ? "模拟确认"
+                      : "未确认"}
+                  </dd>
+                </div>
+              </dl>
+              <p className="muted small">
+                命令、引用测量与执行反馈保留在所选工位的会话证据中。
+              </p>
+            </details>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+}

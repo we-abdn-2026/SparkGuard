@@ -1,6 +1,6 @@
 # Graphite 工作台
 
-实际界面见[工作台截图](screenshots.md)，使用步骤见[操作手册](workflow.md)。
+实际界面见[监测界面](../README.md#监测界面)，使用步骤见[操作手册](workflow.md)。
 
 Spark Guard 使用 React、TypeScript 与 Recharts 实现本地工业视觉旁路工作台。图像与测量证据优先，模型假设和人工结论分别呈现，不提供生产设备控制。
 

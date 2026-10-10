@@ -1,5 +1,15 @@
 # 验证记录
 
+## 多工位与模拟停线最终工程检查
+
+Apple M4／24 GiB、macOS arm64、Python 3.12、Chrome 155：后端全量 **445 项通过**（102.20 秒），React 生产构建、格式检查和 diff 检查通过。保留一条上游 Starlette TestClient 弃用警告。本轮未调用语言模型或摄像头，未更新 PPT 或提交包。
+
+`scripts/test_fleet_ui.py` 实际启动两个独立边缘进程和认证集中入口，通过真实 HTTP／Chrome 完成工位切换、采样／图像／草稿隔离、证据导出及退出登录。连续三帧命中规则后模拟停线，正常帧不自动恢复，人工复位关闭自动策略，另一工位保持运行；断连工位的采集、告警与模拟控制状态保留未知。未知反馈界面用明确显示夹具检查，后端另覆盖错误反馈、命令留证失败、反馈写入失败和命令执行中重启，不自动重发。
+
+全站引导和布局回归 `scripts/test_delivery_ui.py` 通过，桌面／390px 六页、模型和采集维护全部分区的实际图像已审阅，重点核对文字、标签、操作间距、历史帧及展开规则。修复断连时模拟产线文案和截图在视口调整后尚未完成合成导致的固定导航错位。两张最新监测图与来源摘要保存在 `artifacts/delivery-ui/`；删除非监测截图、独立截图索引及本机 797 张旧 UI 副本，保留操作／技术文档、数据库证据、数据集像素和实验图。开发临时图审阅后删除，历史验证路径不保证仍包含截图。
+
+Compose 配置解析通过，Docker Hub 基础镜像认证下载超时，镜像构建和容器启动未完成。真实远程主机／TLS、跨设备部署和 PLC 控制未实测；原生进程闭环与软件模拟不替代这些验证。
+
 ## 模型布局复查 — 2026-10-10
 
 复查发现部署面板的模型资产未使用统一外层缩进，且复用任务记录样式导致标题贴边、来源折叠分隔不一致。现改为独立资产卡片，区分“当前配置”与实际运行状态。独立 Chrome 检查桌面／390px 的标题缩进、卡片间隔、标题／状态不重叠及来源展开，完整引导回归、前端构建与格式检查通过；截图清单已重新采集。
@@ -8,7 +18,7 @@
 
 ## 对外文档与截图 — 2026-10-10
 
-当前精选 React 截图及浏览器清单纳入 `artifacts/delivery-ui/`，说明见[截图索引](screenshots.md)。实际浏览器检查包括六页桌面／390px、四个设置分区、操作引导、人工记录、完整导出、失败重试、草稿、趋势键盘定位和冻结图像焦点。监测与事件截图使用明确标记的软件失焦，未调用模型或摄像头；代表截图已实际查看。
+当前精选 React 截图及浏览器清单纳入 `artifacts/delivery-ui/`，说明见[监测界面](../README.md#监测界面)。实际浏览器检查包括六页桌面／390px、四个设置分区、操作引导、人工记录、完整导出、失败重试、草稿、趋势键盘定位和冻结图像焦点。监测与事件截图使用明确标记的软件失焦，未调用模型或摄像头；代表截图已实际查看。
 
 README、操作手册和专项文档路径按当前页面同步，历史测量日期继续保留；未经确认的冲刺截止日期不再作为当前要求。PPT、打包脚本及历史提交材料本轮不更新。
 
@@ -283,7 +293,7 @@ The following records describe the previous Windows environment and UI. Some ref
 | --- | --- | --- |
 | Official model deployment | `models/manifest*.json`, archived official file lists, genuine `spark2_5` inference and `/api/ps` records | Official 1.7B / 4B Q4_K_M; loopback Ollama; GPU-resident models; 4096-token inference context |
 | Local interactive workflow | `artifacts/ui-test.json` | 11 browser workflows, including real 4B review, human assessment, latest-data download, model evidence, pause/reset and local-only endpoint recovery |
-| Desktop/mobile rendering | `artifacts/screenshots/`, screenshot pixel checks | 1440x1080 / 390x844, nonblank output, no horizontal document overflow; not a human visual review |
+| Desktop/mobile rendering | Historical screenshot pixel checks; old PNG files removed | 1440x1080 / 390x844, nonblank output, no horizontal document overflow; not a human visual review |
 | Algorithm and evidence behavior | `artifacts/test-results.xml` | 65 tests; zero failures/errors/skips; zero baselines, signal gates, simulator identity, inference failure evidence, session history and provenance |
 | Submission structure | `artifacts/submission/build-report.json` | Editable 12-slide PPT; no detected out-of-slide geometry, estimated text overflow or text/table overlap |
 | Fresh source reproduction | `artifacts/package-verification.json` | ZIP extracted to an isolated workspace; 55 dependencies installed offline from local cache into a fresh environment; all 65 tests passed |
@@ -342,3 +352,9 @@ Before submission, follow `docs/submission.md` and `ROADMAP.md`. Do not present 
 本次前端构建、格式检查及后端全量 **429 项**通过。隔离主流程、采集留存、固定回放与编排回归位于 `artifacts/layout-regression2/`；评估复测位于 `artifacts/layout-evaluation-pass3/`，维护专项位于 `artifacts/layout-operations-final/`。这些流程检查配置失败、图像身份、标签隔离、重复回放、备份恢复和归档，未启动语言模型或摄像头。
 
 最终截图与布局检查来自 `artifacts/layout-public-final2/`：六页桌面／390px、模型和工作空间全部分区、历史帧窄屏、展开的软件演示／编排／复核实验，分区深链接、刷新和浏览器历史、事件查询及详情重试。实际文字范围须保留 12px 面板边界，模型直接内容须至少 16px；可横向滚动的表格独立验证键盘滚动，终端日志独立滚动。修复环境帮助、视觉状态、同步缩放说明与窄屏趋势文字贴边，并移除固定日期和无效源码路径提示。逐分区审阅桌面与窄屏截图，精选图及前端输入摘要同步至 `artifacts/delivery-ui/`。效果实验、真实模型跨平台部署与现场数据仍不在本次检查范围。
+
+## 多工位与认证远程入口工程检查
+
+2026-10-10，在 macOS arm64／Python 3.12／Chrome 上启动两个独立临时边缘进程与集中入口，使用真实 HTTP 完成登录、工位切换、采样隔离、图像读取、会话导出、断连与退出登录检查；没有调用模型或摄像头。工位总览和远程监测页的桌面／390px 实际图像已查看，修复窄屏收起导航的可见性，并核对状态配色。14 项相关 API／认证／隔离测试、React 构建、格式检查和 Compose 配置解析通过。
+
+容器构建已尝试，但 Docker Hub 基础镜像认证下载超时，未完成镜像构建或容器启动；不能以 Compose 解析或原生进程检查冒充容器部署验证。远程主机和 TLS 代理尚未现场验证。隔离浏览器入口为 `scripts/test_fleet_ui.py`，可复现双工位检查；开发截图临时审阅，不加入源码包。

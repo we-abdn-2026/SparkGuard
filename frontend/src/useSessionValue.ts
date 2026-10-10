@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { SetStateAction } from "react";
+import { stationScope } from "./api";
 
 // Tab-scoped drafts: never mix sessions/events or overwrite them during polling.
 export function useSessionValue<T>(key: string, fallback: T) {
+  key = stationScope ? `${stationScope}:${key}` : key;
   const read = (): T => {
     try {
       const value = sessionStorage.getItem(`spark:${key}`);

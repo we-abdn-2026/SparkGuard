@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
 import { Panel, Badge, StatusFact } from "./components";
 import { VisionPanel } from "./VisionPanel";
-import { api } from "./api";
+import { api, apiUrl } from "./api";
 import { SectionTabs } from "./SectionTabs";
 import { useSessionValue } from "./useSessionValue";
 import type { State, ModelPolicy } from "./types";
@@ -781,7 +781,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                 </>
               )}
               <p>
-                <a href="/api/diagnostics" download>
+                <a href={apiUrl("/api/diagnostics")} download>
                   下载诊断包
                 </a>
               </p>

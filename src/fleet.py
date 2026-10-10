@@ -1,0 +1,137 @@
+"""Configured edge workstations, same-origin proxy, no shared capture state."""
+
+from contextlib import asynccontextmanager
+import asyncio
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.background import BackgroundTask
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from src.remote_access import RemoteAccess
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Edge(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    id: str = Field(pattern=r'^[a-z][a-z0-9-]{0,47}$')
+    name: str = Field(min_length=1, max_length=100)
+    endpoint: str = Field(max_length=300)
+    token_file: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode='after')
+    def valid_endpoint(self):
+        parsed = urlsplit(self.endpoint)
+        if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or
+                parsed.password or parsed.path not in ('', '/') or parsed.query or parsed.fragment):
+            raise ValueError('工位地址不能包含路径、参数或凭据')
+        self.endpoint = self.endpoint.rstrip('/')
+        return self
+
+
+class FleetConfig(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    stations: list[Edge] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode='after')
+    def unique(self):
+        if len({item.id for item in self.stations}) != len(self.stations):
+            raise ValueError('工位 ID 重复')
+        if len({item.endpoint for item in self.stations}) != len(self.stations):
+            raise ValueError('同一边缘服务不能登记为多个工位')
+        return self
+
+
+def create_fleet(config_path: Path, access: RemoteAccess, transport=None):
+    config = FleetConfig.model_validate_json(config_path.read_text())
+    entries = {item.id: item for item in config.stations}
+    tokens = {}
+    for edge in entries.values():
+        token_path = Path(edge.token_file)
+        if not token_path.is_absolute():
+            token_path = config_path.parent / token_path
+        token = token_path.read_text().strip()
+        if not token.isascii() or not 32 <= len(token) <= 256 or any(c.isspace() for c in token):
+            raise ValueError(f'工位 {edge.id} 的访问密钥格式不正确')
+        tokens[edge.id] = token
+
+    @asynccontextmanager
+    async def lifespan(app):
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90, connect=3), trust_env=False,
+                                     follow_redirects=False, transport=transport) as client:
+            app.state.client = client
+            yield
+
+    app = FastAPI(title='Spark Guard Fleet', lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=[access.hostname, 'testserver', '127.0.0.1', 'localhost'])
+    access.install(app, mode='fleet')
+
+    def headers(edge):
+        return {'Authorization': 'Bearer ' + tokens[edge.id], 'X-Spark-Station-Id': edge.id}
+
+    @app.get('/api/fleet')
+    async def fleet(request: Request):
+        async def inspect(edge):
+            result = {'id': edge.id, 'name': edge.name, 'status': 'offline', 'error': '', 'state': None}
+            try:
+                response = await app.state.client.get(edge.endpoint + '/api/state', headers=headers(edge), timeout=4)
+                if response.headers.get('x-spark-station-id') != edge.id:
+                    raise ValueError('边缘身份无法核验')
+                response.raise_for_status()
+                state = response.json()
+                if state.get('station', {}).get('id') != edge.id:
+                    raise ValueError('工位状态身份不匹配')
+                result.update(status='online', state={key: state.get(key) for key in
+                    ('session', 'running', 'frame_count', 'capture_error', 'alert', 'line_control')})
+            except (httpx.HTTPError, ValueError, KeyError):
+                result['error'] = '边缘服务不可用或身份不匹配；未替代为正常状态'
+            return result
+        return {'stations': await asyncio.gather(*(inspect(edge) for edge in entries.values()))}
+
+    @app.api_route('/stations/{station_id}/api/{path:path}', methods=['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'])
+    async def proxy(station_id: str, path: str, request: Request):
+        edge = entries.get(station_id)
+        if edge is None:
+            raise HTTPException(404, '工位不存在')
+        if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):
+            raise HTTPException(403, '该接口不允许通过集中入口调用')
+        # Never forward user-controlled Host, Authorization, Cookie or Origin.
+        forwarded = headers(edge)
+        for key in ('content-type', 'accept'):
+            if key in request.headers:
+                forwarded[key] = request.headers[key]
+        url = edge.endpoint + '/api/' + path
+        query = request.url.query
+        if query:
+            url += '?' + query
+        try:
+            upstream = app.state.client.build_request(request.method, url, headers=forwarded,
+                                                     content=request.stream())
+            response = await app.state.client.send(upstream, stream=True)
+        except httpx.HTTPError:
+            return JSONResponse({'detail': '工位连接中断。操作可能已送达，请核对状态后再决定是否重试。'}, status_code=502)
+        if response.headers.get('x-spark-station-id') != edge.id:
+            await response.aclose()
+            return JSONResponse({'detail': '工位身份核验失败'}, status_code=502)
+        selected = {key: value for key, value in response.headers.items()
+                    if key in ('content-type', 'content-disposition')}
+        return StreamingResponse(response.aiter_bytes(), status_code=response.status_code,
+                                 headers=selected, background=BackgroundTask(response.aclose))
+
+    if (ROOT / 'frontend/dist').is_dir():
+        app.mount('/assets', StaticFiles(directory=ROOT / 'frontend/dist/assets'), name='assets')
+
+        @app.get('/stations/{station_id}/')
+        def station_page(station_id: str):
+            if station_id not in entries:
+                raise HTTPException(404, '工位不存在')
+            return FileResponse(ROOT / 'frontend/dist/index.html')
+
+        app.mount('/', StaticFiles(directory=ROOT / 'frontend/dist', html=True), name='frontend')
+    return app
