@@ -22,6 +22,7 @@ from src.inspection.results import ResultStore, detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
+from src.inspection.catalog import VisionCatalog
 
 MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
@@ -55,6 +56,8 @@ class Workstation:
         self.replay = None
         self.vision_frame = None
         self.vision_loading = False
+        self.vision_management_error = ''
+        self.vision_catalog = VisionCatalog(self.monitor.store.path)
         self.monitor.open_source("synthetic")
         self.monitor.calibrate()
         for _ in range(12):
@@ -345,15 +348,17 @@ class Workstation:
                 "label_provenance": "imported_user_annotations_not_independently_verified",
                 "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
 
-    def state(self):
+    def state(self, history_token=None):
         m = self.monitor
-        return {
+        token = f'{m.session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
+        result = {
             "session": m.session, "running": self.running, "source": m.source,
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
-            "history": list(m.history), "capture_error": m.capture_error,
+            "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,
             "replay": self.replay_state(),
             "inspection_source": m.inspection_source,
+            "vision_management_error": self.vision_management_error,
             "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
                               m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
             "acquisition": {"preview": None if self.preview is None else {
@@ -365,6 +370,8 @@ class Workstation:
             "model": {**self.models.snapshot(), "pending": m.pending is not None,
                       "review_error": m.review_error},
         }
+        if history_token != token: result['history'] = list(m.history)
+        return result
 
     def close(self):
         self.stop.set()

@@ -37,7 +37,7 @@ def test_cancel_preflight_prevents_late_start_and_allows_retry(tmp_path, monkeyp
     m.cancel_operation(); release.set(); m.worker.join(3)
     assert m.fault['code'] == 'cancelled' and m.operation is None
     m.launch('check'); m.worker.join(3)
-    assert not m.error and m.deployment == {'ready':False}
+    assert not m.error and m.deployment['ready'] is False and m.deployment['model'] == m.name
     m.close()
 
 

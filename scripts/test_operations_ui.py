@@ -1,0 +1,123 @@
+"""Isolated synthetic browser checks for model operation UX; no model calls or camera."""
+
+import argparse
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+import httpx
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--vision-model', type=Path, help='Optional real frozen recipe: verify registration/loading only, no effect experiment')
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        port = probe.getsockname()[1]
+    url = f'http://127.0.0.1:{port}'
+    errors = []
+    with tempfile.TemporaryDirectory(prefix='spark-operations-ui-') as temporary:
+        with (args.output / 'api.log').open('wb') as log:
+            server = subprocess.Popen([sys.executable, '-c',
+                'import sys; from pathlib import Path; import uvicorn; from src.api.app import create_app; '
+                'uvicorn.run(create_app(Path(sys.argv[1])),host="127.0.0.1",port=int(sys.argv[2]),log_level="warning",access_log=False)',
+                str(Path(temporary) / 'evidence.db'), str(port)], cwd=ROOT, stdout=log, stderr=log)
+            try:
+                with httpx.Client(trust_env=False, timeout=1) as client:
+                    for _ in range(150):
+                        if server.poll() is not None: raise RuntimeError('Isolated API exited')
+                        try:
+                            if client.get(url + '/api/health').is_success: break
+                        except httpx.HTTPError: pass
+                        time.sleep(.2)
+                    else: raise RuntimeError('Isolated API did not start')
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(channel='chrome', headless=True)
+                    page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+                    page.on('pageerror', lambda error: errors.append(str(error)))
+                    page.goto(url + '/#models')
+                    expect(page.get_by_role('heading', name='本地模型', exact=True)).to_be_visible()
+                    expect(page.get_by_label('模型状态概览')).to_be_visible()
+                    expect(page.get_by_text('最近文件检查', exact=True)).to_be_visible()
+                    expect(page.get_by_text('周期连接探测', exact=True)).to_be_visible()
+                    expect(page.get_by_role('button', name='重启服务', exact=True)).to_be_disabled()
+                    page.get_by_text('连接与运行时设置', exact=True).click()
+                    page.get_by_label('本地服务', exact=True).fill('http://example.org:11435')
+                    page.get_by_role('button', name='保存模型选择', exact=True).click()
+                    expect(page.get_by_role('alert').filter(has_text='服务地址须为本机 HTTP 地址')).to_be_visible()
+                    page.get_by_label('本地服务', exact=True).fill('http://127.0.0.1:11435')
+                    page.get_by_role('button', name='关闭错误', exact=True).click()
+                    page.get_by_role('button', name='检查部署条件', exact=True).click()
+                    page.get_by_text('最近操作记录', exact=True).click()
+                    records = page.locator('.panel').filter(has=page.get_by_role('heading', name='维护详情', exact=True)).locator('.operation-record')
+                    expect(records.first).to_contain_text('部署检查')
+                    expect(records.first).to_contain_text('已完成', timeout=30000)
+                    page.reload()
+                    page.get_by_text('最近操作记录', exact=True).click()
+                    expect(records.first).to_contain_text('已完成')
+                    expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-1.7B')
+                    expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-4B')
+                    page.get_by_text('登记视觉模型目录', exact=True).click()
+                    page.get_by_label('视觉模型显示名称', exact=True).fill('无效目录功能检查')
+                    page.get_by_label('视觉模型目录', exact=True).fill(str(Path(temporary) / 'missing'))
+                    page.get_by_role('button', name='校验并登记视觉模型', exact=True).click()
+                    expect(page.get_by_role('alert').filter(has_text='视觉模型登记失败')).to_be_visible()
+                    if args.vision_model:
+                        initial = page.request.get(url + '/api/state').json()['baseline_generation']
+                        page.get_by_label('视觉模型显示名称', exact=True).fill('公开配方工程检查')
+                        page.get_by_label('视觉模型目录', exact=True).fill(str(args.vision_model.resolve()))
+                        page.get_by_role('button', name='校验并登记视觉模型', exact=True).click()
+                        expect(page.get_by_label('已登记视觉模型')).to_contain_text('公开配方工程检查', timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['baseline_generation'] == initial
+                        page.get_by_label('单帧推理时限', exact=True).fill('1.5')
+                        page.get_by_role('button', name='连接／重载视觉模型', exact=True).click()
+                        expect(page.get_by_text('已就绪', exact=True)).to_be_visible(timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['baseline'] is None
+                        page.reload()
+                        expect(page.get_by_label('单帧推理时限', exact=True)).to_have_value('1.5')
+                        page.get_by_role('button', name='停用视觉模型，切回演示检测', exact=True).click()
+                        expect(page.get_by_role('button', name='恢复最近保存的视觉配置', exact=True)).to_be_enabled()
+                        page.get_by_role('button', name='恢复最近保存的视觉配置', exact=True).click()
+                        expect(page.get_by_text('已就绪', exact=True)).to_be_visible(timeout=90000)
+                        assert page.request.get(url + '/api/state').json()['vision_runtime']['timeout_seconds'] == 1.5
+                    for width, label in [(1440, 'desktop'), (390, 'mobile')]:
+                        page.set_viewport_size({'width': width, 'height': 1000})
+                        page.wait_for_timeout(300)
+                        assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
+                        page.screenshot(path=str(args.output / f'model-{label}.png'), full_page=True)
+                    page.set_viewport_size({'width': 1440, 'height': 1000})
+                    page.goto(url + '/#settings')
+                    expect(page.get_by_role('heading', name='证据存储与备份', exact=True)).to_be_visible()
+                    with page.expect_download() as download:
+                        page.get_by_role('button', name='下载会话证据备份', exact=True).click()
+                    download.value.save_as(args.output / 'evidence.sqlite')
+                    assert (args.output / 'evidence.sqlite').read_bytes().startswith(b'SQLite format 3')
+                    page.route('**/api/state*', lambda route: route.abort())
+                    expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_be_visible(timeout=15000)
+                    page.unroute('**/api/state*')
+                    expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_have_count(0, timeout=15000)
+                    browser.close()
+                assert not errors, errors
+                (args.output / 'report.json').write_text(json.dumps({'data': 'synthetic',
+                    'model_calls': False, 'real_visual_recipe_loaded': bool(args.vision_model), 'page_errors': errors, 'checks': ['status provenance',
+                    'external service controls disabled', 'invalid configuration preserved',
+                    'desktop and 390px layout', 'operation result survives reload', 'SQLite backup download',
+                    'offline and recovery with incremental polling', 'per-model asset status', 'visual registry error feedback']}, ensure_ascii=False, indent=2))
+                print('Model operation browser checks passed')
+            finally:
+                server.terminate()
+                try: server.wait(40)
+                except subprocess.TimeoutExpired: server.kill(); server.wait(10)
+
+
+if __name__ == '__main__': main()

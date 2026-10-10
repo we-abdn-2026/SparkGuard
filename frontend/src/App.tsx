@@ -49,25 +49,49 @@ export default function App() {
     [menu, setMenu] = useState(false),
     [selectedEvent, setSelectedEvent] = useState<number>();
   const busyRef = useRef(false);
+  const stateRef = useRef<State | null>(null);
+  const incidentRevision = useRef("");
+  const refreshSequence = useRef(0);
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    const next = await api<State>("/state", "GET", undefined, signal);
+    const sequence = ++refreshSequence.current;
+    const cached = stateRef.current;
+    const payload = await api<
+      Omit<State, "history"> & { history?: State["history"] }
+    >(
+      cached
+        ? `/state?history_token=${encodeURIComponent(cached.history_token)}`
+        : "/state",
+      "GET",
+      undefined,
+      signal,
+    );
+    if (sequence !== refreshSequence.current || signal?.aborted) return;
+    const next: State = {
+      ...payload,
+      history: payload.history ?? cached?.history ?? [],
+    };
+    stateRef.current = next;
     setState(next);
     setOffline("");
-    setIncidents(
-      await api<Incident[]>(
+    const revision = `${next.session}:${next.event_revision}`;
+    if (incidentRevision.current !== revision) {
+      const items = await api<Incident[]>(
         `/sessions/${next.session}/incidents`,
         "GET",
         undefined,
         signal,
-      ),
-    );
+      );
+      if (sequence !== refreshSequence.current || signal?.aborted) return;
+      setIncidents(items);
+      incidentRevision.current = revision;
+    }
   }, []);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       try {
-        if (!busyRef.current) await refresh(controller.signal);
+        await refresh(controller.signal);
       } catch (e) {
         if (!controller.signal.aborted) setOffline((e as Error).message);
       }
@@ -182,7 +206,13 @@ export default function App() {
             <span className={`status-dot ${offline ? "" : "live"}`} />
             <span>
               端侧服务
-              <small>{offline ? "连接中断" : "本地运行 · 数据留在本机"}</small>
+              <small>
+                {offline
+                  ? "连接中断"
+                  : !state
+                    ? "正在连接"
+                    : "本地运行 · 数据留在本机"}
+              </small>
             </span>
             <ArrowUpRight size={14} />
           </div>
@@ -220,7 +250,11 @@ export default function App() {
           <div className="topbar-right">
             <span className={`connection ${offline ? "text-error" : ""}`}>
               <span className={`status-dot ${offline ? "" : "live"}`} />
-              {offline ? "服务离线" : "本地服务已连接"}
+              {offline
+                ? "服务离线"
+                : !state
+                  ? "正在连接本地服务"
+                  : "本地服务已连接"}
             </span>
             <span className="topbar-divider" />
             <button

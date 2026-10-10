@@ -8,13 +8,16 @@ import time
 from urllib.parse import urlsplit
 
 from src.acquisition import write_json
-from .deployment import preflight, resource_snapshot, runtime_plan
+from .deployment import preflight, resource_snapshot, runtime_plan, model_manifest, weight_stamp
+from . import deployment
 from .runtime import OwnedRuntime
 from .preparation import prepare_model
 from .validation import validate_model
 from .policy import DEFAULT_POLICY, PRESETS, validate_policy
 from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
+from .tasks import ModelTasks
+from .faults import OperationCancelled
 
 HEALTH_INTERVAL = 5
 STALE_AFTER = 15
@@ -61,12 +64,18 @@ class ModelManager:
         self.details = {}
         self.checked_at = None
         self.error = ''
+        self.config_read_error = False
         self.health_error = ''
         self.loaded = []
         self.resident_checked_at = None
         self.resources = {}
+        self.resources_checked_at = None
         self.deployment = None
+        self.deployments = {}
         self.operation = None
+        self.tasks = ModelTasks(database)
+        self.task_id = None
+        self.task_error = ''
         self.cancel_event = threading.Event()
         self.fault = None
         self.progress = None
@@ -85,12 +94,18 @@ class ModelManager:
                     raise ValueError('模型验收记录格式无效')
                 policy = validate_policy(config.get('policy', DEFAULT_POLICY))
                 previous_name = config.get('previous_name')
+                deployments = config.get('deployments', {})
+                if not isinstance(deployments, dict) or any(name not in OFFICIAL_WEIGHT_DIGESTS or not isinstance(report,dict) or report.get('model') != name for name,report in deployments.items()):
+                    raise ValueError('模型文件检查记录格式无效')
                 if previous_name is not None and previous_name not in OFFICIAL_WEIGHT_DIGESTS:
                     raise ValueError('上一模型版本无效')
                 self.name, self.endpoint, self.executable = config['name'], endpoint, executable
                 self.validations, self.policy, self.previous_name = validations[-10:], policy, previous_name
+                self.deployments = deployments
+                self.deployment = deployments.get(self.name)
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 self.error = f'模型配置读取失败，使用默认选择：{exc}'
+                self.config_read_error = True
 
     def start_health(self):
         self.health_thread.start()
@@ -104,11 +119,12 @@ class ModelManager:
         if self.operation is not None: raise RuntimeError('模型管理操作进行中，请等待完成')
         if self.pending(): raise RuntimeError('模型复核进行中，请等待完成后操作')
 
-    def _persist(self, name, endpoint, executable, validations=None, previous_name=None, policy=None):
+    def _persist(self, name, endpoint, executable, validations=None, previous_name=None, policy=None, deployments=None):
         write_json(self.config_path, {'name':name, 'endpoint':endpoint, 'executable':executable,
             'validations':self.validations if validations is None else validations,
             'previous_name':self.previous_name if previous_name is None else previous_name,
-            'policy':self.policy if policy is None else policy})
+            'policy':self.policy if policy is None else policy,
+            'deployments':self.deployments if deployments is None else deployments})
 
     def _save(self, name, endpoint, executable=None):
         endpoint = validate_selection(name, endpoint)
@@ -127,12 +143,13 @@ class ModelManager:
             self.checked_at = None
             self.loaded = []
             self.resident_checked_at = None
-            self.deployment = None
+            self.deployment = self.deployments.get(name)
             self.health_error = ''
             self.want_owned = False
             self.recovery_attempts = []
             self.recovery_message = ''
         self.name, self.endpoint = name, endpoint
+        self.config_read_error = False
         self.executable = executable
         self.error = ''
         self.fault = None
@@ -162,10 +179,12 @@ class ModelManager:
                 self.error = str(exc)
                 raise
             if not self.runtime.owned: self.want_owned = False
+            self.task_id = self.tasks.begin('connect', name)
             self.operation = 'connect'
             self.revision += 1
             self.loaded = []
             self.resident_checked_at = None
+        outcome, task_error = 'succeeded', ''
         try:
             client = client_factory(name, base_url=self.endpoint)
             if not client.initialize(): raise RuntimeError(client.last_error)
@@ -175,6 +194,7 @@ class ModelManager:
                 self.checked_at = time.time()
                 self.health_error = ''
         except (ValueError, RuntimeError) as exc:
+            outcome, task_error = 'failed', str(exc)
             with self.lock:
                 self.connected = False
                 self.details = {}
@@ -183,7 +203,9 @@ class ModelManager:
                 self.fault = describe_fault(exc)
             raise
         finally:
-            with self.lock: self.operation = None
+            with self.lock:
+                self._finish_task(outcome, task_error)
+                self.operation = None
 
     def launch(self, action, name=None, automatic=False):
         if action not in ('check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'): raise ValueError('不支持的模型管理操作')
@@ -206,6 +228,7 @@ class ModelManager:
             if action in ('start','restart') and not automatic:
                 self.recovery_attempts = []
                 self.recovery_message = ''
+            self.task_id = self.tasks.begin(action, target)
             self.operation, self.error = action, ''
             self.fault = None
             self.progress = None
@@ -215,6 +238,7 @@ class ModelManager:
             self.worker.start()
 
     def _operate(self, action, target):
+        outcome, task_error = 'succeeded', ''
         try:
             if action == 'restart':
                 self.runtime.close()
@@ -225,7 +249,7 @@ class ModelManager:
             elif action == 'prepare':
                 report = prepare_model('4b' if target == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
                 check_cancel(self.cancel_event)
-                with self.lock: self.deployment = report
+                self._record_deployment(report, target)
             elif action == 'stop':
                 self.runtime.close()
                 with self.lock:
@@ -237,14 +261,14 @@ class ModelManager:
                     self.health_error = ''
             else:
                 report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event)
-                with self.lock: self.deployment = report
+                self._record_deployment(report, target)
                 check_cancel(self.cancel_event)
-                if self.stop_event.is_set(): return
+                if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
                 if action in ('start', 'restart'):
                     if not report['ready']:
                         raise ModelFault('not_prepared','部署文件尚未准备完成','点击下载并准备模型，再重新检查部署条件。',report.get('runtime_error',''))
                     with self.lock:
-                        if self.stop_event.is_set(): return
+                        if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
                         check_cancel(self.cancel_event)
                         self.runtime = OwnedRuntime(self.directory)
                         self.runtime.cancel = self.cancel_event
@@ -261,6 +285,8 @@ class ModelManager:
                         self.loaded = []
                         self.resident_checked_at = None
         except Exception as exc:
+            outcome = 'cancelled' if isinstance(exc, OperationCancelled) else 'failed'
+            task_error = str(exc)
             with self.lock:
                 self.error = str(exc)
                 self.fault = describe_fault(exc)
@@ -271,18 +297,43 @@ class ModelManager:
                     self.loaded = []
                     self.resident_checked_at = None
         finally:
-            with self.lock: self.operation = None
+            with self.lock:
+                self._finish_task(outcome, task_error)
+                self.operation = None
+
+    def _finish_task(self, outcome, error):
+        try:
+            self.tasks.update(self.task_id, status=outcome, finished=time.time(),
+                              stage={'succeeded':'操作完成', 'failed':'操作失败', 'cancelled':'操作已取消'}[outcome], error=error)
+            self.task_error = ''
+        except Exception as exc:
+            # An operation may already have changed the runtime; journal failure is a separate fact.
+            self.task_error = f'操作结果未能保存：{exc}'
+            record = next((record for record in self.tasks.records if record['id'] == self.task_id), None)
+            if record is not None:
+                record.update(status=outcome, finished=time.time(), stage='结果未保存', error=error)
+        finally:
+            self.task_id = None
+
+    def _record_deployment(self, report, target):
+        with self.lock:
+            if self.config_read_error: raise RuntimeError('模型配置读取失败，原文件已保留；请先保存有效模型选择，再执行部署检查。')
+            checks = {**self.deployments, target: {**report, 'model': target}}
+            self._persist(self.name, self.endpoint, self.executable, deployments=checks)
+            self.deployments = checks
+            if target == self.name: self.deployment = checks[target]
 
     def _validate_and_select(self, action, target):
         if target != self.name and self.runtime.owned:
             report = preflight('4b' if '4b' in target else '1.7b', self.executable or None, self.cancel_event)
+            self._record_deployment(report, target)
             self._set_progress({'phase':'导入候选模型'})
             self.runtime.import_model('4b' if '4b' in target else '1.7b', report, self.cancel_event)
         self._set_progress({'phase':'真实推理自检'})
         record = validate_model(target, self.endpoint, self.cancel_event, self.policy)
         with self.lock:
             check_cancel(self.cancel_event)
-            if self.stop_event.is_set(): return
+            if self.stop_event.is_set(): raise OperationCancelled('工作台正在关闭')
             records = (self.validations + [record])[-10:]
             previous = self.name if target != self.name else self.previous_name
             # Publish configuration only after real inference and durable atomic save succeed.
@@ -295,11 +346,7 @@ class ModelManager:
             self.loaded = []
             self.resident_checked_at = None
             self.health_error = ''
-            if target != self.deployment_name: self.deployment = None
-
-    @property
-    def deployment_name(self):
-        return (self.deployment or {}).get('model')
+            self.deployment = self.deployments.get(target)
 
     def active_validation(self):
         for record in reversed(self.validations):
@@ -308,12 +355,16 @@ class ModelManager:
         return None
 
     def _set_progress(self, value):
-        with self.lock: self.progress = value
+        with self.lock:
+            self.progress = value
+            if self.task_id and value.get('phase') != self.tasks.records[0]['stage']:
+                self.tasks.update(self.task_id, stage=value['phase'])
 
     def cancel_operation(self):
         with self.lock:
             if self.operation not in ('check', 'start', 'restart', 'prepare', 'validate', 'switch', 'rollback'):
                 raise RuntimeError('当前操作不能取消')
+            self.tasks.update(self.task_id, status='cancelling', stage='等待当前操作取消')
             self.cancel_event.set()
             self.progress = {'phase':'正在取消；已完成文件保留，当前操作结束后可重试'}
             # Runtime uses the same event for startup, preventing a late spawn.
@@ -330,6 +381,7 @@ class ModelManager:
         resources = resource_snapshot()
         with self.lock:
             self.resources = resources
+            self.resources_checked_at = time.time()
             if self.operation is not None or self.checked_at is None: return
             selection = self.name, self.endpoint
             revision = self.revision
@@ -390,13 +442,29 @@ class ModelManager:
                 'connected': self.connected and (not self.want_owned or self.runtime.owned) and not stale and self.operation not in ('start', 'stop', 'restart'),
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
                 'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
+                'tasks': self.tasks.snapshot(), 'task_error': self.task_error,
+                'catalog': self.asset_catalog(),
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
-                'resources': self.resources, 'deployment': self.deployment,
+                'resources': self.resources, 'resources_checked_at': self.resources_checked_at, 'deployment': self.deployment,
                 'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
                 'policy': self.policy, 'policy_presets': PRESETS, 'recovery': {'attempts_in_window':len(self.recovery_attempts), 'message':self.recovery_message},
                 'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
                 'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})
+
+    def asset_catalog(self):
+        assets = []
+        for size in ('1.7b', '4b'):
+            manifest = model_manifest(size)
+            name = manifest['model_name']
+            stamp = weight_stamp(deployment.ROOT / 'models' / manifest['file'])
+            checked = self.deployments.get(name)
+            status = 'missing' if stamp is None else 'incomplete' if stamp['size'] != manifest['size'] else 'changed' if checked and checked.get('weight_stamp') != stamp else 'checked' if checked and checked.get('weight_verified') else 'invalid' if checked else 'unchecked'
+            assets.append({'name': name, 'title': manifest['official_model'], 'size_bytes': manifest['size'],
+                'file_status': status, 'checked_at': checked.get('checked_at') if checked else None,
+                'selected': name == self.name, 'revision': manifest['revision'], 'license': manifest['license'],
+                'source': manifest['source'], 'quantization': 'Q4_K_M', 'purpose': '文本指标复核'})
+        return assets
 
     def log_tail(self):
         try: return {'text': self.runtime.log_tail(), 'path': str(self.runtime.log_path or ''), 'limit_bytes': 16384, 'write_error': self.runtime.log.error if self.runtime.log else ''}

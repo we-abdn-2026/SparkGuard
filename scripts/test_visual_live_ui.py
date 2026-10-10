@@ -44,7 +44,12 @@ def main():
             page.get_by_role('button',name='连接采集源',exact=True).click()
         assert connected.value.ok
         page.goto(args.url + '/#models')
+        page.get_by_text('登记视觉模型目录', exact=True).click()
+        page.get_by_label('视觉模型显示名称',exact=True).fill('公开图像视觉工程检查')
         page.get_by_label('视觉模型目录',exact=True).fill(str(args.model.resolve()))
+        with page.expect_response('**/api/vision/models/import', timeout=90000) as imported:
+            page.get_by_role('button',name='校验并登记视觉模型',exact=True).click()
+        assert imported.value.ok, imported.value.text()
         with page.expect_response('**/api/vision/connect', timeout=60000) as connected:
             page.get_by_role('button',name='连接／重载视觉模型',exact=True).click()
         assert connected.value.ok, connected.value.text()

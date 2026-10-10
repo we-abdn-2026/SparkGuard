@@ -2,6 +2,9 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import tempfile
+import os
+import sqlite3
 import time
 import json
 from typing import Literal
@@ -9,9 +12,10 @@ from urllib.parse import urlsplit
 
 import cv2
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, FileResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
@@ -87,8 +91,20 @@ class DatasetImportCommand(BaseModel):
 
 class VisionCommand(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    path: str = Field(min_length=1, max_length=4096)
+    path: str | None = Field(default=None, min_length=1, max_length=4096)
+    model_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     timeout_seconds: float = Field(default=2., ge=.1, le=10, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def single_target(self):
+        if (self.path is None) == (self.model_id is None): raise ValueError('请选择一个已登记模型或提供一个模型目录')
+        return self
+
+
+class VisionImportCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    path: str = Field(min_length=1, max_length=4096)
+    name: str = Field(min_length=1, max_length=100)
 
 
 class ReplayCommand(BaseModel):
@@ -121,6 +137,8 @@ class SavePreviewCommand(CaptureAnnotation):
 
 
 def create_app(database: Path | None = None, serve_frontend: bool = True) -> FastAPI:
+    if database is None and os.environ.get('SPARK_DATABASE'):
+        database = Path(os.environ['SPARK_DATABASE']).expanduser().resolve()
     @asynccontextmanager
     async def lifespan(app):
         station = Workstation(database)
@@ -154,6 +172,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
     async def invalid_state(request, exc):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(sqlite3.Error)
+    async def unavailable_storage(request, exc):
+        return JSONResponse({'detail': '本地存储暂不可用，请检查磁盘空间与权限；操作结果请以当前状态和证据记录为准。'}, status_code=503)
+
     def station(request: Request) -> Workstation:
         return request.app.state.station
 
@@ -162,10 +184,26 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         return {"status": "ok", "version": "0.3.0"}
 
     @app.get("/api/state")
-    def state(request: Request):
+    def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
         s = station(request)
         with s.lock:
-            return s.state()
+            return s.state(history_token)
+
+    @app.get('/api/maintenance/storage')
+    def storage_info(request: Request):
+        return station(request).monitor.store.storage_info()
+
+    @app.post('/api/maintenance/backup')
+    def backup(request: Request):
+        temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
+        try:
+            target = Path(temporary.name) / 'spark-evidence.sqlite'
+            station(request).monitor.store.backup(target)
+            return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
+                                background=BackgroundTask(temporary.cleanup))
+        except Exception:
+            temporary.cleanup()
+            raise
 
     @app.post("/api/capture")
     def capture(command: CaptureCommand, request: Request):
@@ -242,19 +280,37 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         with s.lock:
             return s.preview_capture()
 
+    @app.get('/api/vision/models')
+    def visual_assets(request: Request):
+        return station(request).vision_catalog.snapshot()
+
+    @app.post('/api/vision/models/import')
+    def import_visual_asset(command: VisionImportCommand, request: Request):
+        try:
+            return station(request).vision_catalog.register(Path(command.path).expanduser(), command.name)
+        except ValidationError as exc:
+            raise ValueError('视觉配方格式不受支持或字段缺失，请选择导出的 PaDiM 部署配方目录。') from exc
+        except OSError as exc:
+            raise ValueError(f'视觉模型登记失败，请检查目录与读写权限：{exc}') from exc
+
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):
         from src.inspection.runtime import VisionRuntime
         s = station(request)
+        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else Path(command.path).expanduser()
         with s.lock:
             s.require_vision_idle()
             if s.running or s.replay is not None or s.monitor.pending is not None:
                 raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
             token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)
             s.vision_loading = True
+            s.vision_management_error = ''
         candidate = None
         try:
-            candidate = VisionRuntime(Path(command.path).expanduser(), command.timeout_seconds)
+            candidate = VisionRuntime(root, command.timeout_seconds)
+            if command.model_id:
+                if candidate.id != command.model_id: raise ValueError('已登记模型内容变化，请重新登记正确版本')
+                s.vision_catalog.record_selection(command.model_id, command.timeout_seconds)
             with s.lock:
                 if token != (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count):
                     raise RuntimeError('工作站状态已变化，请重新连接视觉模型')
@@ -263,7 +319,11 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                 candidate = None
                 return s.monitor.vision.state()
         except (OSError, EOFError, ValueError) as exc:
+            with s.lock: s.vision_management_error = f'视觉模型连接失败：{exc}'
             raise ValueError(f'视觉模型连接失败：{exc}') from exc
+        except Exception as exc:
+            with s.lock: s.vision_management_error = str(exc)
+            raise
         finally:
             if candidate is not None: candidate.close()
             with s.lock: s.vision_loading = False
@@ -273,6 +333,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         s = station(request)
         with s.lock:
             s.activate_vision(None)
+            s.vision_management_error = ''
             return {'status': 'disabled'}
 
     @app.get("/api/acquisition/preview/image")
@@ -562,8 +623,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
 
     @app.post('/api/model/{action}')
     def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
-        station(request).models.launch(action, command.name if command else None)
-        return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
+        manager = station(request).models
+        with manager.lock:
+            manager.launch(action, command.name if command else None)
+            return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
 
     @app.get('/api/model/logs')
     def model_logs(request: Request):
