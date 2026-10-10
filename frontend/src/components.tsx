@@ -471,6 +471,12 @@ export function Trend({
             <option value="" disabled>
               选择帧查看测量与关联事件
             </option>
+            {selectedFrame != null &&
+              !valid.some((frame) => frame.frame === selectedFrame) && (
+                <option value={selectedFrame}>
+                  帧 {selectedFrame} · 当前窗口外
+                </option>
+              )}
             {valid
               .slice()
               .reverse()

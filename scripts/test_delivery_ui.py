@@ -16,6 +16,27 @@ from src.app_runtime import start, stop
 from playwright.sync_api import sync_playwright, expect
 
 
+
+def assert_panel_text_insets(page, context):
+    violations = page.locator('.panel').evaluate_all('''panels => panels.flatMap(panel => {
+        if (!panel.getClientRects().length) return [];
+        const box = panel.getBoundingClientRect();
+        const walker = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+        const errors = [];
+        while (walker.nextNode()) {
+            const text = walker.currentNode;
+            if (!text.textContent.trim() || text.parentElement.closest('pre, svg, [hidden]')) continue;
+            const range = document.createRange(); range.selectNodeContents(text);
+            for (const r of range.getClientRects()) {
+                if (r.width && (r.left-box.left < 12 || box.right-r.right < 12)) {
+                    errors.push({panel:panel.querySelector('h2')?.textContent,text:text.textContent.trim().slice(0,70),left:r.left-box.left,right:box.right-r.right});
+                }
+            }
+        }
+        return errors;
+    })''')
+    assert not violations, (context, violations)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -89,6 +110,44 @@ def main():
                 frame = page.request.get(url+'/api/state').json()['frame_count']
                 page.get_by_label('查看趋势采样帧').select_option(str(frame))
                 expect(page.locator('.chart-footer')).to_contain_text(f'帧 {frame}')
+                expect(page.get_by_label('当前查看范围')).to_contain_text(f'历史测量 · 帧 {frame}')
+                expect(page.get_by_role('button',name='标记待复核',exact=True)).to_be_disabled()
+                expect(page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动')).to_be_visible()
+                frozen_source = page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动').locator('img').get_attribute('src')
+                assert frozen_source.startswith('data:image/png;base64,')
+                page.request.post(url+'/api/capture',data={'action':'sample'})
+                page.wait_for_timeout(1200)
+                assert page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动').locator('img').get_attribute('src') == frozen_source
+                expect(page.get_by_test_id('frame-count')).to_have_text(str(frame))
+                newer = page.request.get(url+'/api/state').json()['frame_count']
+                page.get_by_label('查看趋势采样帧').select_option(str(newer))
+                expect(page.get_by_text('此帧未留存图像。历史测量仍可查看。',exact=True)).to_be_visible()
+                assert not page.locator('.monitor-main .image-view img').count()
+                page.get_by_role('button',name='返回当前采样',exact=True).click()
+                expect(page.get_by_role('button',name='标记待复核',exact=True)).to_be_enabled()
+                page.route('**/api/sessions/*/incidents?frame=*', lambda route: route.abort())
+                page.get_by_label('查看趋势采样帧').select_option(str(frame))
+                expect(page.get_by_role('alert').filter(has_text='关联查询失败')).to_be_visible()
+                page.unroute('**/api/sessions/*/incidents?frame=*')
+                page.get_by_role('button',name='重试关联查询',exact=True).click()
+                expect(page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动')).to_be_visible()
+                linked_events = page.request.get(url+f'/api/sessions/{exported["session"]}/incidents?frame={frame}').json()
+                event_id = linked_events[0]['id']
+                page.get_by_role('button',name='返回当前采样',exact=True).click()
+                page.route(f'**/api/sessions/*/incidents/{event_id}',lambda route:route.abort())
+                page.get_by_label('查看趋势采样帧').select_option(str(frame))
+                expect(page.get_by_role('alert').filter(has_text='读取事件证据失败')).to_be_visible()
+                page.unroute(f'**/api/sessions/*/incidents/{event_id}')
+                page.get_by_role('button',name='重试事件证据',exact=True).click()
+                expect(page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动')).to_be_visible()
+                assert_panel_text_insets(page, 'selected frame')
+                page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                page.screenshot(path=str(args.output/'monitor-selected-desktop.png'),full_page=True,animations='disabled')
+                page.get_by_role('button',name='进入事件复核',exact=True).click()
+                expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
+                page.goto(url+'/#monitor')
+                checks.append('Historical event lookup and detail failures stay visible and retry; selected evidence opens the exact review')
+                checks.append('Selected frame synchronizes metrics and frozen event image; later sampling preserves selection, unsaved frames show no substitute image; return to current restores bookmark')
                 page.get_by_label('同步缩放', exact=True).fill('2')
                 group = page.get_by_role('group', name='当前画面位置对照，放大后使用方向键移动')
                 group.focus(); page.keyboard.press('ArrowRight')
@@ -124,6 +183,18 @@ def main():
                                 page.get_by_role('tab',name=model_tab,exact=True).click()
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,model_tab)
                                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                                assert_panel_text_insets(page, (size,model_tab))
+                                inset_errors = page.locator('.model-content .panel, .model-device .panel').evaluate_all('''panels => panels.flatMap(panel => {
+                                    if (!panel.getClientRects().length) return [];
+                                    const box = panel.getBoundingClientRect();
+                                    const nodes = panel.querySelectorAll(':scope > p, :scope > details, :scope > label, :scope > button, :scope > a, :scope > .badge, :scope > .actions');
+                                    return [...nodes].filter(node => node.getClientRects().length).flatMap(node => {
+                                        const r = node.getBoundingClientRect();
+                                        return r.left - box.left < 16 || box.right - r.right < 16
+                                            ? [{text: node.textContent.slice(0,80), insetLeft:r.left-box.left,insetRight:box.right-r.right}] : [];
+                                    });
+                                })''')
+                                assert not inset_errors, (size,model_tab,inset_errors)
                                 page.screenshot(path=str(args.output/f'models-{model_tab}-{size}.png'), full_page=True, animations='disabled')
                             page.get_by_role('tab',name='模型部署',exact=True).click()
                             cards = page.locator('.model-asset')
@@ -189,6 +260,7 @@ def main():
                 page.unroute('**/api/state*',failed_fixture)
                 page.reload()
                 page.get_by_role('tab',name='日常运行',exact=True).click()
+                checks.append('All model sections: direct text, disclosures, links and action rows have at least 16px panel insets at desktop/mobile widths')
                 checks.append('Display fixtures: busy progress and cancel remain visible across tabs; failure stays visible during deployment')
                 checks.append('Model task tabs preserve draft selection, separate configured and candidate identity, and keep unsafe service actions disabled')
                 checks.append('Six pages at desktop and 390px without document overflow')
@@ -207,6 +279,19 @@ def main():
                 expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
                 page.screenshot(path=str(args.output/'review.png'), animations='disabled')
+                assert page.request.post(url+'/api/scenario',data={'scenario':'light_fade','intensity':.8}).ok
+                page.request.post(url+'/api/capture',data={'action':'sample'})
+                updated = page.request.get(url+'/api/state').json()
+                updated_frame = updated['frame_count']
+                correlated = page.request.get(url+f'/api/sessions/{updated["session"]}/incidents?frame={updated_frame}&baseline_generation={updated["baseline_generation"]}').json()
+                assert correlated and all(event['frame'] != updated_frame for event in correlated), correlated
+                page.goto(url+'/#monitor')
+                page.get_by_label('查看趋势采样帧').select_option(str(updated_frame))
+                expect(page.get_by_text('不能代表当前选中帧', exact=False)).to_be_visible()
+                assert not page.locator('.monitor-main .image-view img').count()
+                page.screenshot(path=str(args.output/'monitor-update-desktop.png'),full_page=True,animations='disabled')
+                page.get_by_role('button',name='返回当前采样',exact=True).click()
+                checks.append('Real synthetic episode update links to its initial incident; earlier frozen pixels are not shown as the selected later frame')
                 checks.append('Current React documentation captures use measured synthetic blur, without a model answer')
                 browser_version = browser.version
                 browser.close()

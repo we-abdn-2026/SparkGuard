@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
 import { driftLabels, metrics, metricDetails, scenarios, stamp } from "./types";
-import type { State, Incident } from "./types";
+import type { State, Incident, Bundle, Frame } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
 import { AlertEvidence } from "./AlertEvidence";
 import { ImageCompare } from "./ImageCompare";
@@ -38,17 +38,60 @@ export function MonitorPage({
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
-  const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
-  const [linked, setLinked] = useState<Incident[]>([]);
+  const scope = `${s.session}:${s.baseline_generation}`;
+  const [selection, setSelection] = useState<{
+    scope: string;
+    frame: Frame;
+  } | null>(null);
+  const selected = selection?.scope === scope ? selection.frame : null;
+  const selectedFrame = selected?.frame ?? null;
+  const [links, setLinks] = useState<{ key: string; items: Incident[] }>({
+    key: "",
+    items: [],
+  });
+  const [eventId, setEventId] = useState<number | null>(null);
+  const [evidence, setEvidence] = useState<{
+    key: string;
+    bundle?: Bundle;
+    error?: string;
+  }>({ key: "" });
+  const [evidenceRetry, setEvidenceRetry] = useState(0);
+  const frameKey = `${s.session}:${s.baseline_generation}:${selectedFrame}`;
+  const linked = links.key === frameKey ? links.items : [];
+  const linkedId =
+    eventId && linked.some((event) => event.id === eventId)
+      ? eventId
+      : (linked.find((event) => event.frame === selectedFrame) ?? linked[0])
+          ?.id;
+  const evidenceKey = `${frameKey}:${linkedId}`;
+  const bundle = evidence.key === evidenceKey ? evidence.bundle : undefined;
+  const frozen =
+    bundle?.event.payload.frame === selectedFrame &&
+    bundle.event.payload.baseline_generation === s.baseline_generation
+      ? bundle.event.payload
+      : undefined;
+  const selectFrame = (frame: number | null) => {
+    const found = s.history.find((item) => item.frame === frame);
+    setSelection(found ? { scope, frame: found } : null);
+    setEventId(null);
+    setLinkError("");
+  };
   const [linkError, setLinkError] = useState("");
+  const [linkRetry, setLinkRetry] = useState(0);
   const [linkLoading, setLinkLoading] = useState(false);
   useEffect(() => {
-    setSelectedFrame(null);
+    setSelection(null);
+    setEventId(null);
   }, [s.session, s.baseline_generation]);
   useEffect(() => {
-    setLinked([]);
+    setLinks((previous) =>
+      previous.key === frameKey ? previous : { key: frameKey, items: [] },
+    );
     setLinkError("");
-    if (selectedFrame === null) return;
+    if (selectedFrame === null) {
+      setLinkLoading(false);
+      return;
+    }
     const controller = new AbortController();
     setLinkLoading(true);
     api<Incident[]>(
@@ -58,7 +101,8 @@ export function MonitorPage({
       controller.signal,
     )
       .then((data) => {
-        if (!controller.signal.aborted) setLinked(data);
+        if (!controller.signal.aborted)
+          setLinks({ key: frameKey, items: data });
       })
       .catch((e) => {
         if (!controller.signal.aborted) setLinkError(e.message);
@@ -67,11 +111,38 @@ export function MonitorPage({
         if (!controller.signal.aborted) setLinkLoading(false);
       });
     return () => controller.abort();
-  }, [selectedFrame, s.session, s.baseline_generation, s.event_revision]);
-  const latest = s.latest,
-    report = latest?.rule_report,
-    quality = report?.metrics.image_quality;
-  const selected = s.history.find((f) => f.frame === selectedFrame);
+  }, [
+    selectedFrame,
+    s.session,
+    s.baseline_generation,
+    s.event_revision,
+    linkRetry,
+  ]);
+  useEffect(() => {
+    if (!linkedId) return;
+    const controller = new AbortController();
+    setEvidence({ key: evidenceKey });
+    api<Bundle>(
+      `/sessions/${s.session}/incidents/${linkedId}`,
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted)
+          setEvidence({ key: evidenceKey, bundle: data });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setEvidence({ key: evidenceKey, error: error.message });
+      });
+    return () => controller.abort();
+  }, [evidenceKey, evidenceRetry]);
+  const latest = s.latest;
+  const observing = selectedFrame !== null;
+  const displayed = observing ? selected : latest;
+  const report = displayed?.rule_report;
+  const quality = report?.metrics.image_quality;
   const imageVersion = `${s.session}-${s.baseline_generation}-${s.frame_count}`;
   const ready = s.baseline !== null;
   const complete = !!s.replay?.completed;
@@ -165,6 +236,28 @@ export function MonitorPage({
               : "无软件扰动"}
         </span>
       </div>
+      <div
+        className={`monitor-focus ${observing ? "is-history" : ""}`}
+        aria-label="当前查看范围"
+      >
+        <div>
+          <span
+            className={`status-dot ${observing ? "" : s.running ? "live" : ""}`}
+          />
+          <strong>
+            {observing ? `历史测量 · 帧 ${selectedFrame}` : "当前采样"}
+          </strong>
+          <span>
+            {displayed ? stamp(displayed.created) : "等待采样"} ·
+            指标、观测结论与质检结果同步
+          </span>
+        </div>
+        {observing ? (
+          <button onClick={() => selectFrame(null)}>返回当前采样</button>
+        ) : (
+          <span className="muted small">点击趋势中的采样点查看历史</span>
+        )}
+      </div>
       <div className="metrics-grid">
         {Object.entries(metrics).map(([key, label]) => (
           <Metric
@@ -187,27 +280,118 @@ export function MonitorPage({
       <div className="monitor-grid">
         <div className="monitor-main">
           <Panel
-            title="视觉观测"
+            title={observing ? `留存图像 · 帧 ${selectedFrame}` : "视觉观测"}
             action={
-              <div className="segmented">
-                <button
-                  className={view === "compare" ? "active" : ""}
-                  aria-pressed={view === "compare"}
-                  onClick={() => setView("compare")}
-                >
-                  基线对照
-                </button>
-                <button
-                  className={view === "current" ? "active" : ""}
-                  aria-pressed={view === "current"}
-                  onClick={() => setView("current")}
-                >
-                  当前画面
-                </button>
-              </div>
+              !observing && (
+                <div className="segmented">
+                  <button
+                    className={view === "compare" ? "active" : ""}
+                    aria-pressed={view === "compare"}
+                    onClick={() => setView("compare")}
+                  >
+                    基线对照
+                  </button>
+                  <button
+                    className={view === "current" ? "active" : ""}
+                    aria-pressed={view === "current"}
+                    onClick={() => setView("current")}
+                  >
+                    当前画面
+                  </button>
+                </div>
+              )
             }
           >
-            {view === "compare" ? (
+            {observing ? (
+              <>
+                <div className="frame-inspector">
+                  <p>选中帧的测量已定位；只有事件明确留存的像素可在此查看。</p>
+                  <div className="actions">
+                    {linked.map((event) => (
+                      <button
+                        key={event.id}
+                        aria-pressed={linkedId === event.id}
+                        onClick={() => setEventId(event.id)}
+                      >
+                        事件 #{event.id}
+                        {event.frame === selectedFrame
+                          ? " · 本帧留存"
+                          : ` · 初始帧 ${event.frame}`}
+                      </button>
+                    ))}
+                    {linkLoading && (
+                      <span role="status">正在查询关联事件…</span>
+                    )}
+                    {linkError && (
+                      <span role="alert" className="text-error">
+                        关联查询失败：{linkError}
+                        <button
+                          onClick={() => setLinkRetry((value) => value + 1)}
+                        >
+                          重试关联查询
+                        </button>
+                      </span>
+                    )}
+                    {!linked.length && !linkLoading && !linkError && (
+                      <span className="muted">
+                        此帧未留存图像。历史测量仍可查看。
+                      </span>
+                    )}
+                    {linkedId && (
+                      <button
+                        className="primary"
+                        onClick={() => openReview(linkedId)}
+                      >
+                        进入事件复核 <ArrowRight size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {linkedId &&
+                    !bundle &&
+                    !(evidence.key === evidenceKey && evidence.error) && (
+                      <p role="status">正在读取留存图像…</p>
+                    )}
+                  {evidence.key === evidenceKey && evidence.error && (
+                    <div role="alert" className="notice danger">
+                      读取事件证据失败：{evidence.error}
+                      <button
+                        onClick={() => setEvidenceRetry((value) => value + 1)}
+                      >
+                        重试事件证据
+                      </button>
+                    </div>
+                  )}
+                  {bundle && !frozen && (
+                    <p className="notice">
+                      此帧关联到事件 #{linkedId} 的后续测量；事件图像冻结于帧{" "}
+                      {bundle.event.payload.frame}
+                      ，不能代表当前选中帧。可进入复核查看初始证据。
+                    </p>
+                  )}
+                </div>
+                {frozen && (
+                  <ImageCompare
+                    identity={evidenceKey}
+                    images={[
+                      {
+                        label: "选中帧留存",
+                        meta: `事件 #${linkedId} · 帧 ${selectedFrame}`,
+                        src: frozen.images.current
+                          ? `data:image/png;base64,${frozen.images.current}`
+                          : null,
+                      },
+                      {
+                        label: "留存基线",
+                        meta: `B${frozen.baseline_generation}`,
+                        src: frozen.images.baseline
+                          ? `data:image/png;base64,${frozen.images.baseline}`
+                          : null,
+                      },
+                    ]}
+                  />
+                )}
+              </>
+            ) : view === "compare" ? (
               <ImageCompare
                 identity={`${s.session}:${s.baseline_generation}`}
                 images={[
@@ -237,28 +421,21 @@ export function MonitorPage({
                   }
                   src={ready ? `/api/images/current?v=${imageVersion}` : null}
                 />
-                {view === "compare" && (
-                  <ImageView
-                    label="基线参考"
-                    meta={`B${s.baseline_generation}`}
-                    src={
-                      ready
-                        ? `/api/images/baseline?v=${s.session}-${s.baseline_generation}`
-                        : null
-                    }
-                  />
-                )}
               </div>
             )}
             <div className="image-footer">
               <span>
                 <ScanLine size={13} />
                 原始色彩 <i />
-                {latest ? stamp(latest.created) : "—"}
+                {observing
+                  ? `留存事件 #${linkedId ?? "—"}`
+                  : latest
+                    ? stamp(latest.created)
+                    : "—"}
               </span>
               <button
                 className="text-button"
-                disabled={!latest}
+                disabled={!latest || observing}
                 onClick={() =>
                   act(
                     "/capture",
@@ -280,7 +457,10 @@ export function MonitorPage({
                 <select
                   aria-label="趋势显示窗口"
                   value={windowSize}
-                  onChange={(e) => setWindowSize(e.target.value)}
+                  onChange={(e) => {
+                    setWindowSize(e.target.value);
+                    selectFrame(null);
+                  }}
                 >
                   <option value="30">最近 30 帧</option>
                   <option value="100">最近 100 帧</option>
@@ -293,39 +473,29 @@ export function MonitorPage({
               history={trendHistory}
               baseline={s.baseline}
               metric={metric}
-              selectFrame={setSelectedFrame}
+              selectFrame={selectFrame}
               selectedFrame={selectedFrame}
             />
             <div className="chart-footer">
               {selected
                 ? `帧 ${selected.frame} · ${metrics[metric]} ${selected.rule_report.metrics.image_quality[metric].toFixed(2)} · ${driftLabels[selected.rule_report.drift_type]}`
-                : "点击趋势查看该帧测量值；图像区域保持显示当前采样。"}
-              <span>采样帧 →</span>
+                : "点击趋势定位测量及已留存的事件图像；红点表示该帧触发规则。"}
+              <span>
+                {observing &&
+                !trendHistory.some((frame) => frame.frame === selectedFrame)
+                  ? "选中帧已离开趋势窗口，测量快照仍保留"
+                  : "采样帧 →"}
+              </span>
             </div>
-            {selected && (
-              <div className="actions">
-                {linked.map((event) => (
-                  <button key={event.id} onClick={() => openReview(event.id)}>
-                    查看关联事件 #{event.id}
-                  </button>
-                ))}
-                {linkLoading && <span role="status">正在查询关联事件…</span>}
-                {linkError && (
-                  <span className="text-error" role="alert">
-                    关联查询失败：{linkError}
-                  </span>
-                )}
-                {!linked.length && !linkLoading && !linkError && (
-                  <span className="muted small">此帧暂无关联事件。</span>
-                )}
-              </div>
-            )}
           </Panel>
         </div>
         <aside className="evidence-rail">
-          <Panel title="观测结论" action={<Activity size={17} />}>
+          <Panel
+            title={observing ? "选中帧观测" : "观测结论"}
+            action={<Activity size={17} />}
+          >
             <div
-              className={`observation-status ${report?.drift_detected || latest?.detection_availability?.unavailable ? "warning" : ""}`}
+              className={`observation-status ${report?.drift_detected || displayed?.detection_availability?.unavailable ? "warning" : ""}`}
             >
               <span className="status-dot" />
               {report ? driftLabels[report.drift_type] : "等待测量"}
@@ -335,7 +505,7 @@ export function MonitorPage({
                 ? "尚无有效测量，请先建立基线并采样。"
                 : report.drift_detected
                   ? "指标相对基线出现变化，请结合图像和现场记录进一步核验。"
-                  : latest?.detection_availability?.unavailable
+                  : displayed?.detection_availability?.unavailable
                     ? "图像观测继续，但检测结果不完整，当前无法判断检测一致性。"
                     : "当前规则未发现显著变化。持续观测不等于确认产品质量合格。"}
             </p>
@@ -347,23 +517,25 @@ export function MonitorPage({
                 </div>
               ))}
             </div>
-            {latest?.warmup && (
+            {displayed?.warmup && (
               <div className="notice">
-                {latest.detection_availability?.unavailable
+                {displayed.detection_availability?.unavailable
                   ? "检测结果不完整 · 一致性证据不足"
-                  : `窗口预热 ${latest.window_count}/10 帧 · 一致性证据不足`}
+                  : `窗口预热 ${displayed.window_count}/10 帧 · 一致性证据不足`}
               </div>
             )}
             <dl className="fact-list">
               <div>
                 <dt>视觉处理</dt>
                 <dd>
-                  {latest?.vision_ms.toFixed(1) ?? "—"} <small>ms</small>
+                  {displayed?.vision_ms.toFixed(1) ?? "—"} <small>ms</small>
                 </dd>
               </div>
               <div>
-                <dt>已采样帧</dt>
-                <dd data-testid="frame-count">{s.frame_count}</dd>
+                <dt>{observing ? "选中帧" : "已采样帧"}</dt>
+                <dd data-testid="frame-count">
+                  {observing ? selectedFrame : s.frame_count}
+                </dd>
               </div>
               <div>
                 <dt>配准响应</dt>
@@ -375,14 +547,14 @@ export function MonitorPage({
               </div>
             </dl>
           </Panel>
-          <Panel title="质检结果">
+          <Panel title={observing ? "选中帧质检" : "质检结果"}>
             <InspectionEvidence
-              source={s.inspection_source}
-              detection={latest?.detection}
-              availability={latest?.detection_availability}
+              source={displayed?.inspection_source ?? s.inspection_source}
+              detection={displayed?.detection}
+              availability={displayed?.detection_availability}
             />
           </Panel>
-          <AlertEvidence alert={s.alert} ready={ready} />
+          {!observing && <AlertEvidence alert={s.alert} ready={ready} />}
           <Panel
             title="最近事件"
             action={<Badge tone={pending ? "orange" : ""}>{pending}</Badge>}
