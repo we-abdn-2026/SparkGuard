@@ -4,7 +4,7 @@
 
 ## 跟踪范围
 
-保留 Python 与 React 源码、测试、脚本、配置模板、Python 锁文件与 npm package-lock、文档、模型来源清单与 Modelfile。基准 JSON 与旧 PPT 作为历史证据保留；`artifacts/delivery-ui/` 仅保存监测工作台桌面／窄屏图和带构建输入摘要的浏览器清单。其它界面截图及独立截图索引已移除。新证据须审阅内容并显式加入 `.gitignore` 白名单。
+保留 Python 与 React 源码、测试、脚本、配置模板、Python 锁文件与 npm package-lock、文档、模型来源清单与 Modelfile。基准 JSON 与旧 PPT 作为历史证据保留；`artifacts/delivery-ui/` 仅保存监测工作台桌面／窄屏图和带构建输入摘要的浏览器清单。PPT 专用素材在 `artifacts/presentation-ui/` 保留 8 张精选图和来源清单，简洁索引见[截图索引](presentation.md)；其余临时检查图不跟踪。新证据须审阅内容并显式加入 `.gitignore` 白名单。
 
 不跟踪 node_modules、frontend/dist、虚拟环境、Python 缓存、系统与编辑器状态、密钥、本地配置、模型权重与 Ollama 缓存、运行数据库、上传素材、日志、临时下载、ZIP 和隔离复现目录。忽略规则不删除本地文件，也不保护已经跟踪文件里的敏感内容。团队资料填写真实联系方式、证据加入现场数据后，发布前需重新检查。
 

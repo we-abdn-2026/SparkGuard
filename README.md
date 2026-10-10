@@ -85,6 +85,7 @@ README 首图展示独立工位上的软件失焦与模拟停线；[窄屏监测
 | 部署与维护 | [多工位与远程部署](docs/remote-workstations.md) · [模拟产线控制](docs/line-control.md) · [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
 | 研发与证据 | [公开数据](docs/public-data.md) · [视觉研发协议](docs/vision-acceptance.md) · [回放评估](docs/evaluation.md) · [复核研究](docs/review-evaluation.md) · [长测范围](docs/soak.md) · [验证记录](docs/verification.md) |
 | 项目说明 | [开发计划](ROADMAP.md) · [界面设计与参考来源](docs/ui-design.md) · [仓库约定](docs/repository.md) · [第三方组件](docs/third_party.md) |
+| 展示素材 | [PPT 截图与简洁图注](docs/presentation.md) |
 
 ## 开发检查
 
