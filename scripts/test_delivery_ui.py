@@ -40,11 +40,19 @@ def assert_panel_text_insets(page, context):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--screenshots', choices=['monitor', 'all', 'none'], default='monitor')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0)); port = probe.getsockname()[1]
     errors = []; checks = []
+    def capture(page, **options):
+        name = Path(options['path']).name
+        if args.screenshots == 'all' or (args.screenshots == 'monitor' and name in ('monitor.png', 'monitor-mobile.png')):
+            # Let viewport changes reach Chrome's compositor before full-page capture.
+            page.evaluate('document.fonts.ready')
+            page.wait_for_timeout(300)
+            page.screenshot(**options)
     with tempfile.TemporaryDirectory(prefix='spark-delivery-') as temporary:
         receipt = Path(temporary)/'controller.json'
         try:
@@ -165,12 +173,12 @@ def main():
                 expect(page.get_by_role('group',name='选中帧留存位置对照，放大后使用方向键移动')).to_be_visible()
                 assert_panel_text_insets(page, 'selected frame')
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                page.screenshot(path=str(args.output/'monitor-selected-desktop.png'),full_page=True,animations='disabled')
+                capture(page, path=str(args.output/'monitor-selected-desktop.png'),full_page=True,animations='disabled')
                 page.set_viewport_size({'width':390,'height':1000})
                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
                 assert_panel_text_insets(page, 'selected frame mobile')
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                page.screenshot(path=str(args.output/'monitor-selected-mobile.png'),full_page=True,animations='disabled')
+                capture(page, path=str(args.output/'monitor-selected-mobile.png'),full_page=True,animations='disabled')
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.get_by_role('button',name='进入事件复核',exact=True).click()
                 expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
@@ -236,7 +244,7 @@ def main():
                                     });
                                 })''')
                                 assert not inset_errors, (size,model_tab,inset_errors)
-                                page.screenshot(path=str(args.output/f'models-{model_tab}-{size}.png'), full_page=True, animations='disabled')
+                                capture(page, path=str(args.output/f'models-{model_tab}-{size}.png'), full_page=True, animations='disabled')
                             page.get_by_role('tab',name='模型部署',exact=True).click()
                             cards = page.locator('.model-asset')
                             expect(cards).to_have_count(2)
@@ -267,7 +275,7 @@ def main():
                             page.get_by_label('模型名称',exact=True).select_option('spark-drift:1.7b-q4')
                         assert_panel_text_insets(page, (size,route))
                         page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                        page.screenshot(path=str(args.output/f'{route}-{size}.png'), full_page=True, animations='disabled')
+                        capture(page, path=str(args.output/f'{route}-{size}.png'), full_page=True, animations='disabled')
                         if route == 'settings':
                             for tab in ['操作引导','采集准备','样本与回放','证据与维护']:
                                 page.get_by_role('tab', name=tab, exact=True).click()
@@ -275,19 +283,19 @@ def main():
                                 assert_panel_text_insets(page, (size,tab))
                                 page.evaluate('window.scrollTo(0,0)')
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,tab)
-                                page.screenshot(path=str(args.output/f'settings-{tab}-{size}.png'), full_page=True, animations='disabled')
+                                capture(page, path=str(args.output/f'settings-{tab}-{size}.png'), full_page=True, animations='disabled')
                                 if tab == '采集准备':
                                     page.get_by_role('button',name='采集预览帧',exact=True).click()
                                     expect(page.get_by_role('button',name='放大取景预览',exact=True)).to_be_visible()
                                     page.locator('summary').filter(has_text='软件扰动演示').click()
                                     assert_panel_text_insets(page, (size,'expanded demo'))
                                     page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                                    page.screenshot(path=str(args.output/f'settings-采集预览-{size}.png'),full_page=True,animations='disabled')
+                                    capture(page, path=str(args.output/f'settings-采集预览-{size}.png'),full_page=True,animations='disabled')
                                     page.locator('summary').filter(has_text='软件扰动演示').click()
                                 if tab == '样本与回放':
                                     page.locator('.data-workspace > details > summary').click()
                                     assert_panel_text_insets(page, (size,'expanded composition'))
-                                    page.screenshot(path=str(args.output/f'settings-数据编排-{size}.png'),full_page=True,animations='disabled')
+                                    capture(page, path=str(args.output/f'settings-数据编排-{size}.png'),full_page=True,animations='disabled')
                                     page.locator('.data-workspace > details > summary').click()
 
                 page.set_viewport_size({'width': 1440, 'height': 1000})
@@ -330,12 +338,12 @@ def main():
                 page.get_by_label('趋势纵轴范围').select_option('zero')
                 expect(page.locator('.observation-status')).to_have_text('光学变化')
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                page.screenshot(path=str(args.output/'monitor.png'), animations='disabled')
+                capture(page, path=str(args.output/'monitor.png'), animations='disabled')
                 page.goto(url+'/#review')
                 page.locator('.event-card').first.click()
                 expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
-                page.screenshot(path=str(args.output/'review.png'), animations='disabled')
+                capture(page, path=str(args.output/'review.png'), animations='disabled')
                 assert page.request.post(url+'/api/scenario',data={'scenario':'light_fade','intensity':.8}).ok
                 page.request.post(url+'/api/capture',data={'action':'sample'})
                 updated = page.request.get(url+'/api/state').json()
@@ -346,7 +354,7 @@ def main():
                 page.get_by_label('查看趋势采样帧').select_option(str(updated_frame))
                 expect(page.get_by_text('不能代表当前选中帧', exact=False)).to_be_visible()
                 assert not page.locator('.monitor-main .image-view img').count()
-                page.screenshot(path=str(args.output/'monitor-update-desktop.png'),full_page=True,animations='disabled')
+                capture(page, path=str(args.output/'monitor-update-desktop.png'),full_page=True,animations='disabled')
                 page.get_by_role('button',name='返回当前采样',exact=True).click()
                 checks.append('Real synthetic episode update links to its initial incident; earlier frozen pixels are not shown as the selected later frame')
                 checks.append('Current React documentation captures use measured synthetic blur, without a model answer')

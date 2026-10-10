@@ -2785,6 +2785,63 @@ input[type="range"] {
   margin: 0 auto;
   padding: 40px 32px;
 }
+
+.line-control-body {
+  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+.line-control-body > div {
+  min-width: 0;
+}
+@media (max-width: 740px) {
+  .line-control-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+.line-control-body .fact-list {
+  margin: 16px 0;
+}
+.line-control-summary > p {
+  margin: 14px 0;
+  line-height: 1.7;
+}
+.line-control-body details {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+.line-control-body summary {
+  cursor: pointer;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.line-control-body form {
+  padding: 0;
+}
+.line-control-body fieldset {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.line-control-body legend {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 6px;
+}
+.line-control-body .check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.line-control-body .check-label input {
+  width: auto;
+}
+.line-control-body button {
+  margin: 8px 0;
+}
 .fleet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));

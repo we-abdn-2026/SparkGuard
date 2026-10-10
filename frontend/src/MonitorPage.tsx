@@ -18,6 +18,8 @@ import { AlertEvidence } from "./AlertEvidence";
 import { ImageCompare } from "./ImageCompare";
 import { useSessionValue } from "./useSessionValue";
 
+import { LineControlPanel } from "./LineControlPanel";
+
 export type Act = (
   path: string,
   body?: unknown,
@@ -488,6 +490,7 @@ export function MonitorPage({
               </span>
             </div>
           </Panel>
+          {!observing && <LineControlPanel state={s} act={act} />}
         </div>
         <aside className="evidence-rail">
           <Panel
@@ -595,7 +598,7 @@ export function MonitorPage({
             <p>
               旁路观察，人工决策
               <br />
-              <span>不执行停线、放行或剔除</span>
+              <span>产线控制仅软件模拟，实际处置仍需人工核验</span>
             </p>
           </div>
         </aside>

@@ -85,6 +85,7 @@ def test_fleet_routes_mutations_images_evidence_and_offline_independently(tmp_pa
             assert image.headers['cache-control'] == 'no-store'
             exported = hub.get('/stations/b/api/export')
             assert exported.json()['session'] == state_b['session']
+            assert exported.json()['station_id'] == 'b'
             assert 'attachment' in exported.headers['content-disposition']
             assert hub.post('/stations/a/api/runtime/shutdown').status_code == 403
             assert hub.get('/stations/unknown/api/state').status_code == 404

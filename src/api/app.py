@@ -33,6 +33,7 @@ from src.workspace import backup_workspace, retention_preview, archive_sessions,
 from src.diagnostics import workstation_diagnostics
 from src.workflow import operating_workflow
 from src.remote_access import RemoteAccess
+from src.line_control import StopPolicy
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -78,6 +79,11 @@ class ReviewStudyImport(BaseModel):
 
 class CaptureCommand(BaseModel):
     action: Literal["sample", "start", "pause", "bookmark"]
+
+
+class LineResetCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class ScenarioCommand(BaseModel):
@@ -169,7 +175,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         database = Path(os.environ['SPARK_DATABASE']).expanduser().resolve()
     @asynccontextmanager
     async def lifespan(app):
-        station = Workstation(database)
+        station = Workstation(database, station_id=remote.station_id if remote else 'local')
         app.state.station = station
         station.start()
         try:
@@ -253,6 +259,29 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.get('/api/maintenance/storage')
     def storage_info(request: Request):
         return station(request).monitor.store.storage_info()
+
+    @app.post('/api/line-control/policy')
+    def line_policy(command: StopPolicy, request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
+            return s.line_control.configure(command.model_dump(), latest)
+
+    @app.post('/api/line-control/stop')
+    def line_stop(request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
+            return s.line_control.manual_stop(latest)
+
+    @app.post('/api/line-control/reset')
+    def line_reset(command: LineResetCommand, request: Request):
+        s = station(request)
+        with s.lock:
+            s.line_control.session = s.monitor.session
+            return s.line_control.reset(command.note)
 
     @app.get('/api/local/paths')
     def local_paths(path: str = Query(default='', max_length=4096)):
@@ -851,7 +880,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with s.lock:
             session, baseline = s.monitor.session, s.monitor.baseline
         return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
-            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; no automatic actuation.'}),
+            'station_id': remote.station_id if remote else 'local',
+            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
             media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():

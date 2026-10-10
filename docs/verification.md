@@ -1,5 +1,15 @@
 # 验证记录
 
+## 多工位与模拟停线最终工程检查
+
+Apple M4／24 GiB、macOS arm64、Python 3.12、Chrome 155：后端全量 **445 项通过**（102.20 秒），React 生产构建、格式检查和 diff 检查通过。保留一条上游 Starlette TestClient 弃用警告。本轮未调用语言模型或摄像头，未更新 PPT 或提交包。
+
+`scripts/test_fleet_ui.py` 实际启动两个独立边缘进程和认证集中入口，通过真实 HTTP／Chrome 完成工位切换、采样／图像／草稿隔离、证据导出及退出登录。连续三帧命中规则后模拟停线，正常帧不自动恢复，人工复位关闭自动策略，另一工位保持运行；断连工位的采集、告警与模拟控制状态保留未知。未知反馈界面用明确显示夹具检查，后端另覆盖错误反馈、命令留证失败、反馈写入失败和命令执行中重启，不自动重发。
+
+全站引导和布局回归 `scripts/test_delivery_ui.py` 通过，桌面／390px 六页、模型和采集维护全部分区的实际图像已审阅，重点核对文字、标签、操作间距、历史帧及展开规则。修复断连时模拟产线文案和截图在视口调整后尚未完成合成导致的固定导航错位。两张最新监测图与来源摘要保存在 `artifacts/delivery-ui/`；删除非监测截图、独立截图索引及本机 797 张旧 UI 副本，保留操作／技术文档、数据库证据、数据集像素和实验图。开发临时图审阅后删除，历史验证路径不保证仍包含截图。
+
+Compose 配置解析通过，Docker Hub 基础镜像认证下载超时，镜像构建和容器启动未完成。真实远程主机／TLS、跨设备部署和 PLC 控制未实测；原生进程闭环与软件模拟不替代这些验证。
+
 ## 模型布局复查 — 2026-10-10
 
 复查发现部署面板的模型资产未使用统一外层缩进，且复用任务记录样式导致标题贴边、来源折叠分隔不一致。现改为独立资产卡片，区分“当前配置”与实际运行状态。独立 Chrome 检查桌面／390px 的标题缩进、卡片间隔、标题／状态不重叠及来源展开，完整引导回归、前端构建与格式检查通过；截图清单已重新采集。
@@ -283,7 +293,7 @@ The following records describe the previous Windows environment and UI. Some ref
 | --- | --- | --- |
 | Official model deployment | `models/manifest*.json`, archived official file lists, genuine `spark2_5` inference and `/api/ps` records | Official 1.7B / 4B Q4_K_M; loopback Ollama; GPU-resident models; 4096-token inference context |
 | Local interactive workflow | `artifacts/ui-test.json` | 11 browser workflows, including real 4B review, human assessment, latest-data download, model evidence, pause/reset and local-only endpoint recovery |
-| Desktop/mobile rendering | `artifacts/screenshots/`, screenshot pixel checks | 1440x1080 / 390x844, nonblank output, no horizontal document overflow; not a human visual review |
+| Desktop/mobile rendering | Historical screenshot pixel checks; old PNG files removed | 1440x1080 / 390x844, nonblank output, no horizontal document overflow; not a human visual review |
 | Algorithm and evidence behavior | `artifacts/test-results.xml` | 65 tests; zero failures/errors/skips; zero baselines, signal gates, simulator identity, inference failure evidence, session history and provenance |
 | Submission structure | `artifacts/submission/build-report.json` | Editable 12-slide PPT; no detected out-of-slide geometry, estimated text overflow or text/table overlap |
 | Fresh source reproduction | `artifacts/package-verification.json` | ZIP extracted to an isolated workspace; 55 dependencies installed offline from local cache into a fresh environment; all 65 tests passed |

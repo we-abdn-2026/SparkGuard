@@ -1,5 +1,6 @@
 """Real HTTP and browser checks on two isolated authenticated edge processes."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import platform
 
 import httpx
 from playwright.sync_api import sync_playwright, expect
@@ -29,6 +31,14 @@ def main():
     processes = []
     checks = []
     errors = []
+    def capture(page, **options):
+        page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+        page.evaluate('document.fonts.ready')
+        page.wait_for_timeout(300)
+        page.screenshot(**options)
+    inputs = [p for directory in ('frontend/src','frontend/public') for p in (ROOT/directory).rglob('*') if p.is_file()]
+    inputs.extend(ROOT/name for name in ('frontend/package.json','frontend/package-lock.json','frontend/index.html','frontend/tsconfig.json','frontend/vite.config.ts'))
+    source_files = {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(inputs)}
     with tempfile.TemporaryDirectory(prefix='spark-fleet-http-') as temporary:
         root = Path(temporary)
         urls = {name: f'http://127.0.0.1:{port()}' for name in ('a', 'b', 'gateway')}
@@ -66,7 +76,7 @@ def main():
                 url=urls['gateway']
                 page.goto(url)
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
-                page.screenshot(path=str(args.output/'login-desktop.png'),full_page=True)
+                capture(page, path=str(args.output/'login-desktop.png'),full_page=True)
                 page.get_by_label('访问密钥',exact=True).fill('wrong')
                 page.get_by_role('button',name='登录工作空间',exact=True).click()
                 expect(page.get_by_role('alert')).to_contain_text('访问密钥不正确')
@@ -78,7 +88,7 @@ def main():
                     page.set_viewport_size({'width':width,'height':1000})
                     page.wait_for_timeout(300)
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                    page.screenshot(path=str(args.output/f'fleet-{label}.png'),full_page=True)
+                    capture(page, path=str(args.output/f'fleet-{label}.png'),full_page=True)
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.get_by_role('link',name='进入工位',exact=True).first.click()
                 expect(page.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
@@ -96,13 +106,56 @@ def main():
                 expect(page.get_by_label('新批次名称',exact=True)).to_have_value('')
                 page.goto(url+'/stations/a/#monitor')
                 expect(page.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
+                line = page.locator('section').filter(has=page.get_by_role('heading',name='模拟产线控制',exact=True))
+                line.locator('summary').filter(has_text='自动停线规则').click()
+                line.get_by_label('启用模拟自动停线',exact=True).check()
+                line.get_by_role('button',name='保存模拟规则',exact=True).click()
+                expect(line.get_by_text('已启用',exact=True)).to_be_visible()
+                line.locator('summary').filter(has_text='自动停线规则').click()
+                assert page.request.post(url+'/stations/a/api/scenario',data={'scenario':'focus_change','intensity':.8}).ok
+                for index in range(3):
+                    page.get_by_role('button',name='采样一帧',exact=True).click()
+                    expect(page.get_by_test_id('frame-count')).to_have_text(str(before['frame_count']+index+2))
+                expect(line.get_by_text('模拟已停线',exact=True)).to_be_visible()
+                assert page.request.get(url+'/stations/b/api/state').json()['line_control']['state']=='running'
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     page.set_viewport_size({'width':width,'height':1000})
                     page.wait_for_timeout(300)
                     if width == 390:
                         expect(page.locator('.sidebar')).not_to_be_visible()
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                    page.screenshot(path=str(args.output/f'monitor-{label}.png'),full_page=True,animations='disabled')
+                    capture(page, path=str(args.output/f'monitor-{label}.png'),full_page=True,animations='disabled')
+                page.set_viewport_size({'width':1440,'height':1000})
+                assert page.request.post(url+'/stations/a/api/scenario',data={'scenario':'none','intensity':0}).ok
+                for _ in range(4): assert page.request.post(url+'/stations/a/api/capture',data={'action':'sample'}).ok
+                expect(line.get_by_text('模拟已停线',exact=True)).to_be_visible()
+                line.get_by_label('人工复位说明',exact=True).fill('人工确认模拟工位后复位')
+                line.get_by_role('button',name='人工复位模拟产线',exact=True).click()
+                expect(line.get_by_text('模拟运行中',exact=True)).to_be_visible()
+                expect(line.get_by_text('已关闭',exact=True)).to_be_visible()
+                checks.append('Simulated automatic stop after three eligible frames; latch survives clear frames; manual reset disarms policy; other station remains running')
+                def unknown_feedback(route):
+                    response = route.fetch()
+                    data = response.json()
+                    data['line_control'].update(state='unknown', error='显示夹具：模拟反馈未确认',
+                                                reason='执行结果待确认', last_feedback=None)
+                    data['line_control']['policy']['enabled'] = False
+                    route.fulfill(response=response, json=data)
+                page.route('**/stations/a/api/state*', unknown_feedback)
+                page.reload()
+                expect(line.get_by_text('执行结果待确认', exact=True).first).to_be_visible()
+                expect(line.get_by_role('alert')).to_contain_text('显示夹具：模拟反馈未确认')
+                line.locator('summary').filter(has_text='自动停线规则').click()
+                expect(line.get_by_label('启用模拟自动停线', exact=True)).to_be_disabled()
+                line.get_by_label('人工复位说明', exact=True).fill('显示夹具：人工确认')
+                expect(line.get_by_role('button', name='人工复位模拟产线', exact=True)).to_be_enabled()
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    page.wait_for_timeout(300)
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page, path=str(args.output/f'control-unknown-{label}.png'), full_page=True, animations='disabled')
+                page.unroute('**/stations/a/api/state*', unknown_feedback)
+                checks.append('Display fixture: unknown feedback stays visible, automatic enable is blocked, reset requires operator note; expanded rules at desktop/mobile')
                 checks.append('Real authenticated HTTP proxy: station identity, independent frame counts, images, station-scoped drafts and desktop/mobile layouts')
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.goto(url+'/stations/a/#settings/maintenance')
@@ -110,17 +163,21 @@ def main():
                     page.get_by_role('link',name='导出会话证据',exact=True).click()
                 download.value.save_as(root/'export.json')
                 assert json.loads((root/'export.json').read_text())['session']==before['session']
+                assert json.loads((root/'export.json').read_text())['station_id']=='a'
                 processes[0].terminate(); processes[0].wait(timeout=15)
                 page.goto(url)
                 page.get_by_role('button',name='刷新工位',exact=True).click()
                 expect(page.get_by_text('边缘不可用',exact=True)).to_have_count(1)
+                offline_card = page.locator('.fleet-grid .panel').filter(has=page.get_by_role('heading', name='工位 A', exact=True))
+                expect(offline_card.locator('.fact-list > div').filter(has=page.get_by_text('模拟产线', exact=True))).to_contain_text('未知')
                 expect(page.get_by_text('边缘已连接',exact=True)).to_have_count(1)
-                page.screenshot(path=str(args.output/'fleet-offline-desktop.png'),full_page=True)
+                capture(page, path=str(args.output/'fleet-offline-desktop.png'),full_page=True)
                 page.get_by_role('button',name='退出登录',exact=True).click()
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
                 assert page.request.get(url+'/stations/b/api/state').status==401
                 checks.append('Edge offline preserves unknown state, other edge remains available; export belongs to selected edge; logout revokes browser session')
                 assert not errors,errors
+                browser_version = browser.version
                 browser.close()
         finally:
             for process in reversed(processes):
@@ -128,8 +185,16 @@ def main():
                     process.terminate()
                     try: process.wait(timeout=15)
                     except subprocess.TimeoutExpired: process.kill(); process.wait(timeout=5)
-        (args.output/'report.json').write_text(json.dumps({'scope':'Two temporary synthetic edge processes, real HTTP and Chrome; no model or camera',
-                                                         'checks':checks,'page_errors':errors},ensure_ascii=False,indent=2))
+        assert all(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==value for name,value in source_files.items()), 'Frontend changed during capture'
+        (args.output/'report.json').write_text(json.dumps({
+            'format':'spark-fleet-ui-v1','observed':time.time(),'platform':platform.platform(),
+            'browser':'Chrome','browser_version':browser_version,
+            'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
+            'working_tree_dirty':subprocess.run(['git','diff','--quiet'],cwd=ROOT).returncode!=0,
+            'frontend_files':source_files,
+            'screenshots':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(args.output.glob('*.png'))},
+            'scope':'Two temporary synthetic edge processes, real HTTP and Chrome; no model or camera',
+            'checks':checks,'page_errors':errors},ensure_ascii=False,indent=2))
 
 
 if __name__=='__main__': main()

@@ -478,7 +478,7 @@ class Monitor:
     def export(self) -> bytes:
         metadata = {
             "baseline": self.baseline, "exported": time.time(),
-            "disclaimer": "Synthetic/injected records are not field validation. Scores are heuristic; no automatic actuation.",
+            "disclaimer": "Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.",
         }
         return b''.join(self.store.export_session(self.session, metadata))
 

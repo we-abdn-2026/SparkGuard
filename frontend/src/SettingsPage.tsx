@@ -304,7 +304,7 @@ export function SettingsPage({
                 <p>
                   模型假设不能替代现场核验。
                   <br />
-                  <span>不自动停线、放行或剔除。</span>
+                  <span>停线仅软件模拟，尚未接入实际 PLC。</span>
                 </p>
               </div>
             </Panel>

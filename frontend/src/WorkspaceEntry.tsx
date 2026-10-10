@@ -230,13 +230,17 @@ export default function WorkspaceEntry() {
                     <div>
                       <dt>模拟产线</dt>
                       <dd>
-                        {station.state?.line_control?.state === "stopped"
-                          ? "已停线"
-                          : station.state?.line_control?.state === "unknown"
-                            ? "状态待确认"
-                            : station.state?.line_control
-                              ? "运行中"
-                              : "未启用"}
+                        {!station.state
+                          ? "未知"
+                          : station.state.line_control?.state === "stopped"
+                            ? "已停线"
+                            : station.state?.line_control?.state === "unknown"
+                              ? "状态待确认"
+                              : station.state?.line_control?.state === "pending"
+                                ? "命令待反馈"
+                                : station.state?.line_control
+                                  ? "运行中"
+                                  : "未启用"}
                       </dd>
                     </div>
                   </dl>

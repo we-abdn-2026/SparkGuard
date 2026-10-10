@@ -2,7 +2,7 @@
 
 ## 产品边界
 
-- 工业视觉质检旁路复核台；仅提供观测、原因假设和人工核验，不自动停线、放行或剔除。
+- 工业视觉监测与旁路复核台，新增软件模拟自动停线；实际 PLC 未接入，不自动放行或剔除。语言模型只提供原因假设，不能直接触发控制命令。
 - Spark 接收文本指标；参考残差检测是演示代理。合成扰动、真实采集和真实缺陷标签必须区分。
 - 模型错误、证据冲突和证据不足须保留；不得用默认正常结果替代推理失败。
 
@@ -15,6 +15,7 @@
 
 - 产品与运行说明：`README.md`、`SUMMARY.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
+- 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。
 - 多工位与远程：`src/fleet.py`、`src/remote_access.py`、`frontend/src/WorkspaceEntry.tsx`、`scripts/serve_remote.py`、`docs/remote-workstations.md`；每工位独立证据／模型，身份核对先于执行，写操作不自动重试，浏览器草稿按工位隔离。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
 - 安装与后台生命周期：`scripts/prepare_workstation.py`、`scripts/workstation.py`、`src/app_runtime.py`、`docs/quickstart.md`；实时认证控制器授予进程权限，历史 PID 不可接管，受管入口遇端口占用失败。

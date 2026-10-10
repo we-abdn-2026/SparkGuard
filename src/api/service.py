@@ -23,6 +23,7 @@ from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
 from src.inspection.catalog import VisionCatalog
+from src.line_control import LineControl
 
 MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
 MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
@@ -34,7 +35,7 @@ MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha2
 
 
 class Workstation:
-    def __init__(self, database: Path | None = None):
+    def __init__(self, database: Path | None = None, station_id='local'):
         self.monitor = Monitor(database)
         self.lock = threading.RLock()
         self.stop = threading.Event()
@@ -43,6 +44,7 @@ class Workstation:
         self.write_requests = 0
         self.scenario = "none"
         self.intensity = 0.8
+        self.line_control = LineControl(self.monitor.store, self.monitor.session, station_id=station_id)
         self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
                                    self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
@@ -122,9 +124,13 @@ class Workstation:
                 replay["position"] += 1
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
+            if self.vision_frame is None:
+                self.line_control.session = self.monitor.session
+                self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ""
         except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
+            self.line_control.interrupt('采集失败，连续触发计数已清除')
             self.monitor.alerts.interrupt()
             try:
                 if self.monitor.capture_error != str(exc):
@@ -145,9 +151,12 @@ class Workstation:
         frame, self.vision_frame = self.vision_frame, None
         try:
             self.monitor.process(frame, detection_record=record)
+            self.line_control.session = self.monitor.session
+            self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ''
         except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
+            self.line_control.interrupt('视觉推理失败，连续触发计数已清除')
             self.monitor.capture_error = str(exc)
             self.monitor.alerts.interrupt()
             raise RuntimeError(str(exc)) from exc
@@ -366,6 +375,7 @@ class Workstation:
         result = {
             "session": m.session, "running": self.running, "source": m.source,
             "maintenance_busy": self.maintenance_busy,
+            "line_control": self.line_control.snapshot(),
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
             "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,

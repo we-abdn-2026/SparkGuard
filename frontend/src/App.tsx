@@ -254,7 +254,7 @@ export default function App({
             运行与使用说明
           </button>
           <div className="sidebar-version">
-            <span>本地工作台</span>
+            <span>{remoteMode ? "远程访问 · 独立边缘" : "本地工作台"}</span>
           </div>
         </div>
       </aside>
@@ -286,8 +286,8 @@ export default function App({
               {offline
                 ? "服务离线"
                 : !state
-                  ? "正在连接本地服务"
-                  : "本地服务已连接"}
+                  ? "正在连接工位服务"
+                  : "工位服务已连接"}
             </span>
             <span className="topbar-divider" />
             <button
@@ -310,7 +310,7 @@ export default function App({
           {offline && (
             <div role="alert" className="notice danger">
               <AlertTriangle size={16} />
-              无法连接本地服务，当前数据显示可能已过期。{offline}
+              无法连接工位服务，当前数据显示可能已过期。{offline}
             </div>
           )}
           {error && (
