@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 import time
+import json
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -541,7 +542,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
                         headers={'Content-Disposition': 'attachment; filename="spark-model-diagnostics.json"'})
 
     @app.post('/api/model/{action}')
-    def model_operation(action: Literal['check', 'start', 'stop', 'restart'], request: Request):
+    def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare'], request: Request):
         station(request).models.launch(action)
         return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
 

@@ -202,6 +202,23 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           </p>
         </Panel>
         <Panel title="部署与设备">
+          <button
+            disabled={busy || dirty || !m.runtime_plan.prepare_supported}
+            onClick={() => run("prepare")}
+          >
+            下载并准备模型
+          </button>
+          {m.progress && (
+            <p role="status">
+              {m.progress.phase}
+              {m.progress.total_bytes
+                ? ` · ${Math.round(((m.progress.completed_bytes || 0) / m.progress.total_bytes) * 100)}%`
+                : ""}
+            </p>
+          )}
+          <p className="muted small">
+            使用固定版本官方文件，下载可续传；完成后点击启动。不会覆盖损坏的已有文件。
+          </p>
           <dl className="fact-list">
             <div>
               <dt>工作台所在设备</dt>

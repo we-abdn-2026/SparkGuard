@@ -6,7 +6,7 @@ import tarfile
 
 import pytest
 
-from scripts.install_model_runtime import unpack
+from src.llm.preparation import unpack
 from src.llm import deployment
 from src.llm.deployment import preflight
 

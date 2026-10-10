@@ -243,6 +243,7 @@ export interface RuntimePlan {
   architecture: string;
   label: string;
   start_supported: boolean;
+  prepare_supported: boolean;
   source: "project_pinned" | "system" | "explicit";
   candidate: string | null;
   pinned_version: string | null;

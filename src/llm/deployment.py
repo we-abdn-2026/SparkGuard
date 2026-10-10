@@ -17,19 +17,33 @@ ROOT = Path(__file__).resolve().parents[2]
 MIN_OLLAMA_VERSION = (0, 34, 1)
 
 
+def host_runtime_manifest():
+    system, architecture = platform.system(), platform.machine().lower()
+    normalized = 'arm64' if architecture in ('arm64', 'aarch64') else 'amd64' if architecture in ('amd64','x86_64') else None
+    if system == 'Darwin' and normalized == 'arm64':
+        return json.loads((ROOT/'models/runtime-macos.json').read_bytes())
+    path = ROOT/'models/runtime-platforms.json'
+    return json.loads(path.read_bytes()).get(f'{system}-{normalized}') if path.is_file() else None
+
+
+def runtime_directory(manifest):
+    suffix = '' if manifest['platform'] == 'Darwin' else f'-{manifest["platform"].lower()}-{manifest["architecture"]}'
+    return ROOT/'runtime'/f'ollama-{manifest["version"]}{suffix}'
+
+
 def runtime_plan(explicit=None):
     """Describe host capabilities and preparation; never claim installation verification."""
     system, architecture = platform.system(), platform.machine()
     normalized = architecture.lower()
     supported = system in ('Darwin', 'Windows', 'Linux') and normalized in ('arm64', 'aarch64', 'amd64', 'x86_64')
-    pinned = system == 'Darwin' and normalized in ('arm64', 'aarch64') and not explicit
+    manifest = host_runtime_manifest()
+    pinned = not explicit and manifest is not None and (system == 'Darwin' or runtime_directory(manifest).is_dir())
     candidate = str(Path(explicit).expanduser().resolve()) if explicit else None
     commands = []
     version = None
     if pinned:
-        manifest = json.loads((ROOT / 'models/runtime-macos.json').read_bytes())
         version = manifest['version']
-        candidate = str(ROOT / 'runtime' / f'ollama-{version}' / 'ollama')
+        candidate = str(runtime_directory(manifest) / ('ollama.exe' if system == 'Windows' else 'ollama'))
         commands = ['python scripts/install_model_runtime.py']
     elif not explicit and supported:
         candidate = shutil.which('ollama')
@@ -41,7 +55,7 @@ def runtime_plan(explicit=None):
     slug = {'Darwin': 'mac', 'Windows': 'windows', 'Linux': 'linux'}.get(system)
     return {'system': system, 'architecture': architecture,
             'label': f'{"macOS" if system == "Darwin" else system} / {architecture}',
-            'start_supported': supported, 'source': 'project_pinned' if pinned else 'explicit' if explicit else 'system',
+            'start_supported': supported, 'prepare_supported': manifest is not None, 'source': 'project_pinned' if pinned else 'explicit' if explicit else 'system',
             'candidate': candidate, 'pinned_version': version, 'minimum_version': '.'.join(map(str, MIN_OLLAMA_VERSION)),
             'install_url': f'https://ollama.com/download/{slug}' if slug else None,
             'install_commands': commands,
@@ -75,8 +89,8 @@ def runtime_cli(explicit=None):
     if explicit:
         path = Path(explicit).expanduser().resolve()
     elif plan['source'] == 'project_pinned':
-        manifest = json.loads((ROOT/'models/runtime-macos.json').read_bytes())
-        directory = ROOT/'runtime'/f'ollama-{manifest["version"]}'
+        manifest = host_runtime_manifest()
+        directory = runtime_directory(manifest)
         receipt_path = directory/'installation.json'
         if receipt_path.is_file():
             receipt = json.loads(receipt_path.read_bytes())
@@ -96,7 +110,7 @@ def runtime_cli(explicit=None):
             path = (directory/receipt['cli']).resolve()
             if not path.is_relative_to(directory.resolve()): raise ValueError('Runtime CLI path escapes installation')
         else:
-            raise ValueError('Install pinned macOS runtime: python scripts/install_model_runtime.py')
+            raise ValueError('Install pinned runtime: python scripts/install_model_runtime.py')
     else:
         found = plan['candidate']
         if not found: raise ValueError('Install official Ollama or supply --ollama-exe')

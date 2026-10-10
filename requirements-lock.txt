@@ -111,3 +111,5 @@ uvicorn==0.54.0
     # via -r requirements.txt
 xlsxwriter==3.2.9
     # via python-pptx
+zstandard==0.25.0
+    # via -r requirements.txt

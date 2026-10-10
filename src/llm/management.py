@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from src.acquisition import write_json
 from .deployment import preflight, resource_snapshot, runtime_plan
 from .runtime import OwnedRuntime
+from .preparation import prepare_model
 from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
 
@@ -138,7 +139,7 @@ class ModelManager:
             with self.lock: self.operation = None
 
     def launch(self, action):
-        if action not in ('check', 'start', 'stop', 'restart'): raise ValueError('不支持的模型管理操作')
+        if action not in ('check', 'start', 'stop', 'restart', 'prepare'): raise ValueError('不支持的模型管理操作')
         with self.lock:
             self._require_idle()
             if action == 'start' and self.runtime.owned: raise RuntimeError('本应用的服务已启动')
@@ -149,6 +150,7 @@ class ModelManager:
                 raise ValueError('页面启动服务须使用 http://127.0.0.1:<端口>')
             self.operation, self.error = action, ''
             self.fault = None
+            self.progress = None
             self.cancel_event = threading.Event()
             self.revision += 1
             self.worker = threading.Thread(target=self._operate, args=(action,), name='model-operation', daemon=True)
@@ -160,7 +162,10 @@ class ModelManager:
                 self.runtime.close()
                 with self.lock: self.connected = False
             check_cancel(self.cancel_event)
-            if action == 'stop':
+            if action == 'prepare':
+                report = prepare_model('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event, self._set_progress)
+                with self.lock: self.deployment = report
+            elif action == 'stop':
                 self.runtime.close()
                 with self.lock:
                     self.connected = False
@@ -201,6 +206,9 @@ class ModelManager:
                     self.resident_checked_at = None
         finally:
             with self.lock: self.operation = None
+
+    def _set_progress(self, value):
+        with self.lock: self.progress = value
 
     def cancel_operation(self):
         with self.lock:
