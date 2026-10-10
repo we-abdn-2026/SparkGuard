@@ -97,3 +97,7 @@ npm run format:check --prefix frontend
 上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output artifacts/ui-workstation`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
 
 Spark-X2.5 官方模型采用 Apache-2.0 许可。项目代码与第三方代码、权重和数据的授权分别核验，详见[第三方说明](docs/third_party.md)。
+
+## 本机多工位演示
+
+无需第二台设备或容器，可通过 `python scripts/fleet_demo.py prepare` 准备独立双工位工作空间，再执行 `python scripts/fleet_demo.py start`。使用个人管理员账号访问 `http://127.0.0.1:8505`，按页面“部署与操作引导”完成连接、监测与留证。日常工作台和模型服务保持独立，详细参数与停止方式见[多工位部署](docs/remote-workstations.md#本机双工位演示)。

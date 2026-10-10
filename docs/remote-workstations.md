@@ -2,6 +2,24 @@
 
 集中入口登记独立边缘服务，以工位 ID 路由采集、模型、图像和证据请求。每个边缘服务保持单 worker、独立数据库及模型管理状态；集中入口不共享基线、不运行推理，也不接管远端进程。页面切换使用完整工位地址，草稿按工位隔离；关闭浏览器和离开工位页面不会停止边缘采集。
 
+## 本机双工位演示
+
+无需容器或第二台电脑，可使用独立账号、数据和受管进程准备两个合成工位与集中入口。先完成[依赖与前端准备](quickstart.md)，然后执行：
+
+```sh
+python scripts/fleet_demo.py prepare
+python scripts/fleet_demo.py start
+python scripts/fleet_demo.py status
+python scripts/fleet_demo.py restart
+python scripts/fleet_demo.py stop
+```
+
+首次准备交互输入管理员密码（至少 12 字符），账号为 `admin`；自动化可用受保护的 `--password-file`，密码不进入命令行或输出。默认集中入口 `http://127.0.0.1:8505`，边缘为 8506／8507；日常 8501／11435 不受影响。默认目录 `runtime/fleet-demo`，已存在时拒绝覆盖；`--directory` 可选择新工作空间，首次准备的 `--ports EDGE_A EDGE_B GATEWAY` 可修改端口。之后读取已保存的端口，不能用启动参数偷偷切换。
+
+入口在启动前检查所有受管身份和端口。重复启动复用相同控制器，部分启动失败仅尝试关闭本次创建的控制器；停止先集中入口再边缘，证据保留。历史 PID 或占用端口不授权接管。演示模型端口为 11436／11437，不自动启动或恢复模型；合成监测无需模型。POSIX 目录／凭据采用 0700／0600，Windows 需部署账号设置目录 ACL。
+
+登录后打开“部署与操作引导”，按连接工位、工位内采集准备与基线、异常复核和人工留证操作。引导只读取实际工位状态，不代替连接核验、不采样、不自动启用控制。
+
 ## 容器演示
 
 在项目根目录执行：
@@ -16,6 +34,8 @@ docker compose -f deploy/compose.yaml up --build -d
 可通过 `SPARK_FLEET_PORT` 改集中入口端口。停止使用 `docker compose -f deploy/compose.yaml down`，保留数据卷；不要为日常停止加入 `-v`。
 
 ## 部署到多台设备
+
+启动前可先用 `scripts/check_remote_deployment.py edge` 或 `fleet`，传入对应 `--port`、`--origin`、`--token-file` 及集中入口的 `--config`、可选 `--fleet-db`／`--accounts`。检查只读取配置、凭据、既有登记与账号库，核对本机端口和前端构建，不创建账号或启动服务；失败不会输出密钥。检查通过不代表远端网络、TLS 或模型就绪，发布登记仍需实时身份预检。
 
 在每台边缘电脑安装项目依赖、构建前端，准备各自的访问密钥并启动：
 

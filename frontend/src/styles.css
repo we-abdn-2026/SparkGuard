@@ -3122,3 +3122,36 @@ input[type="range"] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.fleet-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 18px;
+}
+.fleet-guide-steps article {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.fleet-guide-steps h3 {
+  margin: 12px 0;
+}
+.fleet-guide-steps p {
+  line-height: 1.7;
+  color: var(--muted);
+}
+.fleet-guide .notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fleet-guide .notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+@media (max-width: 800px) {
+  .fleet-guide-steps {
+    grid-template-columns: 1fr;
+  }
+}
