@@ -8,7 +8,7 @@
 
 ![监测工作台：合成图像上的软件失焦演示](artifacts/delivery-ui/monitor.png)
 
-[安装与启动](docs/quickstart.md) · [操作手册](docs/workflow.md) · [界面截图](docs/screenshots.md) · [开发计划](ROADMAP.md)
+[安装与启动](docs/quickstart.md) · [操作手册](docs/workflow.md) · [监测界面](#监测界面) · [开发计划](ROADMAP.md)
 
 ## 功能
 
@@ -61,6 +61,10 @@ python scripts/prepare_workstation.py
 
 同一入口支持 `status`、`restart` 和 `stop`，端口占用时明确失败，不接管未知服务。离线准备、独立演示目录与前台调试见[安装说明](docs/quickstart.md)。
 
+## 监测界面
+
+README 首图展示合成样本上的软件失焦；[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)及[采集来源清单](artifacts/delivery-ui/report.json)供查看。截图用于界面说明，不作为检测效果证据。
+
 ## 本地运行边界
 
 部署状态、系统架构和资源来自运行 Python 后端的电脑；模型配置、实时连接状态与最近自检分别显示。用户可在“本地模型”页下载准备、启动并验证官方模型，管理运行策略与视觉版本。工作台仅启停自己创建的服务，外部服务只读连接。
@@ -71,7 +75,7 @@ python scripts/prepare_workstation.py
 
 | 主题 | 文档 |
 | --- | --- |
-| 安装与使用 | [安装、后台启停与离线准备](docs/quickstart.md) · [操作手册](docs/workflow.md) · [工作台截图](docs/screenshots.md) |
+| 安装与使用 | [安装、后台启停与离线准备](docs/quickstart.md) · [操作手册](docs/workflow.md) · [监测界面](#监测界面) |
 | 采集与数据 | [预检与留存](docs/acquisition.md) · [固定回放](docs/datasets.md) · [跨批次编排](docs/composition.md) |
 | 监测与检测 | [基线与告警](docs/reliability.md) · [上游质检结果](docs/inspection-results.md) · [PaDiM 检测](docs/visual-detector.md) · [视觉接入](docs/vision-validation.md) |
 | 部署与维护 | [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
