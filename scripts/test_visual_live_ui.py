@@ -36,7 +36,7 @@ def main():
         page = browser.new_page(viewport={'width':1440, 'height':1100})
         errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/#settings')
-        page.get_by_role('tab', name='采集与演示', exact=True).click()
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Dedicated workstation required'
         assert page.request.post(args.url + '/api/capture', data={'action':'pause'}).ok
         page.get_by_label('采集源', exact=True).select_option('video')

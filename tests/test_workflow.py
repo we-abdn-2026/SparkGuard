@@ -11,6 +11,8 @@ def test_workflow_is_read_only_and_tracks_durable_actions(tmp_path):
         assert station.monitor.store.count(station.monitor.session) == before
         assert guide['source'] == 'synthetic'
         steps = {s['id']: s for s in guide['steps']}
+        assert steps['source']['page'] == 'settings/capture'
+        assert steps['export']['page'] == 'settings/maintenance'
         assert steps['baseline']['status'] == 'ready'
         assert steps['model']['status'] == 'optional'
         assert steps['human']['status'] == 'needed'

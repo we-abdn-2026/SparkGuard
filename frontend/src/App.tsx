@@ -33,13 +33,14 @@ const pages = [
   { id: "baseline", name: "基线与漂移", sub: "Baseline", icon: Layers },
   { id: "evaluation", name: "回放评估", sub: "Evaluation", icon: BarChart3 },
   { id: "models", name: "本地模型", sub: "Models", icon: Cpu },
-  { id: "settings", name: "设置与演示", sub: "Settings", icon: Settings2 },
+  { id: "settings", name: "采集与维护", sub: "Workspace", icon: Settings2 },
 ];
 export default function App() {
   const initial = location.hash.slice(1);
-  const [page, setPage] = useState(
-    pages.some((p) => p.id === initial) ? initial : "monitor",
+  const [route, setRoute] = useState(
+    pages.some((p) => p.id === initial.split("/")[0]) ? initial : "monitor",
   );
+  const page = route.split("/")[0];
   const [state, setState] = useState<State | null>(null),
     [incidents, setIncidents] = useState<Incident[]>([]);
   const [offline, setOffline] = useState(""),
@@ -106,7 +107,11 @@ export default function App() {
   useEffect(() => {
     const listener = () => {
       const id = location.hash.slice(1);
-      if (pages.some((p) => p.id === id)) setPage(id);
+      if (pages.some((p) => p.id === id.split("/")[0])) {
+        setRoute(id);
+        setMenu(false);
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
     };
     addEventListener("hashchange", listener);
     return () => removeEventListener("hashchange", listener);
@@ -119,7 +124,7 @@ export default function App() {
   }, [toast]);
   const navigate = (id: string) => {
     location.hash = id;
-    setPage(id);
+    setRoute(id);
     setMenu(false);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
@@ -217,7 +222,10 @@ export default function App() {
             </span>
             <ArrowUpRight size={14} />
           </div>
-          <button className="help-link" onClick={() => navigate("settings")}>
+          <button
+            className="help-link"
+            onClick={() => navigate("settings/guide")}
+          >
             <CircleHelp size={16} />
             运行与使用说明
           </button>
@@ -332,7 +340,12 @@ export default function App() {
               {page === "evaluation" && <EvaluationPage state={state} />}
               {page === "models" && <ModelPage state={state} act={act} />}
               {page === "settings" && (
-                <SettingsPage state={state} act={act} navigate={navigate} />
+                <SettingsPage
+                  state={state}
+                  act={act}
+                  navigate={navigate}
+                  requestedSection={route.split("/")[1]}
+                />
               )}
             </>
           )}

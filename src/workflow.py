@@ -24,7 +24,7 @@ def operating_workflow(station):
     has_assessment = bool(counts.get('incident_assessment'))
     available = model['connected'] and not model['stale']
     steps = [
-        {'id': 'source', 'title': '准备数据与取景', 'page': 'settings',
+        {'id': 'source', 'title': '准备数据与取景', 'page': 'settings/capture',
          'status': 'blocked' if error else 'ready',
          'detail': error or ('当前为合成演示；可直接体验流程。实际采集请先预检取景。' if source == 'synthetic' else '采集源已连接；确认取景与正常工况后建立基线。')},
         {'id': 'baseline', 'title': '确认参考基线', 'page': 'baseline',

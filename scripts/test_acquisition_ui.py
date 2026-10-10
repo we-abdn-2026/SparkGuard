@@ -28,7 +28,7 @@ def main():
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/#settings')
-        page.get_by_role('tab', name='采集与演示', exact=True).click()
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         assert page.request.post(args.url + '/api/capture', data={'action': 'pause'}).ok
         assert page.request.delete(args.url + '/api/baseline').ok
@@ -83,7 +83,7 @@ def main():
         assert second_id != dataset_id
         assert page.request.get(args.url + '/api/datasets/' + dataset_id).json() == original
         page.reload()
-        page.get_by_role('tab', name='采集与演示', exact=True).click()
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         panel.get_by_label('留存批次', exact=True).select_option(batch_id)
         expect(panel.get_by_test_id('capture-counts')).to_contain_text('共 11/500')
         expect(panel.get_by_label('独立缺陷标签', exact=True)).to_have_value('defect')
@@ -98,7 +98,7 @@ def main():
         page.get_by_label('已导入数据集', exact=True).select_option(second_id)
         page.get_by_role('button', name='建立回放', exact=True).click()
         expect(page.get_by_test_id('replay-progress')).to_contain_text('0/1')
-        page.get_by_role('tab', name='采集与演示', exact=True).click()
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         expect(panel.get_by_role('button', name='采集预览帧', exact=True)).to_be_disabled()
         page.get_by_role('tab', name='样本与回放', exact=True).click()
         page.get_by_role('button', name='回放下一帧', exact=True).click()
@@ -108,7 +108,7 @@ def main():
         assert page.request.post(args.url + '/api/source', data={'mode': 'synthetic'}).ok
         page.set_viewport_size({'width': 1440, 'height': 1100})
         page.reload()
-        page.get_by_role('tab', name='采集与演示', exact=True).click()
+        page.get_by_role('tab', name='采集准备', exact=True).click()
         panel.get_by_label('留存批次', exact=True).select_option(batch_id)
         with tempfile.TemporaryDirectory(prefix='spark-acquisition-ui-') as temporary:
             video = Path(temporary) / 'dark.avi'

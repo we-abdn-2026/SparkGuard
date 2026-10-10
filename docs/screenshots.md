@@ -8,12 +8,12 @@
 
 | 页面 | 查看内容 | 截图 |
 | --- | --- | --- |
-| 监测工作台 | 明确标记的软件失焦、当前图像与参考图像、指标和观测状态 | [桌面](../artifacts/delivery-ui/monitor.png) · [窄屏](../artifacts/delivery-ui/monitor-mobile.png) |
+| 监测工作台 | 当前采样对照及历史帧测量、留存图像与事件联动 | [当前采样](../artifacts/delivery-ui/monitor.png) · [窄屏](../artifacts/delivery-ui/monitor-mobile.png) · [历史帧](../artifacts/delivery-ui/monitor-selected-desktop.png) · [历史帧窄屏](../artifacts/delivery-ui/monitor-selected-mobile.png) |
 | 事件复核 | 冻结图像、测量事实、事件队列与人工核验入口 | [桌面](../artifacts/delivery-ui/review.png) |
 | 基线与漂移 | 基线信息、指标分布与变化分析 | [桌面](../artifacts/delivery-ui/baseline-desktop.png) |
 | 回放评估 | 尚未建立回放时的空状态与操作入口 | [桌面](../artifacts/delivery-ui/evaluation-desktop.png) |
-| 本地模型 | 独立的部署、连接、驻留、自检和维护状态 | [桌面](../artifacts/delivery-ui/models-desktop.png) |
-| 设置与演示 | 四个任务分区与六步操作引导 | [桌面](../artifacts/delivery-ui/settings-操作引导-desktop.png) · [窄屏](../artifacts/delivery-ui/settings-操作引导-mobile.png) |
+| 本地模型 | 四个任务分区、候选资产与独立本机设备概览 | [日常运行](../artifacts/delivery-ui/models-desktop.png) · [模型部署](../artifacts/delivery-ui/models-模型部署-desktop.png) · [维护诊断](../artifacts/delivery-ui/models-维护诊断-desktop.png) · [维护窄屏](../artifacts/delivery-ui/models-维护诊断-mobile.png) |
+| 采集与维护 | 采集预览、样本回放、证据维护及六步引导 | [引导](../artifacts/delivery-ui/settings-操作引导-desktop.png) · [引导窄屏](../artifacts/delivery-ui/settings-操作引导-mobile.png) · [采集预览](../artifacts/delivery-ui/settings-采集预览-desktop.png) · [采集窄屏](../artifacts/delivery-ui/settings-采集预览-mobile.png) · [样本与回放](../artifacts/delivery-ui/settings-样本与回放-desktop.png) · [证据维护](../artifacts/delivery-ui/settings-证据与维护-desktop.png) |
 
 ## 监测与复核
 
@@ -32,6 +32,8 @@ npm run build --prefix frontend
 python scripts/test_delivery_ui.py --output artifacts/ui-workstation
 ```
 
-脚本需要本机 Chrome，创建独立数据库、随机端口和受管服务，检查流程、下载、草稿、失败重试、键盘操作及六页布局。完成后正常关闭服务，不操作日常工作空间。输出目录必须不存在，原截图不会被覆盖。
+脚本需要本机 Chrome，创建独立数据库、随机端口和受管服务，检查流程、下载、草稿、失败重试、键盘操作及六页布局。完成后正常关闭服务，不操作日常工作空间。文字边界、模型全部分区及展开后的采集／编排也会检查；横向表格另测键盘滚动。输出目录必须不存在，原截图不会被覆盖。
 
 更新时选择与文档有关的 PNG，核对前端输入及截图摘要并实际查看代表图像，再更新清单与索引。运行凭据、数据库和会话导出不纳入截图目录；旧 Windows 界面和模型基准继续作为历史记录保留。
+
+完整操作回归可使用 `python scripts/test_workstation_ui.py --output artifacts/ui-regression`；每个流程独立创建合成数据库和随机端口。可用 `--suite workflow|acquisition|datasets|composition|evaluation` 单独复测失败模块，不重复消耗已有证据。

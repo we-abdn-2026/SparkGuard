@@ -216,7 +216,7 @@ export function AcquisitionPanel({
                     maxLength={200}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="工位 A · 批次 2026-10-09"
+                    placeholder="例如：工位 A · 本次参考批次"
                   />
                 </label>
                 <label>

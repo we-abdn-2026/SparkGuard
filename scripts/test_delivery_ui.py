@@ -25,7 +25,7 @@ def assert_panel_text_insets(page, context):
         const errors = [];
         while (walker.nextNode()) {
             const text = walker.currentNode;
-            if (!text.textContent.trim() || text.parentElement.closest('pre, svg, [hidden]')) continue;
+            if (!text.textContent.trim() || text.parentElement.closest('pre, svg, [hidden], .table-scroll, .evaluation-table-wrap')) continue;
             const range = document.createRange(); range.selectNodeContents(text);
             for (const r of range.getClientRects()) {
                 if (r.width && (r.left-box.left < 12 || box.right-r.right < 12)) {
@@ -92,16 +92,39 @@ def main():
                 page.get_by_role('button', name='重试引导', exact=True).click()
                 expect(guide.get_by_role('list', name='完整操作流程')).to_be_visible()
                 checks.append('Guide failure visible and retry recovers')
-                page.get_by_role('tab', name='采集与演示', exact=True).click()
+                page.get_by_role('tab', name='采集准备', exact=True).click()
                 page.get_by_label('新批次名称', exact=True).fill('分区切换保留草稿')
                 page.get_by_role('tab', name='样本与回放', exact=True).click()
                 expect(page.get_by_role('heading', name='样本管理与回放', exact=True)).to_be_visible()
-                page.get_by_role('tab', name='采集与演示', exact=True).click()
+                page.get_by_role('tab', name='采集准备', exact=True).click()
                 expect(page.get_by_label('新批次名称', exact=True)).to_have_value('分区切换保留草稿')
-                page.get_by_role('tab', name='采集与演示', exact=True).focus()
+                page.get_by_role('tab', name='采集准备', exact=True).focus()
                 page.keyboard.press('ArrowRight')
                 expect(page.get_by_role('tab', name='样本与回放', exact=True)).to_be_focused()
                 expect(page.get_by_role('tab', name='样本与回放', exact=True)).to_have_attribute('aria-selected', 'true')
+                assert page.url.endswith('#settings/data')
+                page.go_back()
+                expect(page.get_by_role('tab',name='采集准备',exact=True)).to_have_attribute('aria-selected','true')
+                expect(page.get_by_label('新批次名称',exact=True)).to_have_value('分区切换保留草稿')
+                page.go_forward()
+                expect(page.get_by_role('tab',name='样本与回放',exact=True)).to_have_attribute('aria-selected','true')
+                page.reload()
+                expect(page.get_by_role('heading',name='样本管理与回放',exact=True)).to_be_visible()
+                page.goto(url+'/#evaluation')
+                page.get_by_role('link',name='进入样本管理',exact=True).click()
+                expect(page.get_by_role('tab',name='样本与回放',exact=True)).to_have_attribute('aria-selected','true')
+                assert page.url.endswith('#settings/data')
+                page.goto(url+'/#settings/guide')
+                guide.get_by_role('button',name='前往准备数据与取景',exact=True).click()
+                expect(page.get_by_role('tab',name='采集准备',exact=True)).to_have_attribute('aria-selected','true')
+                page.locator('summary').filter(has_text='软件扰动演示').click()
+                page.get_by_label('演示场景',exact=True).select_option('focus_change')
+                page.get_by_role('tab',name='样本与回放',exact=True).click()
+                page.get_by_role('tab',name='采集准备',exact=True).click()
+                expect(page.get_by_label('演示场景',exact=True)).to_have_value('focus_change')
+                page.get_by_label('演示场景',exact=True).select_option('none')
+                page.locator('summary').filter(has_text='软件扰动演示').click()
+                checks.append('Explicit section routes survive reload/back/forward; evaluation and guide open their intended tasks; demo draft retained without applying changes')
                 checks.append('Settings tabs retain form draft and support keyboard selection')
                 page.goto(url+'/#monitor')
                 page.get_by_label('趋势显示窗口').select_option('30')
@@ -143,6 +166,12 @@ def main():
                 assert_panel_text_insets(page, 'selected frame')
                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
                 page.screenshot(path=str(args.output/'monitor-selected-desktop.png'),full_page=True,animations='disabled')
+                page.set_viewport_size({'width':390,'height':1000})
+                assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
+                assert_panel_text_insets(page, 'selected frame mobile')
+                page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                page.screenshot(path=str(args.output/'monitor-selected-mobile.png'),full_page=True,animations='disabled')
+                page.set_viewport_size({'width':1440,'height':1000})
                 page.get_by_role('button',name='进入事件复核',exact=True).click()
                 expect(page.get_by_role('heading',name='测量事实',exact=True)).to_be_visible()
                 page.goto(url+'/#monitor')
@@ -170,12 +199,24 @@ def main():
                 for width, size in [(1440, 'desktop'), (390, 'mobile')]:
                     page.set_viewport_size({'width': width, 'height': 1000})
                     for route, title in [('monitor', '监测工作台'), ('review', '事件复核'), ('baseline', '基线与漂移'),
-                                         ('evaluation', '回放评估'), ('models', '本地模型'), ('settings', '设置与演示')]:
+                                         ('evaluation', '回放评估'), ('models', '本地模型'), ('settings', '采集与维护')]:
                         page.goto(url+'/#'+route)
                         expect(page.get_by_role('heading', name=title, exact=True)).to_be_visible()
                         page.wait_for_timeout(500)
                         page.evaluate('window.scrollTo(0,0)')
                         assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size, route)
+                        if route == 'evaluation':
+                            page.locator('summary').filter(has_text='复核实验与人工评分').click()
+                            expect(page.get_by_role('heading',name='模型复核评估',exact=True)).to_be_visible()
+                            assert_panel_text_insets(page, (size,'expanded review experiment'))
+                            page.locator('summary').filter(has_text='复核实验与人工评分').click()
+                        if route == 'baseline' and size == 'mobile':
+                            table = page.get_by_role('region',name='基线与最新测量对照表',exact=True)
+                            expect(table).to_be_visible()
+                            assert table.evaluate('node => node.scrollWidth > node.clientWidth')
+                            table.focus(); page.keyboard.press('ArrowRight'); page.wait_for_timeout(300)
+                            assert table.evaluate('node => node.scrollLeft > 0')
+                            table.evaluate('node => node.scrollLeft = 0')
                         if route == 'models':
                             expect(page.get_by_role('button',name='重启服务',exact=True)).to_be_disabled()
                             expect(page.get_by_role('button',name='停止本地服务',exact=True)).to_be_disabled()
@@ -224,15 +265,31 @@ def main():
                             expect(page.get_by_label('模型名称',exact=True)).to_have_value('spark-drift:4b-q4')
                             expect(page.get_by_role('button',name='启动本地服务',exact=True)).to_be_disabled()
                             page.get_by_label('模型名称',exact=True).select_option('spark-drift:1.7b-q4')
+                        assert_panel_text_insets(page, (size,route))
                         page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
                         page.screenshot(path=str(args.output/f'{route}-{size}.png'), full_page=True, animations='disabled')
                         if route == 'settings':
-                            for tab in ['操作引导','采集与演示','样本与回放','证据与维护']:
+                            for tab in ['操作引导','采集准备','样本与回放','证据与维护']:
                                 page.get_by_role('tab', name=tab, exact=True).click()
                                 page.wait_for_timeout(300)
+                                assert_panel_text_insets(page, (size,tab))
                                 page.evaluate('window.scrollTo(0,0)')
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,tab)
                                 page.screenshot(path=str(args.output/f'settings-{tab}-{size}.png'), full_page=True, animations='disabled')
+                                if tab == '采集准备':
+                                    page.get_by_role('button',name='采集预览帧',exact=True).click()
+                                    expect(page.get_by_role('button',name='放大取景预览',exact=True)).to_be_visible()
+                                    page.locator('summary').filter(has_text='软件扰动演示').click()
+                                    assert_panel_text_insets(page, (size,'expanded demo'))
+                                    page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
+                                    page.screenshot(path=str(args.output/f'settings-采集预览-{size}.png'),full_page=True,animations='disabled')
+                                    page.locator('summary').filter(has_text='软件扰动演示').click()
+                                if tab == '样本与回放':
+                                    page.locator('.data-workspace > details > summary').click()
+                                    assert_panel_text_insets(page, (size,'expanded composition'))
+                                    page.screenshot(path=str(args.output/f'settings-数据编排-{size}.png'),full_page=True,animations='disabled')
+                                    page.locator('.data-workspace > details > summary').click()
+
                 page.set_viewport_size({'width': 1440, 'height': 1000})
                 def model_fixture(route, request):
                     response = route.fetch(); data = response.json()
@@ -263,7 +320,7 @@ def main():
                 checks.append('All model sections: direct text, disclosures, links and action rows have at least 16px panel insets at desktop/mobile widths')
                 checks.append('Display fixtures: busy progress and cancel remain visible across tabs; failure stays visible during deployment')
                 checks.append('Model task tabs preserve draft selection, separate configured and candidate identity, and keep unsafe service actions disabled')
-                checks.append('Six pages at desktop and 390px without document overflow')
+                checks.append('Six pages and all task sections at desktop and 390px: no document overflow and no panel text within 12px of the edge; preview/demo/composition inspected expanded')
                 checks.append('Model asset titles inset and aligned, cards separated, badges do not overlap, source disclosure works at both widths')
                 page.set_viewport_size({'width': 1440, 'height': 1000})
                 page.request.post(url+'/api/scenario', data={'scenario': 'focus_change', 'intensity': .8})

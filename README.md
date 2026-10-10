@@ -57,7 +57,7 @@ python scripts/prepare_workstation.py
 .venv\Scripts\python.exe scripts/workstation.py start
 ```
 
-浏览器打开 **http://127.0.0.1:8501**，从“设置与演示 → 操作引导”开始。默认进入合成演示，可直接完成基线、监测、人工记录与导出；模型复核为可选步骤。
+浏览器打开 **http://127.0.0.1:8501**，从“采集与维护 → 操作引导”开始。默认进入合成演示，可直接完成基线、监测、人工记录与导出；模型复核为可选步骤。
 
 同一入口支持 `status`、`restart` 和 `stop`，端口占用时明确失败，不接管未知服务。离线准备、独立演示目录与前台调试见[安装说明](docs/quickstart.md)。
 

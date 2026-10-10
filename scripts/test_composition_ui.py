@@ -37,6 +37,7 @@ def main():
                 assert response.ok
                 records.append(response.json())
             sources.append({'id':batch['id'],'samples':records})
+        page.locator('.data-workspace > details > summary').click()
         panel=page.locator('.composition-panel')
         expect(panel.get_by_role('heading',name='跨批次数据集编排',exact=True)).to_be_visible()
         panel.get_by_label('编排数据集名称',exact=True).fill('跨批次合成验收')

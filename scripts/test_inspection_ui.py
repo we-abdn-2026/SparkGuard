@@ -107,7 +107,7 @@ def main():
         page.wait_for_timeout(300)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         screenshot('monitor-mobile.png')
-        navigate('设置与演示')
+        navigate('采集与维护')
         expect(page.get_by_label('检测结果来源', exact=True)).to_have_value(result_id)
         page.route('**/api/inspection-results/' + result_id, lambda route: route.fulfill(
             status=400, content_type='application/json', body='{"detail":"读取测试：结果文件损坏"}'))

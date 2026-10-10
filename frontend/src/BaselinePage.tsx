@@ -119,7 +119,12 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </small>
             }
           >
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              role="region"
+              aria-label="基线与最新测量对照表"
+              tabIndex={0}
+            >
               <table className="comparison-table">
                 <thead>
                   <tr>
@@ -177,6 +182,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 </tbody>
               </table>
             </div>
+            <p className="table-scroll-hint">
+              左右滑动或聚焦表格后用方向键查看全部列。
+            </p>
             <p className="table-footnote">
               相对变化分母采用 max(基线均值, 1)。数值对照不等于统计显著性检验。
             </p>
