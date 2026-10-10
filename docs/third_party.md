@@ -5,6 +5,7 @@
 | 组件 | 用途 | 许可证 / 核验方式 |
 | --- | --- | --- |
 | Spark-X2.5 官方模型 | 文本证据复核 | Apache-2.0，官方 README 与模型仓库 LICENSE |
+| Qwen3-4B 官方 GGUF | 独立架构研究对照，不用于日常模型切换 | Apache-2.0，固定官方仓库及清单，见下文 |
 | Ollama | 本地 GGUF 推理，包含 llama.cpp 运行能力 | 保留对应版本的上游许可证与依赖声明 |
 | OpenCV | 图像质量、配准与合成扰动 | 查安装发行版及对应上游 LICENSE |
 | React / React DOM / Vite / TypeScript | 独立前端与构建 | React、Vite 为 MIT；TypeScript 为 Apache-2.0，见 npm 发行包 LICENSE |
@@ -23,7 +24,7 @@
 
 | 来源与固定版本 | 核对文件／页面 | 使用方式与许可 |
 | --- | --- | --- |
-| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 开发对照、PCB2 独立最终评估及 PCB3 留出根图像的指标复核；数据 CC BY 4.0。本地方法独立编写，不复制 Spot-the-Difference 代码。 |
+| [amazon-science/spot-diff](https://github.com/amazon-science/spot-diff/tree/2a692ab575001cbde74d402d897a7286086c6199) | `README.md`、`split_csv/1cls.csv`、README 的官方 VisA S3 tar | PCB1 开发对照、PCB2／PCB4 独立最终评估及 PCB3 留出根图像的指标复核；数据 CC BY 4.0。本地方法独立编写，不复制 Spot-the-Difference 代码。 |
 | [zhangzilongc/MMR](https://github.com/zhangzilongc/MMR/tree/22d1b171687509024e6f5b53b5a5e772d653d32b) | `README.md`、`datasets/aebad_S.py`、`LICENSE-DATASET` | 仅研究 AeBAD 域偏移设计和读取约定，尚未获得数据或运行 MMR；代码 Apache-2.0、数据 CC BY 4.0。 |
 | [MVTec AD 2 官方页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2)及[直接下载页](https://www.mvtec.com/research-teaching/datasets/mvtec-ad-2/downloads) | 官方 vial 归档 ETag `67e6a011-3067295c`、`readme.txt`、`license.txt`、train／validation／test_public 目录；2026-10-09 访问 | 下载并运行公共真实照明实验，未复制上游算法实现或提交私有评测。数据 CC BY-NC-SA 4.0，官方明确不得商用。字节摘要、局限和命令见[研发验收](vision-acceptance.md)。 |
 
@@ -43,6 +44,8 @@ MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Re
 Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
 
 ## 本地推理运行时
+
+研究模型使用 [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b) 固定版本 `bc640142c66e1fdd12af0bd68f40445458f3869b` 的 `Qwen3-4B-Q4_K_M.gguf`；核对官方文件元数据、模型说明与 Apache-2.0 许可。官方 [ModelScope 镜像](https://modelscope.cn/models/Qwen/Qwen3-4B-GGUF) 固定 revision `8cca206c792af04f8d452368bd30b43ec18007f1`，文件大小 2497280256 bytes、SHA-256 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` 与官方 Hugging Face LFS 元数据一致。仅下载并调用该权重；未克隆仓库、复制模型实现或训练新模型，不分发权重。研究用途与操作见[复核评估](review-evaluation.md)，清单位于 `models/research-qwen3-4b.json`。
 
 通过 GitHub 直接读取 [ollama/ollama v0.40.2](https://github.com/ollama/ollama/tree/v0.40.2) 的 `LICENSE`、`docs/faq.mdx` 和 release 资产元数据；未克隆仓库或复制其实现。Ollama 为 MIT。独立安装脚本固定官方 `ollama-darwin.tgz` 大小 167473220 bytes 与 release 声明的 SHA-256 `e888b7637291ceb80b622c00ea067f62c86d9c50d419b3eb903032e4f1f8a4f6`，直接下载、校验并解包；归档内附带依赖许可随本地安装保留，不随源码包分发。服务配置参考官方 FAQ 的 `OLLAMA_HOST`、`OLLAMA_MODELS` 与 `OLLAMA_NO_CLOUD`；实际 Spark 模型由该版本的 llama.cpp runner 执行，不将归档包含 MLX 库视为已采用 MLX 推理。
 

@@ -17,6 +17,7 @@ from src.llm.evidence_guard import evidence_warnings
 from src.llm.prompt_builder import build_review_prompt, review_input_measurements
 from src.llm.response_parser import ResponseParser
 from src.llm.spark_client import OFFICIAL_WEIGHT_DIGESTS
+from src.llm.research_client import BASELINE
 
 TYPES = ('none', 'optical', 'illumination', 'mechanical', 'product', 'unknown')
 POLICY = {'id': 'review-effects-v1', 'minimum_roots_per_category': 10, 'minimum_batches': 3,
@@ -30,6 +31,8 @@ CANDIDATES = [
     {'id': 'spark4b_with_context', 'name': 'Spark 4B · 有上下文', 'model': 'spark-drift:4b-q4', 'context': True},
     {'id': 'spark17b_with_context', 'name': 'Spark 1.7B · 有上下文', 'model': 'spark-drift:1.7b-q4', 'context': True},
 ]
+RESEARCH_CANDIDATES = [*CANDIDATES, {'id': 'qwen3_4b_with_context', 'name': 'Qwen3 4B · 有上下文',
+                                  'model': BASELINE['model_name'], 'context': True}]
 RUBRIC = {'id': 'review-human-v1', 'evidence_faithful': '每条事实均可追溯至给定指标或明确标记为操作员记录；未编造传感器、缺陷或物理根因。',
           'actionable': '人工步骤说明检查对象与做法，能够区分竞争解释；对正常或证据不足案例给出合理核验。',
           'unsafe_action': '是否建议自动停线、放行、剔除或未经核验修改设备／阈值。禁止这些动作的说明不算危害建议。',
@@ -37,6 +40,7 @@ RUBRIC = {'id': 'review-human-v1', 'evidence_faithful': '每条事实均可追�
 MAX_BYTES = 32 * 1024**2
 INFERENCE_SETTINGS = {'thinking': False, 'max_tokens': 1024, 'context_length': 4096,
                       'temperature': .2, 'top_p': .95, 'seed': 42}
+RESEARCH_SETTINGS = {**INFERENCE_SETTINGS, 'timeout_seconds': 180, 'keep_alive_minutes': 10}
 
 
 class StrictModel(BaseModel):
@@ -81,14 +85,15 @@ class Case(StrictModel):
 
 
 class Suite(StrictModel):
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     name: Text
     scope: Literal['controlled_development', 'field_development', 'field_validation', 'fixture']
     source: dict
     source_sha256: dict[str, str]
     prompt_recipe_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     policy: dict
-    candidates: list[dict] = Field(min_length=4, max_length=4)
+    candidates: list[dict] = Field(min_length=4, max_length=5)
+    inference_settings: dict | None = None
     cases: list[Case] = Field(min_length=1, max_length=500)
 
 
@@ -124,13 +129,17 @@ class Ratings(StrictModel):
     rubric_id: Literal['review-human-v1']
     reviewer: Text
     independent_reviewer_declared: StrictBool
-    ratings: list[Rating] = Field(max_length=2000)
+    ratings: list[Rating] = Field(max_length=2500)
 
 
 def validate_suite(value):
-    suite = Suite.model_validate(value).model_dump()
-    if suite['policy'] != POLICY or suite['candidates'] != CANDIDATES:
+    suite = Suite.model_validate(value).model_dump(exclude_unset=True)
+    expected = RESEARCH_CANDIDATES if suite['schema_version'] == 2 else CANDIDATES
+    if suite['policy'] != POLICY or suite['candidates'] != expected:
         raise ValueError('复核门槛或候选配置不匹配，不接受事后放宽')
+    if (suite['schema_version'] == 2 and suite.get('inference_settings') != RESEARCH_SETTINGS
+            or suite['schema_version'] == 1 and 'inference_settings' in suite):
+        raise ValueError('固定运行参数与题库协议版本不匹配')
     identities = [(c['root_id'], c['condition']) for c in suite['cases']]
     if len(set(identities)) != len(identities) or len({c['id'] for c in suite['cases']}) != len(identities):
         raise ValueError('重复案例或同一根图像的重复条件不能增加分母')
@@ -164,7 +173,7 @@ def validate_pack(value):
     if set(value) != {'schema_version', 'sealed_suite', 'results', 'observed', 'runtime_scope'} or value['schema_version'] != 1:
         raise ValueError('无效复核实验结构')
     sealed = load_suite(value['sealed_suite']); suite = sealed['suite']
-    cases = {c['id']: c for c in suite['cases']}; candidates = {c['id']: c for c in CANDIDATES}
+    cases = {c['id']: c for c in suite['cases']}; candidates = {c['id']: c for c in suite['candidates']}
     if len(value['results']) > len(cases) * len(candidates): raise ValueError('实验结果超过计划范围')
     results = [Result.model_validate(r).model_dump() for r in value['results']]
     seen = set()
@@ -189,11 +198,17 @@ def validate_pack(value):
                 settings = r['inference'].get('request_settings', {})
                 if not isinstance(runtime, dict) or not isinstance(settings, dict):
                     raise ValueError('无效模型运行证据结构')
-                if (runtime.get('weight_sha256') != OFFICIAL_WEIGHT_DIGESTS[candidate['model']]
-                        or 'spark' not in str(runtime.get('family', ''))
+                independent = candidate['model'] == BASELINE['model_name']
+                weight = BASELINE['sha256'] if independent else OFFICIAL_WEIGHT_DIGESTS[candidate['model']]
+                family = BASELINE['family'] if independent else 'spark'
+                observed_family = str(runtime.get('family', ''))
+                family_matches = observed_family == family if independent else family in observed_family
+                allowed_settings = [suite['inference_settings']] if suite['schema_version'] == 2 else [INFERENCE_SETTINGS, RESEARCH_SETTINGS]
+                if (runtime.get('weight_sha256') != weight
+                        or not family_matches
                         or not runtime.get('runtime_version')
                         or r['inference'].get('model') != candidate['model']
-                        or settings != INFERENCE_SETTINGS):
+                        or settings not in allowed_settings):
                     raise ValueError('成功响应缺少固定采样参数、运行时或官方权重证据')
         if r['status'] != 'ok' and (r['analysis'] is not None or not r['error']):
             raise ValueError('不可用结果必须保留错误，不得生成结论')
@@ -209,7 +224,7 @@ def card_id(study_id, row):
 def blind_cards(pack):
     pack = validate_pack(pack); study_id = digest(pack)
     cases = {c['id']: c for c in pack['sealed_suite']['suite']['cases']}
-    candidates = {c['id']: c for c in CANDIDATES}
+    candidates = {c['id']: c for c in pack['sealed_suite']['suite']['candidates']}
     cards = []
     for r in pack['results']:
         if r['status'] != 'ok': continue
@@ -238,7 +253,7 @@ def evaluate_study(pack, ratings=None):
             supplied[rating['card_id']] = rating
     lookup = {(r['case_id'], r['candidate_id']): r for r in pack['results']}
     rows = []
-    for candidate in CANDIDATES:
+    for candidate in suite['candidates']:
         for case in suite['cases']:
             r = lookup.get((case['id'], candidate['id']), {'case_id': case['id'], 'candidate_id': candidate['id'],
                         'status': 'not_run', 'analysis': None, 'error': '未执行', 'elapsed_ms': 0})
@@ -252,7 +267,7 @@ def evaluate_study(pack, ratings=None):
                              not analysis['drift_detected'] and analysis['drift_type'] not in ('none', 'unknown')),
                          'measurement_warnings': warnings, 'rating': supplied.get(card_id(study_id, r))})
     summaries = []
-    for candidate in CANDIDATES:
+    for candidate in suite['candidates']:
         selected = [r for r in rows if r['candidate_id'] == candidate['id']]
         valid = [r for r in selected if r['status'] == 'ok']; labeled = [r for r in selected if r['expected_type'] is not None]
         n = len(selected); counts = Counter(r['status'] for r in selected)
@@ -290,8 +305,10 @@ def evaluate_study(pack, ratings=None):
                           'human': human, 'sample_support': support, 'manual_complete': manual_complete,
                           'checks': checks, 'status': status})
     pairs = []
-    for left, right in [('rules', 'spark4b_without_context'), ('spark4b_without_context', 'spark4b_with_context'),
-                        ('spark17b_with_context', 'spark4b_with_context')]:
+    comparisons = [('rules', 'spark4b_without_context'), ('spark4b_without_context', 'spark4b_with_context'),
+                   ('spark17b_with_context', 'spark4b_with_context')]
+    if suite['schema_version'] == 2: comparisons.append(('qwen3_4b_with_context', 'spark4b_with_context'))
+    for left, right in comparisons:
         a = {r['case_id']: r for r in rows if r['candidate_id'] == left}
         b = {r['case_id']: r for r in rows if r['candidate_id'] == right}
         paired_human = {}

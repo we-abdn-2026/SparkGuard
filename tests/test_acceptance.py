@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from src.acceptance import evaluate, wilson
-from src.inspection.methods import PatchMemory, normal_roi, score_map
+from src.inspection.methods import DensePatchMemory, PatchMemory, ShrinkagePaDiM, load_patch_memory, normal_roi, score_map
 
 
 def rows():
@@ -44,3 +44,33 @@ def test_patch_memory_matches_normal_patches_and_roi_rejects_empty_normal_refere
     heat = np.ones((224,224)); heat[0,0] = 10
     assert score_map(heat,mask) == 1 and score_map(heat) == 10
     with pytest.raises(ValueError, match='ROI'): normal_roi([np.zeros((480,640,3),np.uint8)])
+
+
+def test_shrinkage_stabilizes_underdetermined_correlated_features_and_roundtrips(tmp_path):
+    from src.inspection.padim import PaDiM
+    rng = np.random.default_rng(4)
+    signal = rng.normal(size=(12, 2, 2, 1)).astype(np.float32)
+    features = np.repeat(signal, 30, axis=-1)+rng.normal(0, .001, (12, 2, 2, 30))
+    raw = PaDiM(); raw.fit(features)
+    model = ShrinkagePaDiM(); model.fit(features)
+    assert np.linalg.cond(model.precision).max() < np.linalg.cond(raw.precision).min()
+    shifted = features[0]+2
+    assert model.predict(shifted)[0] > model.predict(model.mean)[0]
+    path = tmp_path/'statistics.npz'; model.save(path)
+    assert PaDiM.load(path).predict(shifted)[0] == pytest.approx(model.predict(shifted)[0])
+    with pytest.raises(ValueError): model.fit(features[:9])
+    features[0, 0, 0, 0] = np.nan
+    with pytest.raises(ValueError): model.fit(features)
+
+
+def test_dense_memory_uses_normal_scale_bounded_bank_and_validated_archive(tmp_path):
+    features = np.random.default_rng(1).normal(size=(10, 8, 8, 3)).astype(np.float32)
+    model = DensePatchMemory(); model.fit(features)
+    assert model.bank.shape == (4096, 3)
+    score = model.predict(features[0]+100)[0]
+    assert score > model.predict(features[0])[0]
+    path = tmp_path/'dense.npz'; model.save(path)
+    assert load_patch_memory(path, dense=True).predict(features[0]+100)[0] == pytest.approx(score)
+    with pytest.raises(ValueError, match='fields'): load_patch_memory(path)
+    np.savez_compressed(path, bank=model.bank, center=model.center, scale=np.zeros(3))
+    with pytest.raises(ValueError, match='scale'): load_patch_memory(path, dense=True)

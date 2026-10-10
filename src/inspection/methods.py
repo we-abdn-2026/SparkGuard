@@ -2,12 +2,33 @@
 
 import cv2
 import numpy as np
+from zipfile import ZipFile
 from scipy.ndimage import gaussian_filter
 from scipy.spatial.distance import cdist
 
 from src.inspection.padim import PaDiM
 
-METHODS = ('raw_padim', 'aligned_padim', 'aligned_roi_padim', 'raw_patch_memory', 'aligned_patch_memory')
+METHODS = ('raw_padim', 'aligned_padim', 'aligned_roi_padim', 'raw_patch_memory', 'aligned_patch_memory',
+           'raw_shrinkage_padim', 'aligned_shrinkage_padim', 'aligned_shrinkage_roi_padim')
+METHODS += ('raw_dense_patch_memory', 'aligned_dense_patch_memory', 'aligned_roi_dense_patch_memory')
+
+
+class ShrinkagePaDiM(PaDiM):
+    """Fixed 90% diagonal shrinkage for the small-normal-sample covariance regime.
+
+    The mean and feature extraction are unchanged. Shrinkage is fixed before
+    evaluation, not selected from defect labels, and the existing NPZ format applies.
+    """
+    def fit(self, embeddings):
+        embeddings = np.asarray(embeddings, dtype=np.float32)
+        if embeddings.ndim != 4 or len(embeddings) < 10 or not np.isfinite(embeddings).all():
+            raise ValueError('Shrinkage PaDiM requires at least ten finite normal embeddings')
+        self.mean = embeddings.mean(axis=0)
+        centered = embeddings-self.mean
+        covariance = np.einsum('nhwd,nhwe->hwde', centered, centered, optimize=True)/(len(embeddings)-1)
+        diagonal = np.eye(embeddings.shape[-1], dtype=np.float32)
+        covariance = .1*covariance + .9*covariance*diagonal + .01*diagonal
+        self.precision = np.linalg.inv(covariance)
 
 
 def normal_roi(frames):
@@ -61,10 +82,68 @@ class PatchMemory:
         return float(heat.max()), heat
 
 
+class DensePatchMemory(PatchMemory):
+    """28x28 normal-standardized patches; fixed random bank and bounded distance batches.
+
+    This is a research nearest-neighbour model, not a full PatchCore reproduction.
+    Channel scaling uses fit normals only; calibration and defects never enter the bank.
+    """
+    @staticmethod
+    def patches(embedding):
+        return np.stack([cv2.resize(embedding[:, :, c], (28, 28), interpolation=cv2.INTER_AREA)
+                         for c in range(embedding.shape[-1])], axis=-1)
+
+    def fit(self, embeddings):
+        embeddings = np.asarray(embeddings, dtype=np.float32)
+        if embeddings.ndim != 4 or len(embeddings) < 10 or not np.isfinite(embeddings).all():
+            raise ValueError('Dense memory requires at least ten finite normal embeddings')
+        patches = np.concatenate([self.patches(e).reshape(-1, e.shape[-1]) for e in embeddings])
+        self.center = patches.mean(axis=0)
+        self.scale = np.maximum(patches.std(axis=0), .01)
+        selected = np.random.default_rng(0).choice(len(patches), min(4096, len(patches)), replace=False)
+        self.bank = ((patches[selected]-self.center)/self.scale).astype(np.float32)
+
+    def predict(self, embedding):
+        if embedding.ndim != 3 or not np.isfinite(embedding).all() or embedding.shape[-1] != self.bank.shape[-1]:
+            raise ValueError('Dense memory feature mismatch')
+        patches = (self.patches(embedding).reshape(-1, embedding.shape[-1])-self.center)/self.scale
+        nearest = np.concatenate([cdist(patches[i:i+128], self.bank, 'euclidean').min(axis=1)
+                                  for i in range(0, len(patches), 128)])
+        heat = gaussian_filter(cv2.resize(nearest.reshape(28, 28), (224, 224)), sigma=2)
+        return float(heat.max()), heat
+
+    def save(self, path):
+        np.savez_compressed(path, bank=self.bank, center=self.center, scale=self.scale)
+
+
+def load_patch_memory(path, *, dense=False):
+    required = {'bank.npy', 'center.npy', 'scale.npy'} if dense else {'bank.npy'}
+    with ZipFile(path) as archive:
+        entries = archive.infolist()
+        if (len(entries) != len(required) or {e.filename for e in entries} != required
+                or sum(e.file_size for e in entries) > 2*1024**2):
+            raise ValueError('Patch bank expanded fields or resource limit')
+    with np.load(path, allow_pickle=False) as archive:
+        bank = archive['bank']
+        model = DensePatchMemory() if dense else PatchMemory()
+        if (bank.dtype != np.float32 or bank.ndim != 2 or not 1 <= len(bank) <= 4096
+                or not 1 <= bank.shape[1] <= 100 or not np.isfinite(bank).all()):
+            raise ValueError('Invalid frozen patch bank')
+        model.bank = bank
+        if dense:
+            model.center, model.scale = archive['center'], archive['scale']
+            if (model.center.shape != (bank.shape[1],) or model.scale.shape != model.center.shape
+                    or not np.isfinite(model.center).all() or not np.isfinite(model.scale).all()
+                    or (model.scale < .01).any()):
+                raise ValueError('Invalid frozen normal feature scale')
+    return model
+
+
 def model_for(method):
     if method not in METHODS:
         raise ValueError('Unknown fixed research method')
-    return PatchMemory() if 'patch_memory' in method else PaDiM()
+    if 'patch_memory' in method: return DensePatchMemory() if 'dense' in method else PatchMemory()
+    return ShrinkagePaDiM() if 'shrinkage' in method else PaDiM()
 
 
 def score_map(heat, mask=None):

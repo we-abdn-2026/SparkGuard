@@ -13,7 +13,6 @@ import sys
 import tempfile
 import time
 from importlib.metadata import version
-from zipfile import ZipFile
 
 import cv2
 import numpy as np
@@ -23,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 from src.acquisition import write_json
 from src.acceptance import POLICY, evaluate
 from src.inspection.alignment import PoseAligner
-from src.inspection.methods import METHODS, PatchMemory, score_map
+from src.inspection.methods import METHODS, load_patch_memory, score_map
 from src.inspection.padim import PaDiM, ResNetFeatures
 from scripts.compare_visual_methods import compare, implementation_digest
 from scripts.prepare_visa import REVISION, CSV_SHA256, URL, ETAG
@@ -210,15 +209,7 @@ def final(source, protocol, weights, features=None):
     if 'patch_memory' in method:
         if (frozen/'statistics.npz').stat().st_size > 5*1024**2:
             raise ValueError('Patch bank resource limit')
-        with ZipFile(frozen/'statistics.npz') as archive:
-            entries = archive.infolist()
-            if len(entries) != 1 or entries[0].filename != 'bank.npy' or entries[0].file_size > 2*1024**2:
-                raise ValueError('Patch bank expanded resource limit')
-        with np.load(frozen/'statistics.npz', allow_pickle=False) as archive:
-            bank = archive['bank']
-        if bank.ndim != 2 or not 1 <= len(bank) <= 4096 or not 1 <= bank.shape[1] <= 100 or not np.isfinite(bank).all():
-            raise ValueError('Invalid frozen patch bank')
-        model = PatchMemory(); model.bank = bank
+        model = load_patch_memory(frozen/'statistics.npz', dense='dense' in method)
     else:
         model = PaDiM.load(frozen/'statistics.npz')
     mask = cv2.imread(str(frozen/'roi.png'), cv2.IMREAD_GRAYSCALE) if 'roi' in method else None

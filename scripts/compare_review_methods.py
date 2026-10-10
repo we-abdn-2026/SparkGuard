@@ -21,20 +21,23 @@ sys.path.insert(0, str(ROOT))
 from src.acquisition import write_json
 from src.datasets import DatasetStore, digest
 from src.llm.prompt_builder import build_review_prompt, prompt_recipe_sha256
+from src.llm.research_client import ResearchClient, BASELINE
+from src.llm.response_parser import ResponseParser
 from src.pipeline import Monitor, ReviewFailure, review_snapshot
 from src.monitoring import DetectionRecord
-from src.review_study import POLICY, CANDIDATES, RUBRIC, seal_suite, load_suite, read_json, evaluate_study, blind_cards, validate_pack
+from src.review_study import POLICY, CANDIDATES, RESEARCH_CANDIDATES, RESEARCH_SETTINGS, RUBRIC, seal_suite, load_suite, read_json, evaluate_study, blind_cards, validate_pack
 from scripts.prepare_visa import REVISION, CSV_SHA256, URL, ETAG
 
 SOURCE_FILES = ('src/llm/prompt_builder.py', 'src/llm/schema.py', 'src/llm/response_parser.py',
                 'src/llm/evidence_guard.py', 'src/pipeline.py', 'src/review_study.py',
-                'scripts/compare_review_methods.py')
+                'scripts/compare_review_methods.py', 'src/llm/spark_client.py', 'src/llm/research_client.py',
+                'src/llm/policy.py', 'models/research-qwen3-4b.json')
 
 
 def source_digests(): return {name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest() for name in SOURCE_FILES}
 
 
-def prepare(manifest, output, roots=4, observed_studies=(), source_details=None):
+def prepare(manifest, output, roots=4, observed_studies=(), source_details=None, independent=False):
     if output.exists(): raise ValueError('Output exists; preserve sealed evidence')
     if not 1 <= roots <= 20: raise ValueError('Expected 1..20 unique normal roots')
     cases = []
@@ -84,7 +87,7 @@ def prepare(manifest, output, roots=4, observed_studies=(), source_details=None)
                                   'snapshot': monitor.snapshot(), 'rule_analysis': monitor.latest['rule_report'], 'context': context})
                 finally: monitor.close()
     sources = source_digests()
-    suite = seal_suite({'schema_version': 1, 'name': '公开 PCB 指标复核开发对照', 'scope': 'controlled_development',
+    suite = seal_suite({'schema_version': 2 if independent else 1, 'name': '公开 PCB 指标复核开发对照', 'scope': 'controlled_development',
                         'source': {'manifest_sha256': hashlib.sha256(manifest.read_bytes()).hexdigest(),
                                    'dataset_id': imported['id'], 'roots': roots,
                                    'input': ('Held-out VisA normal roots checked against declared observed studies' if observed_studies else
@@ -95,13 +98,14 @@ def prepare(manifest, output, roots=4, observed_studies=(), source_details=None)
                                    'observed_studies': observed, 'single_use': bool(observed_studies),
                                    'official_source': source_details},
                         'source_sha256': sources, 'prompt_recipe_sha256': prompt_recipe_sha256(),
-                        'policy': POLICY, 'candidates': CANDIDATES, 'cases': cases})
+                        'policy': POLICY, 'candidates': RESEARCH_CANDIDATES if independent else CANDIDATES, 'cases': cases,
+                        **({'inference_settings': RESEARCH_SETTINGS} if independent else {})})
     output.parent.mkdir(parents=True, exist_ok=True); write_json(output, suite)
     print(json.dumps({'suite_id': suite['suite_id'], 'planned': len(cases), 'unique_roots': roots}, ensure_ascii=False))
     return suite
 
 
-def prepare_source(source, output, observed_studies, roots=4):
+def prepare_source(source, output, observed_studies, roots=4, independent=False):
     """Normalize a pinned, already downloaded VisA source; never score while selecting roots."""
     if output.exists(): raise ValueError('Output exists; preserve sealed evidence')
     if not observed_studies: raise ValueError('Declare observed studies before preparing a held-out suite')
@@ -131,7 +135,7 @@ def prepare_source(source, output, observed_studies, roots=4):
         details.update(source_sha256=hashlib.sha256(metadata_path.read_bytes()).hexdigest(),
                        selection='First declared test-normal roots in lexicographic order, before model calls',
                        files=[{'image': r['image'], 'sha256': r['sha256']} for r in references+evaluation])
-        return prepare(manifest, output, roots, observed_studies, details)
+        return prepare(manifest, output, roots, observed_studies, details, independent)
 
 
 def run(suite_path, output, endpoint):
@@ -160,10 +164,10 @@ def execute_run(sealed, output, endpoint):
     suite = sealed['suite']
     output.mkdir(parents=True)
     pack = {'schema_version': 1, 'sealed_suite': sealed, 'results': [], 'observed': time.time(),
-            'runtime_scope': 'Genuine loopback official Spark calls; no simulated model answers. Rules retain original measurement.'}
+            'runtime_scope': 'Genuine loopback pinned official model calls; no simulated model answers. Rules retain original measurement.'}
     # Persist planned input before the first call; a process interruption remains visible.
     write_json(output/'study.json', pack)
-    for candidate in CANDIDATES:
+    for candidate in suite['candidates']:
         for case in suite['cases']:
             started = time.perf_counter()
             row = {'case_id': case['id'], 'candidate_id': candidate['id'], 'status': 'ok', 'analysis': None,
@@ -174,7 +178,18 @@ def execute_run(sealed, output, endpoint):
                 row['prompt'] = build_review_prompt(case['snapshot'], context)
                 row['prompt_sha256'] = hashlib.sha256(row['prompt'].encode()).hexdigest()
                 try:
-                    result = review_snapshot(case['snapshot'], context, candidate['model'], endpoint)
+                    if candidate['model'] == BASELINE['model_name']:
+                        client = ResearchClient(candidate['model'], base_url=endpoint)
+                        try:
+                            raw = client.generate(row['prompt'])
+                            result = {'analysis': ResponseParser.parse_drift_analysis(raw),
+                                      'raw_response': raw, 'inference': client.last_metrics}
+                        except (ValueError, RuntimeError) as exc:
+                            raise ReviewFailure(str(exc), {'raw_response': client.last_response,
+                                                           'inference': client.last_metrics}) from exc
+                        finally: client.close()
+                    else:
+                        result = review_snapshot(case['snapshot'], context, candidate['model'], endpoint)
                     row.update(analysis=result['analysis'], raw_response=result['raw_response'], inference=result['inference'])
                 except (ReviewFailure, ValueError, RuntimeError) as exc:
                     failure = exc.evidence if isinstance(exc, ReviewFailure) else {}
@@ -200,9 +215,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__); commands = parser.add_subparsers(dest='command', required=True)
     prep = commands.add_parser('prepare'); prep.add_argument('--manifest', type=Path, default=ROOT/'artifacts/pose-study-pcb1/manifest.json')
     prep.add_argument('--roots', type=int, default=4); prep.add_argument('--output', type=Path, required=True)
+    prep.add_argument('--independent-baseline', action='store_true')
     holdout = commands.add_parser('prepare-held-out'); holdout.add_argument('--source', type=Path, required=True)
     holdout.add_argument('--observed-study', type=Path, action='append', required=True)
     holdout.add_argument('--roots', type=int, default=4); holdout.add_argument('--output', type=Path, required=True)
+    holdout.add_argument('--independent-baseline', action='store_true')
     infer = commands.add_parser('run'); infer.add_argument('--suite', type=Path, required=True)
     infer.add_argument('--output', type=Path, required=True); infer.add_argument('--endpoint', default='http://127.0.0.1:11435')
     score = commands.add_parser('score'); score.add_argument('--study', type=Path, required=True)
@@ -210,8 +227,8 @@ def main():
     cards = commands.add_parser('cards'); cards.add_argument('--study', type=Path, required=True)
     cards.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    if args.command == 'prepare': prepare(args.manifest, args.output, args.roots)
-    elif args.command == 'prepare-held-out': prepare_source(args.source, args.output, args.observed_study, args.roots)
+    if args.command == 'prepare': prepare(args.manifest, args.output, args.roots, independent=args.independent_baseline)
+    elif args.command == 'prepare-held-out': prepare_source(args.source, args.output, args.observed_study, args.roots, args.independent_baseline)
     elif args.command == 'run': run(args.suite, args.output, args.endpoint)
     else:
         if args.output.exists(): raise ValueError('Output exists; preserve previous scoring')
