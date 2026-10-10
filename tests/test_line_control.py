@@ -174,7 +174,9 @@ def test_bounded_simulated_feedback_and_durable_confirmation(tmp_path, scenario)
     restarted=LineControl(store,'s2')
     assert restarted.snapshot()['simulation']['scenario']=='normal'
     assert not restarted.snapshot()['policy']['enabled']
-    assert restarted.history()['items'][0]['id']==history['id']
+    restored_history = restarted.history()['items'][0]
+    assert restored_history['id']==history['id']
+    assert restored_history['feedback']==history['feedback'] and restored_history['confirmation']==history['confirmation']
 
 
 def test_pending_shutdown_preserves_unknown_without_late_success(tmp_path):

@@ -101,9 +101,10 @@ class LineControl:
         self.value['policy'] = StopPolicy.model_validate(self.value['policy']).model_dump()
         self.value['policy']['enabled'] = False
         self.value['streak'] = 0
-        if self.value['state'] == 'pending':
+        was_pending = self.value['state'] == 'pending'
+        if was_pending:
             self.value.update(state='unknown', error='上次命令执行结果未确认；不自动重发')
-        if self.value['state']=='unknown' and self.value.get('last_command'):
+        if was_pending and self.value.get('last_command'):
             command = self.value['last_command']
             self._record('line_control_error', {'command_id':command['id'],'error':self.value['error']},command['session'])
         self.last_frame = None
