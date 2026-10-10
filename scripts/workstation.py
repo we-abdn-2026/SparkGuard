@@ -17,9 +17,27 @@ def main():
     parser.add_argument('--database', type=Path)
     parser.add_argument('--receipt', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--api-only', action='store_true')
+    parser.add_argument('--mode', choices=['local', 'edge', 'fleet'], default='local')
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--origin')
+    parser.add_argument('--token-file', type=Path)
+    parser.add_argument('--station-id', default='local')
+    parser.add_argument('--config', type=Path)
+    parser.add_argument('--fleet-db', type=Path)
+    parser.add_argument('--accounts', type=Path)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535: parser.error('port must be 1..65535')
     receipt = args.receipt or ROOT/'runtime'/f'workstation-{args.port}.json'
+    remote_config = None
+    if args.mode != 'local' and args.action in ('start', 'restart'):
+        if not args.origin or not args.token_file: parser.error('远程运行需要 --origin 和 --token-file')
+        if args.mode == 'fleet' and not args.config: parser.error('集中入口需要 --config')
+        from src.remote_access import RemoteAccess
+        RemoteAccess(args.token_file.read_text().strip(), args.origin, args.station_id if args.mode == 'edge' else None)
+        remote_config = {'mode': args.mode, 'host': args.host, 'origin': args.origin,
+                         'token_file': str(args.token_file.resolve()), 'station_id': args.station_id if args.mode == 'edge' else None,
+                         **{name: str(getattr(args, name).resolve()) if getattr(args, name) else None
+                            for name in ('config', 'fleet_db', 'accounts')}}
     try:
         if args.action == 'supervise':
             if not args.receipt: parser.error('supervise requires an explicit receipt')
@@ -30,7 +48,7 @@ def main():
                 current = status(receipt, args.port)
                 database = args.database or Path(current.get('database') or os.environ.get('SPARK_DATABASE', ROOT/'data/db/drift_monitor.db'))
                 if args.action == 'restart': stop(receipt, args.port)
-                result = stop(receipt, args.port) if args.action == 'stop' else start(receipt, args.port, database, api_only=args.api_only)
+                result = stop(receipt, args.port) if args.action == 'stop' else start(receipt, args.port, database, api_only=args.api_only, remote_config=remote_config)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result['status'] in ('running', 'offline') else 1
     except (OSError, ValueError, RuntimeError) as exc:

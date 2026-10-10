@@ -63,3 +63,33 @@ def test_real_controller_start_idempotency_restart_and_shutdown(tmp_path):
         assert second['instance'] != first['instance']
         assert database.is_file()
     finally: stop(receipt, port)
+
+
+@pytest.mark.parametrize('mode', ['edge', 'fleet'])
+def test_remote_controller_retains_ownership_and_evidence(tmp_path, mode):
+    import httpx
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1',0)); port = probe.getsockname()[1]
+    key = 's'*48
+    (tmp_path/'key').write_text(key)
+    (tmp_path/'fleet.json').write_text(json.dumps({'stations':[{'id':'a','name':'A','endpoint':'http://127.0.0.1:1','token_file':'key'}]}))
+    options = {'mode':mode,'host':'127.0.0.1','origin':f'http://127.0.0.1:{port}',
+               'token_file':str(tmp_path/'key'),'station_id':'a' if mode=='edge' else None,
+               'config':str(tmp_path/'fleet.json') if mode=='fleet' else None,
+               'fleet_db':str(tmp_path/'fleet.sqlite') if mode=='fleet' else None,'accounts':None}
+    receipt = tmp_path/'receipt.json'; database = tmp_path/'evidence.db'
+    try:
+        first = start(receipt,port,database,api_only=True,remote_config=options)
+        assert first['status']=='running' and first['remote_config']['mode']==mode
+        assert key not in json.dumps(first)
+        response = httpx.get(first['url']+'/api/health',headers={'Authorization':'Bearer '+key},trust_env=False)
+        assert response.json()['instance']==first['instance']
+        assert httpx.post(first['url']+'/api/runtime/shutdown',headers={'Authorization':'Bearer '+key},trust_env=False).status_code==403
+        with pytest.raises(ValueError,match='不同部署'):
+            start(receipt,port,database,api_only=True)
+        assert stop(receipt,port)['status']=='offline'
+        assert database.is_file() if mode=='edge' else (tmp_path/'fleet.sqlite').is_file()
+        second = start(receipt,port,database,api_only=True,remote_config=options)
+        assert second['instance'] != first['instance']
+    finally:
+        stop(receipt,port)

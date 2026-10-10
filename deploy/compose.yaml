@@ -1,9 +1,17 @@
 services:
   gateway:
     build: ..
-    command: ["fleet", "--host", "0.0.0.0", "--origin", "${SPARK_PUBLIC_ORIGIN:-http://127.0.0.1:8505}", "--token-file", "/run/secrets/gateway_key", "--config", "/app/config/fleet.example.json"]
+    command: ["fleet", "--host", "0.0.0.0", "--origin", "${SPARK_PUBLIC_ORIGIN:-http://127.0.0.1:8505}", "--token-file", "/run/secrets/gateway_key", "--config", "/app/config/fleet.example.json",
+              "--fleet-db", "/app/data/fleet.sqlite"]
     ports: ["127.0.0.1:${SPARK_FLEET_PORT:-8505}:8501"]
+    volumes: ["gateway_data:/app/data"]
     secrets: [gateway_key, edge_a_key, edge_b_key]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/access', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
   edge-a:
     build: ..
@@ -11,6 +19,12 @@ services:
     environment: {SPARK_STATION_NAME: "PCB 工位 A"}
     volumes: ["edge_a:/app/data"]
     secrets: [edge_a_key]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/access', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
   edge-b:
     build: ..
@@ -18,8 +32,15 @@ services:
     environment: {SPARK_STATION_NAME: "PCB 工位 B"}
     volumes: ["edge_b:/app/data"]
     secrets: [edge_b_key]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/api/access', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
 volumes:
+  gateway_data:
   edge_a:
   edge_b:
 secrets:

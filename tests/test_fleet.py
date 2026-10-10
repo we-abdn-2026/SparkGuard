@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 from fastapi.testclient import TestClient
@@ -113,3 +114,57 @@ def test_fleet_wrong_identity_never_sends_action_to_other_edge(tmp_path):
             assert hub.get('/api/fleet').json()['stations'][0]['status']=='offline'
             assert hub.post('/stations/a/api/capture',json={'action':'sample'}).status_code==502
         assert edge.get('/api/state',headers={'Authorization':'Bearer '+KEY}).json()['frame_count']==before
+
+
+def test_registry_preflight_conflicts_disable_and_restart(tmp_path):
+    (tmp_path/'a.key').write_text(KEY)
+    config = tmp_path/'fleet.json'
+    config.write_text(json.dumps({'stations': [{'id':'a','name':'A','endpoint':'http://a','token_file':'a.key'}]}))
+    calls = []
+    def transport(request):
+        calls.append(request)
+        station = request.headers['x-spark-station-id']
+        return httpx.Response(200, headers={'x-spark-station-id': station, 'x-spark-protocol':'1'}, json={
+            'station': {'id': station}, 'alert': {'active': False}, 'frame_count': 0,
+            'model': {'name':'test-model', 'connected':False, 'resources':{'platform':'Linux','architecture':'x86_64'}}})
+    def application():
+        return create_fleet(config, RemoteAccess('c'*48, 'http://testserver'), httpx.MockTransport(transport))
+    with TestClient(application()) as hub:
+        hub.post('/api/access/login',json={'key':'c'*48})
+        listing = hub.get('/api/fleet/registry').json()['stations']
+        assert 'key' not in listing[0] and KEY not in json.dumps(listing)
+        draft = {**listing[0], 'name':'New A', 'enabled':False}
+        assert hub.put('/api/fleet/stations/a',json=draft).status_code == 200
+        assert hub.put('/api/fleet/stations/a',json=draft).status_code == 409
+        assert hub.post('/stations/a/api/capture',json={'action':'sample'}).status_code == 409
+        count = len(calls)
+        assert hub.get('/api/fleet').json()['stations'][0]['status'] == 'disabled'
+        assert len(calls) == count
+        new = {'id':'b','name':'B','endpoint':'http://b','key':'b'*48}
+        assert hub.post('/api/fleet/preflight',json=new).status_code == 200
+        assert hub.post('/api/fleet/stations',json=new).status_code == 200
+        assert len(calls) == count + 2  # Saving rechecks, not trusting a past preview.
+        new['id'] = 'c'
+        assert hub.post('/api/fleet/stations',json=new).status_code == 409
+        assert hub.get('/api/fleet').json()['stations'][1]['state']['model']['resources']['platform'] == 'Linux'
+    (tmp_path/'a.key').unlink()  # Bootstrap files aren't the registry's ongoing source.
+    with TestClient(application()) as hub:
+        hub.post('/api/access/login',json={'key':'c'*48})
+        listing = hub.get('/api/fleet/registry').json()['stations']
+        assert len(listing) == 2 and listing[0]['name'] == 'New A' and not listing[0]['enabled']
+    if os.name != 'nt':
+        assert (tmp_path/'fleet.fleet.sqlite').stat().st_mode & 0o777 == 0o600
+
+
+def test_registry_rejects_unverified_endpoint_without_publishing(tmp_path):
+    (tmp_path/'a.key').write_text(KEY)
+    config = tmp_path/'fleet.json'
+    config.write_text(json.dumps({'stations':[{'id':'a','name':'A','endpoint':'http://a','token_file':'a.key'}]}))
+    def wrong(request):
+        return httpx.Response(200,headers={'x-spark-station-id':'wrong'},json={'station':{'id':'wrong'}})
+    with TestClient(create_fleet(config,RemoteAccess('c'*48,'http://testserver'),httpx.MockTransport(wrong))) as hub:
+        hub.post('/api/access/login',json={'key':'c'*48})
+        draft = hub.get('/api/fleet/registry').json()['stations'][0]
+        draft['endpoint'] = 'http://wrong'
+        assert hub.put('/api/fleet/stations/a',json=draft).status_code == 422
+        assert hub.get('/api/fleet/registry').json()['stations'][0]['endpoint'] == 'http://a'

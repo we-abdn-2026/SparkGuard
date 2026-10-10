@@ -1,0 +1,10 @@
+# Point DNS at this host; Caddy obtains and renews TLS for the public hostname.
+# The gateway remains bound to loopback. Match --origin to this URL exactly.
+guard.example.com {
+    reverse_proxy 127.0.0.1:8505
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "same-origin"
+    }
+}
