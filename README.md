@@ -47,6 +47,8 @@ flowchart LR
 
 ## 部署
 
+首次安装可用 `python scripts/prepare_workstation.py` 统一创建环境、安装依赖和构建。日常后台启停使用 `python scripts/workstation.py start|status|restart|stop`（项目虚拟环境）；独立演示和明确的离线依赖准备见[安装与日常启动](docs/quickstart.md)。
+
 需要 **Python 3.12** 与 **Node.js 22.12+**。先安装依赖并构建前端：
 
 ```sh
