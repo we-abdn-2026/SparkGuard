@@ -2180,3 +2180,58 @@ ul {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Shared image inspection and local file navigation. */
+.image-viewport {
+  overflow: hidden;
+}
+.image-viewport img {
+  width: 100%;
+  display: block;
+}
+.comparison-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.comparison-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.comparison-tools input {
+  width: 110px;
+}
+.path-input {
+  margin-bottom: 14px;
+  min-width: 0;
+}
+.path-input > button,
+.path-input > select {
+  margin-top: 8px;
+}
+.path-browser {
+  padding: 12px;
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.path-location {
+  overflow-wrap: anywhere;
+}
+.path-entries {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow: auto;
+  margin: 10px 0;
+}
+.path-entries button {
+  white-space: normal;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}

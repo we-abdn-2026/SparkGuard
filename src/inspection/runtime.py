@@ -13,8 +13,8 @@ from src.monitoring import DetectionRecord
 
 def vision_worker(connection, root):
     try:
-        from src.inspection.vision_model import VisionModel
-        model = VisionModel(root)
+        from src.inspection.deployment_assets import load_asset
+        model = load_asset(root)
         connection.send({'ready': True, 'id': model.id, 'producer': model.producer, 'mode': model.recipe['mode']})
         while True:
             sequence, frame = connection.recv()

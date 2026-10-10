@@ -4,6 +4,7 @@ import hashlib
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -137,6 +138,8 @@ def test_registered_api_load_and_failure_preserve_old_model_and_configuration(tm
         imported = client.post('/api/vision/models/import', json={'path':str(source), 'name':'Fixture'}).json()
         assert imported['id'] == digest(recipe) and client.get('/api/state').json()['baseline_generation'] == before
         assert client.post('/api/vision/connect', json={'model_id':imported['id'], 'timeout_seconds':1.5}).status_code == 200
+        assert client.post(f"/api/vision/models/{imported['id']}/repair", json={'path': str(source)}).status_code == 409
+        assert client.get(f"/api/vision/models/{imported['id']}/removal-preview").status_code == 409
         runtime = client.app.state.station.monitor.vision
         selections = client.get('/api/vision/models').json()['selections']
         def fail(*_): raise RuntimeError('candidate fixture failure')
@@ -149,3 +152,36 @@ def test_registered_api_load_and_failure_preserve_old_model_and_configuration(tm
     with TestClient(create_app(database, serve_frontend=False)) as client:
         assert client.get('/api/state').json()['vision_runtime']['status'] == 'disabled'
         assert client.get('/api/vision/models').json()['selections'] == selections
+
+
+def test_asset_repair_retirement_and_restore_preserve_originals_and_identity(tmp_path, monkeypatch):
+    source, recipe, weight = fixture_recipe(tmp_path)
+    monkeypatch.setattr('src.inspection.vision_model.WEIGHTS_SHA256', weight)
+    catalog = VisionCatalog(tmp_path / 'workspace.db')
+    asset = catalog.register(source, 'fixture')
+    target = catalog.asset_path(asset['id']); (target / 'statistics.npz').write_bytes(b'broken')
+    repaired = catalog.repair(asset['id'], source)
+    assert repaired['id'] == asset['id'] and repaired['preserved_previous']
+    assert (Path(repaired['preserved_previous']) / 'statistics.npz').read_bytes() == b'broken'
+    assert validated_files(target)[1] == recipe
+    preview = catalog.removal_preview(asset['id'])
+    catalog.record_selection(asset['id'], 1.5)
+    with pytest.raises(RuntimeError, match='变化'): catalog.retire(asset['id'], preview['token'])
+    result = catalog.retire(asset['id'], catalog.removal_preview(asset['id'])['token'])
+    assert not target.exists() and catalog.snapshot()['assets'] == []
+    assert (source / 'recipe.json').exists()
+    restored_catalog = VisionCatalog(tmp_path / 'workspace.db')
+    restored = restored_catalog.restore(result['retirement_id'])
+    assert restored['id'] == asset['id'] and target.exists() and restored_catalog.snapshot()['retired'] == []
+
+
+def test_repair_persistence_failure_rolls_back_damaged_original(tmp_path, monkeypatch):
+    source, recipe, weight = fixture_recipe(tmp_path)
+    monkeypatch.setattr('src.inspection.vision_model.WEIGHTS_SHA256', weight)
+    catalog = VisionCatalog(tmp_path / 'workspace.db'); asset = catalog.register(source, 'fixture')
+    target = catalog.asset_path(asset['id']); (target / 'statistics.npz').write_bytes(b'broken')
+    def fail(*_): raise OSError('full fixture')
+    monkeypatch.setattr('src.inspection.catalog.write_json', fail)
+    with pytest.raises(OSError): catalog.repair(asset['id'], source)
+    assert (target / 'statistics.npz').read_bytes() == b'broken'
+    assert (source / 'statistics.npz').read_bytes() != b'broken'

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "./api";
 import {
   Play,
   Pause,
@@ -14,6 +15,8 @@ import { driftLabels, metrics, scenarios, stamp } from "./types";
 import type { State, Incident } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
 import { AlertEvidence } from "./AlertEvidence";
+import { ImageCompare } from "./ImageCompare";
+import { useSessionValue } from "./useSessionValue";
 
 export type Act = (
   path: string,
@@ -32,9 +35,38 @@ export function MonitorPage({
   act: Act;
   openReview: (id?: number) => void;
 }) {
-  const [metric, setMetric] = useState("sharpness");
-  const [view, setView] = useState("compare");
+  const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
+  const [view, setView] = useSessionValue("monitor:view", "compare");
   const [selectedFrame, setSelectedFrame] = useState<number | null>(null);
+  const [linked, setLinked] = useState<Incident[]>([]);
+  const [linkError, setLinkError] = useState("");
+  const [linkLoading, setLinkLoading] = useState(false);
+  useEffect(() => {
+    setSelectedFrame(null);
+  }, [s.session, s.baseline_generation]);
+  useEffect(() => {
+    setLinked([]);
+    setLinkError("");
+    if (selectedFrame === null) return;
+    const controller = new AbortController();
+    setLinkLoading(true);
+    api<Incident[]>(
+      `/sessions/${s.session}/incidents?frame=${selectedFrame}&baseline_generation=${s.baseline_generation}`,
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setLinked(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setLinkError(e.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLinkLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedFrame, s.session, s.baseline_generation, s.event_revision]);
   const latest = s.latest,
     report = latest?.rule_report,
     quality = report?.metrics.image_quality;
@@ -169,30 +201,49 @@ export function MonitorPage({
               </div>
             }
           >
-            <div className={`image-grid ${view === "current" ? "single" : ""}`}>
-              <ImageView
-                label="当前画面"
-                meta={
-                  latest
-                    ? latest.sample
-                      ? `${latest.sample.id} · ${latest.sample.batch}`
-                      : `FRAME ${String(latest.frame).padStart(4, "0")}`
-                    : "等待采样"
-                }
-                src={ready ? `/api/images/current?v=${imageVersion}` : null}
-              />
-              {view === "compare" && (
-                <ImageView
-                  label="基线参考"
-                  meta={`B${s.baseline_generation}`}
-                  src={
-                    ready
+            {view === "compare" ? (
+              <ImageCompare
+                identity={`${s.session}:${s.baseline_generation}`}
+                images={[
+                  {
+                    label: "当前画面",
+                    src: ready ? `/api/images/current?v=${imageVersion}` : null,
+                  },
+                  {
+                    label: "基线参考",
+                    meta: `B${s.baseline_generation}`,
+                    src: ready
                       ? `/api/images/baseline?v=${s.session}-${s.baseline_generation}`
-                      : null
+                      : null,
+                  },
+                ]}
+              />
+            ) : (
+              <div className="image-grid single">
+                <ImageView
+                  label="当前画面"
+                  meta={
+                    latest
+                      ? latest.sample
+                        ? `${latest.sample.id} · ${latest.sample.batch}`
+                        : `FRAME ${String(latest.frame).padStart(4, "0")}`
+                      : "等待采样"
                   }
+                  src={ready ? `/api/images/current?v=${imageVersion}` : null}
                 />
-              )}
-            </div>
+                {view === "compare" && (
+                  <ImageView
+                    label="基线参考"
+                    meta={`B${s.baseline_generation}`}
+                    src={
+                      ready
+                        ? `/api/images/baseline?v=${s.session}-${s.baseline_generation}`
+                        : null
+                    }
+                  />
+                )}
+              </div>
+            )}
             <div className="image-footer">
               <span>
                 <ScanLine size={13} />
@@ -239,6 +290,24 @@ export function MonitorPage({
                 : "点击趋势查看该帧测量值；图像区域保持显示当前采样。"}
               <span>采样帧 →</span>
             </div>
+            {selected && (
+              <div className="actions">
+                {linked.map((event) => (
+                  <button key={event.id} onClick={() => openReview(event.id)}>
+                    查看关联事件 #{event.id}
+                  </button>
+                ))}
+                {linkLoading && <span role="status">正在查询关联事件…</span>}
+                {linkError && (
+                  <span className="text-error" role="alert">
+                    关联查询失败：{linkError}
+                  </span>
+                )}
+                {!linked.length && !linkLoading && !linkError && (
+                  <span className="muted small">此帧暂无关联事件。</span>
+                )}
+              </div>
+            )}
           </Panel>
         </div>
         <aside className="evidence-rail">

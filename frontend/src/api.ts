@@ -63,9 +63,9 @@ export function api<T>(
     (response) => response.json() as Promise<T>,
   );
 }
-export async function downloadBackup() {
+export async function downloadBackup(workspace = false) {
   const blob = await request(
-    "/maintenance/backup",
+    workspace ? "/maintenance/workspace-backup" : "/maintenance/backup",
     "POST",
     undefined,
     undefined,
@@ -74,7 +74,7 @@ export async function downloadBackup() {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `spark-evidence-${new Date().toISOString().replaceAll(":", "-")}.sqlite`;
+  link.download = `spark-${workspace ? "workspace" : "evidence"}-${new Date().toISOString().replaceAll(":", "-")}.${workspace ? "zip" : "sqlite"}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

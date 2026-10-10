@@ -476,14 +476,11 @@ class Monitor:
         self.store.append(self.session, "human_review", self.assessment["created"], self.assessment)
 
     def export(self) -> bytes:
-        bundle = {
-            "schema_version": 1, "session": self.session, "baseline": self.baseline,
-            "events": self.store.events(self.session), "exported": time.time(),
-            "total_events": self.store.count(self.session), "event_limit": 1000,
+        metadata = {
+            "baseline": self.baseline, "exported": time.time(),
             "disclaimer": "Synthetic/injected records are not field validation. Scores are heuristic; no automatic actuation.",
         }
-        bundle["truncated"] = len(bundle["events"]) < bundle["total_events"]
-        return json.dumps(bundle, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+        return b''.join(self.store.export_session(self.session, metadata))
 
     def close(self) -> None:
         if self.vision is not None:

@@ -21,6 +21,9 @@ class EvidenceStore:
                 );
                 CREATE INDEX IF NOT EXISTS events_session ON events(session, id);
                 CREATE INDEX IF NOT EXISTS events_nonframe ON events(session, id) WHERE kind != 'frame';
+                CREATE INDEX IF NOT EXISTS events_kind ON events(session, kind, id);
+                CREATE INDEX IF NOT EXISTS events_incident ON events(session, kind, json_extract(payload, '$.incident_id'), id)
+                    WHERE json_valid(payload);
             """)
 
     @contextmanager
@@ -70,6 +73,57 @@ class EvidenceStore:
         with self.connect() as db:
             return db.execute("SELECT COUNT(*) FROM events WHERE session=?", (session,)).fetchone()[0]
 
+    def all_events(self, session: str, kind: str | None = None, incident_id: int | None = None):
+        conditions, parameters = ['session=?'], [session]
+        if kind is not None: conditions.append('kind=?'); parameters.append(kind)
+        if incident_id is not None:
+            conditions.append("json_valid(payload) AND json_extract(payload, '$.incident_id')=?")
+            parameters.append(incident_id)
+        with self.connect() as db:
+            rows = db.execute('SELECT id,kind,created,payload FROM events WHERE ' + ' AND '.join(conditions) + ' ORDER BY id', parameters).fetchall()
+        return [{'id': r[0], 'kind': r[1], 'created': r[2], 'payload': json.loads(r[3])} for r in rows]
+
+    def export_session(self, session, metadata):
+        """Stream one read snapshot without holding capture's lock or buffering images."""
+        with self.connect() as db:
+            db.execute('BEGIN')
+            count = db.execute('SELECT COUNT(*) FROM events WHERE session=?', (session,)).fetchone()[0]
+            header = {**metadata, 'schema_version': 1, 'session': session, 'total_events': count,
+                      'event_limit': None, 'truncated': False}
+            yield (json.dumps(header, ensure_ascii=False, allow_nan=False)[:-1] + ',"events":[').encode()
+            first = True
+            for row in db.execute('SELECT id,kind,created,payload FROM events WHERE session=? ORDER BY id', (session,)):
+                event = {'id': row[0], 'kind': row[1], 'created': row[2], 'payload': json.loads(row[3])}
+                yield (('' if first else ',') + json.dumps(event, ensure_ascii=False, allow_nan=False)).encode()
+                first = False
+            yield b']}'
+
+    def incident_page(self, session, *, limit=50, before=None, status='all', search='', frame=None, baseline_generation=None):
+        """Keyset pagination and latest assessment in one consistent SQLite snapshot."""
+        predicates, parameters = ['e.session=?', "e.kind='incident'"], [session]
+        if before is not None: predicates.append('e.id<?'); parameters.append(before)
+        if frame is not None:
+            predicates.append("(json_extract(e.payload,'$.frame')=? OR EXISTS (SELECT 1 FROM events u WHERE u.session=e.session AND u.kind='incident_updated' AND json_extract(u.payload,'$.incident_id')=e.id AND json_extract(u.payload,'$.frame')=?))")
+            parameters.extend([frame, frame])
+        if baseline_generation is not None:
+            predicates.append("json_extract(e.payload,'$.baseline_generation')=?")
+            parameters.append(baseline_generation)
+        latest = "(SELECT a.id FROM events a WHERE a.session=e.session AND a.kind='incident_assessment' AND json_valid(a.payload) AND json_extract(a.payload,'$.incident_id')=e.id ORDER BY a.id DESC LIMIT 1)"
+        if status != 'all': predicates.append(f'{latest} IS ' + ('NULL' if status == 'pending' else 'NOT NULL'))
+        if search:
+            label = "CASE json_extract(e.payload,'$.rule_report.drift_type') WHEN 'none' THEN '未触发规则' WHEN 'optical' THEN '光学变化' WHEN 'illumination' THEN '光照变化' WHEN 'mechanical' THEN '位置／稳定性变化' WHEN 'product' THEN '检测结果变化' ELSE '原因待核验' END"
+            predicates.append(f"(CAST(e.id AS TEXT) LIKE ? ESCAPE '\\' OR json_extract(e.payload,'$.rule_report.drift_type') LIKE ? ESCAPE '\\' OR {label} LIKE ? ESCAPE '\\')")
+            escaped = search.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+            parameters.extend([f'%{escaped}%'] * 3)
+        # Never retrieve frozen image payloads for a queue of summaries.
+        fields = ['frame', 'source', 'injected', 'baseline_generation', 'trigger']
+        extracts = ','.join(f"json_extract(e.payload,'$.{field}')" for field in fields)
+        with self.connect() as db:
+            rows = db.execute(f"SELECT e.id,e.created,{extracts},json_extract(e.payload,'$.rule_report.drift_type'),(SELECT payload FROM events WHERE id={latest}) FROM events e WHERE " + ' AND '.join(predicates) + ' ORDER BY e.id DESC LIMIT ?', (*parameters, limit + 1)).fetchall()
+        items = [{'id': r[0], 'created': r[1], **dict(zip(fields, r[2:7])), 'drift_type': r[7],
+                  'assessment': json.loads(r[8]) if r[8] else None} for r in rows[:limit]]
+        return {'items': items, 'next_before': items[-1]['id'] if len(rows) > limit else None}
+
     def revision(self, session: str) -> int:
         with self.connect() as db:
             return db.execute("SELECT COALESCE(MAX(id),0) FROM events WHERE session=? AND kind != 'frame'", (session,)).fetchone()[0]
@@ -112,12 +166,12 @@ class EvidenceStore:
             raise ValueError("Evidence event does not exist in this session")
         return {"id": row[0], "kind": row[1], "created": row[2], "payload": json.loads(row[3])}
 
-    def sessions(self, limit: int = 30) -> list[dict[str, Any]]:
+    def sessions(self, limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:
         with self.connect() as db:
             rows = db.execute(
                 "SELECT session, MIN(created), MAX(created), COUNT(*) FROM events "
-                "GROUP BY session ORDER BY MAX(created) DESC LIMIT ?",
-                (max(1, min(limit, 100)),),
+                "GROUP BY session ORDER BY MAX(created) DESC,session LIMIT ? OFFSET ?",
+                (max(1, min(limit, 100)), offset),
             ).fetchall()
         return [{"session": row[0], "started": row[1], "last_event": row[2], "count": row[3]} for row in rows]
 

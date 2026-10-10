@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Download,
   Search,
@@ -23,48 +23,111 @@ import {
 } from "./types";
 import type { Act } from "./MonitorPage";
 import { InspectionEvidence } from "./InspectionResults";
+import { useSessionValue } from "./useSessionValue";
+import { ImageCompare } from "./ImageCompare";
 
 export function ReviewPage({
   state,
   act,
   initialId,
+  onOpened,
 }: {
   state: State;
   act: Act;
   initialId?: number;
+  onOpened: () => void;
 }) {
-  const [session, setSession] = useState(state.session);
+  const [session, setSession] = useSessionValue(
+    "review:session",
+    state.session,
+  );
   const [sessions, setSessions] = useState<Session[]>([]);
   const [events, setEvents] = useState<Incident[]>([]);
-  const [selected, setSelected] = useState<number | undefined>(initialId);
+  const [savedSelected, setSelected] = useSessionValue<number | undefined>(
+    `review:selected:${session}`,
+    undefined,
+  );
+  const selected = savedSelected;
   const [bundle, setBundle] = useState<Bundle | null>(null);
-  const [filter, setFilter] = useState("all");
-  const [search, setSearch] = useState("");
-  const [note, setNote] = useState(""),
-    [outcome, setOutcome] = useState("insufficient_evidence");
-  const [context, setContext] = useState(""),
-    [error, setError] = useState("");
+  const [filter, setFilter] = useSessionValue("review:filter", "all");
+  const [search, setSearch] = useSessionValue("review:search", "");
+  const [pages, setPages] = useSessionValue<number[]>(
+    `review:pages:${session}:${filter}:${search}`,
+    [],
+  );
+  const before = pages.at(-1);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [sessionsMore, setSessionsMore] = useState(true);
+  const draftKey = `review:draft:${session}:${selected}`;
+  const [note, setNote] = useSessionValue(draftKey + ":note", "");
+  const [outcome, setOutcome] = useSessionValue(
+    draftKey + ":outcome",
+    "insufficient_evidence",
+  );
+  const [context, setContext] = useSessionValue(draftKey + ":context", "");
+  const [error, setError] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [queueError, setQueueError] = useState("");
+  const [detailError, setDetailError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const activeEvent = useRef("");
+  activeEvent.current = `${session}:${selected}`;
+  useEffect(() => {
+    if (initialId !== undefined) {
+      try {
+        sessionStorage.setItem(
+          `spark:review:selected:${state.session}`,
+          JSON.stringify(initialId),
+        );
+      } catch {
+        /* optional tab storage */
+      }
+      setSession(state.session);
+      if (session === state.session) setSelected(initialId);
+      onOpened();
+    }
+  }, [initialId]);
   useEffect(() => {
     api<Session[]>("/sessions")
-      .then(setSessions)
-      .catch((e) => setError(e.message));
+      .then((data) => {
+        setSessions(data);
+        setSessionsMore(data.length === 30);
+      })
+      .catch((e) => setSessionError(e.message));
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    setQueueLoading(true);
+    setEvents([]);
+    setNextBefore(null);
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       try {
-        const data = await api<Incident[]>(
-          `/sessions/${session}/incidents`,
+        const term =
+          Object.entries(driftLabels).find(
+            ([, label]) => label === search.trim(),
+          )?.[0] ?? search.trim();
+        const data = await api<{
+          items: Incident[];
+          next_before: number | null;
+        }>(
+          `/sessions/${session}/incidents?page=true&limit=50&status=${filter}&search=${encodeURIComponent(term)}${before ? `&before=${before}` : ""}`,
           "GET",
           undefined,
           controller.signal,
         );
-        setEvents(data);
-        setError("");
-        if (selected === undefined && data.length) setSelected(data[0].id);
+        setEvents(data.items);
+        setNextBefore(data.next_before);
+        setQueueLoading(false);
+        setQueueError("");
+        if (selected === undefined && data.items.length)
+          setSelected(data.items[0].id);
       } catch (e) {
-        if (!controller.signal.aborted) setError((e as Error).message);
+        if (!controller.signal.aborted) {
+          setQueueError((e as Error).message);
+          setQueueLoading(false);
+        }
       }
       if (!controller.signal.aborted) timer = setTimeout(load, 1500);
     };
@@ -73,11 +136,11 @@ export function ReviewPage({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [session, selected]);
+  }, [session, selected, filter, search, before]);
   useEffect(() => {
     setBundle(null);
-    setNote("");
-    setContext("");
+    setDetailError("");
+    setLoading(selected !== undefined);
     if (selected === undefined) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -91,8 +154,13 @@ export function ReviewPage({
             controller.signal,
           ),
         );
+        setLoading(false);
+        setDetailError("");
       } catch (e) {
-        if (!controller.signal.aborted) setError((e as Error).message);
+        if (!controller.signal.aborted) {
+          setDetailError((e as Error).message);
+          setLoading(false);
+        }
       }
       if (!controller.signal.aborted) timer = setTimeout(load, 1500);
     };
@@ -102,13 +170,9 @@ export function ReviewPage({
       clearTimeout(timer);
     };
   }, [session, selected]);
-  const visible = events.filter(
-    (e) =>
-      (filter === "all" ||
-        (filter === "pending" ? !e.assessment : !!e.assessment)) &&
-      `${e.id} ${driftLabels[e.drift_type]}`.includes(search),
-  );
-  const payload = bundle?.event.payload,
+  const visible = events;
+  const payload =
+      bundle?.event.id === selected ? bundle?.event.payload : undefined,
     review = bundle?.reviews.at(-1)?.payload,
     assessment = bundle?.assessments.at(-1)?.payload;
   const base = `/sessions/${session}/incidents/${selected}`;
@@ -137,7 +201,13 @@ export function ReviewPage({
           导出事件证据
         </button>
       </div>
-      {error && <div className="notice danger">{error}</div>}
+      {[sessionError, queueError, detailError, error]
+        .filter(Boolean)
+        .map((message, index) => (
+          <div key={index} role="alert" className="notice danger">
+            {message}
+          </div>
+        ))}
       <div className="review-layout">
         <aside className="event-list-panel">
           <div className="event-list-header">
@@ -152,7 +222,6 @@ export function ReviewPage({
               value={session}
               onChange={(e) => {
                 setSession(e.target.value);
-                setSelected(undefined);
               }}
             >
               <option value={state.session}>当前会话</option>
@@ -164,6 +233,24 @@ export function ReviewPage({
                   </option>
                 ))}
             </select>
+            {sessionsMore && (
+              <button
+                className="text-button"
+                onClick={async () => {
+                  try {
+                    const data = await api<Session[]>(
+                      `/sessions?offset=${sessions.length}`,
+                    );
+                    setSessions([...sessions, ...data]);
+                    setSessionsMore(data.length === 30);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+              >
+                加载更早会话
+              </button>
+            )}
             <div className="search-field">
               <Search size={15} />
               <input
@@ -224,18 +311,42 @@ export function ReviewPage({
             {!visible.length && (
               <div className="empty-inline">
                 <FileCheck2 />
-                <span>暂无匹配事件</span>
+                <span>
+                  {queueLoading
+                    ? "正在读取事件…"
+                    : queueError
+                      ? "事件读取失败，请检查服务"
+                      : "暂无匹配事件"}
+                </span>
                 <small>在监测页标记或触发变化后查看</small>
               </div>
             )}
           </div>
-          <p className="list-footer">显示该会话最近 200 个事件</p>
+          <div className="list-footer actions">
+            <button
+              disabled={!pages.length || queueLoading}
+              onClick={() => setPages(pages.slice(0, -1))}
+            >
+              上一页
+            </button>
+            <span>
+              第 {pages.length + 1} 页 · {events.length} 条
+            </span>
+            <button
+              disabled={nextBefore === null || queueLoading}
+              onClick={() => {
+                if (nextBefore !== null) setPages([...pages, nextBefore]);
+              }}
+            >
+              下一页
+            </button>
+          </div>
         </aside>
         <div className="event-detail">
           {!payload ? (
             <div className="empty-state">
               <FileCheck2 size={42} />
-              <h2>选择一条事件</h2>
+              <h2>{loading ? "正在读取事件证据…" : "选择一条事件"}</h2>
               <p>查看图像、测量和人工核验记录。</p>
             </div>
           ) : (
@@ -293,13 +404,23 @@ export function ReviewPage({
               )}
               <div className="review-evidence">
                 <div>
-                  <ImageView
-                    label="事件图像"
-                    meta={`FRAME ${payload.frame}`}
-                    src={`data:image/png;base64,${payload.images.current}`}
+                  <ImageCompare
+                    identity={`${session}:${selected}`}
+                    images={[
+                      {
+                        label: "事件图像",
+                        src: `data:image/png;base64,${payload.images.current}`,
+                      },
+                      {
+                        label: `基线 B${payload.baseline_generation}`,
+                        src: payload.images.baseline
+                          ? `data:image/png;base64,${payload.images.baseline}`
+                          : null,
+                      },
+                    ]}
                   />
                   <div className="image-grid thumbnails">
-                    {["previous", "baseline"].map((key) => (
+                    {["previous"].map((key) => (
                       <ImageView
                         key={key}
                         compact
@@ -469,6 +590,7 @@ export function ReviewPage({
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
+                      const target = `${session}:${selected}`;
                       if (
                         await act(
                           base + "/assessment",
@@ -477,7 +599,9 @@ export function ReviewPage({
                         )
                       ) {
                         try {
-                          setBundle(await api<Bundle>(base));
+                          const updated = await api<Bundle>(base);
+                          if (activeEvent.current === target)
+                            setBundle(updated);
                         } catch (e) {
                           setError((e as Error).message);
                         }
@@ -509,8 +633,18 @@ export function ReviewPage({
                       />
                     </label>
                     <p className="muted small">
-                      确认变化不等于确认产品缺陷，不触发设备动作。
+                      草稿按事件保留在本标签页，切页和刷新可继续编辑；关闭标签页或禁止浏览器存储后可能丢失。保存后才进入证据记录。
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNote("");
+                        setContext("");
+                        setOutcome("insufficient_evidence");
+                      }}
+                    >
+                      清空此事件草稿
+                    </button>
                     <button className="primary" type="submit">
                       <Check size={15} />
                       记录人工复核

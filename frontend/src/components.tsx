@@ -84,11 +84,13 @@ export function ImageView({
   label,
   meta,
   compact = false,
+  transform,
 }: {
   src?: string | null;
   label: string;
   meta?: string;
   compact?: boolean;
+  transform?: { zoom: number; x: number; y: number };
 }) {
   const [open, setOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string | null>(null);
@@ -110,7 +112,21 @@ export function ImageView({
           <small>{meta}</small>
         </div>
         {src && !failed ? (
-          <img src={src} alt={label} onError={() => setFailedSource(src)} />
+          <div className="image-viewport">
+            <img
+              src={src}
+              alt={label}
+              onError={() => setFailedSource(src)}
+              style={
+                transform
+                  ? {
+                      transform: `scale(${transform.zoom})`,
+                      transformOrigin: `${transform.x}% ${transform.y}%`,
+                    }
+                  : undefined
+              }
+            />
+          </div>
         ) : (
           <div className="image-empty">
             <ImageOff size={30} />

@@ -269,6 +269,11 @@ export default function App() {
           </div>
         </header>
         <main id="main" className={busy ? "is-busy" : ""}>
+          {state?.maintenance_busy && (
+            <div className="notice" role="status">
+              工作空间维护进行中。状态仍可查看，新的保存、采集和模型操作需等待完成。
+            </div>
+          )}
           {offline && (
             <div role="alert" className="notice danger">
               <AlertTriangle size={16} />
@@ -315,7 +320,12 @@ export default function App() {
                 />
               )}
               {page === "review" && (
-                <ReviewPage state={state} act={act} initialId={selectedEvent} />
+                <ReviewPage
+                  state={state}
+                  act={act}
+                  initialId={selectedEvent}
+                  onOpened={() => setSelectedEvent(undefined)}
+                />
               )}
               {page === "baseline" && <BaselinePage state={state} act={act} />}
               {page === "evaluation" && <EvaluationPage state={state} />}

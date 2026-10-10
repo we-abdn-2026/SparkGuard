@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PathInput } from "./PathInput";
 import { ScanEye } from "lucide-react";
 import { Panel, Badge } from "./components";
 import type { State } from "./types";
@@ -21,6 +22,12 @@ interface Catalog {
   assets: VisualAsset[];
   selections: Selection[];
   error: string;
+  retired?: {
+    retirement_id: string;
+    asset: VisualAsset;
+    removed: number;
+    files_present: boolean;
+  }[];
 }
 const statusLabels = {
   disabled: "未连接",
@@ -49,6 +56,19 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
   const initialized = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [repairPath, setRepairPath] = useState("");
+  const [protocol, setProtocol] = useState("");
+  const [weights, setWeights] = useState("");
+  const [releaseName, setReleaseName] = useState("");
+  const [message, setMessage] = useState("");
+  const [removal, setRemoval] = useState<{
+    model_id: string;
+    name: string;
+    bytes: number;
+    historical_events: number;
+    token: string;
+    scope: string;
+  }>();
   const runtime = s.vision_runtime;
   const refresh = async (signal?: AbortSignal) => {
     try {
@@ -67,13 +87,16 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       }
       setSelected(
         (value) =>
-          value ||
-          runtime.model_id ||
+          (next.assets.some((item) => item.id === value) ? value : "") ||
+          (next.assets.some((item) => item.id === runtime.model_id)
+            ? runtime.model_id
+            : "") ||
           recent?.model_id ||
           next.assets[0]?.id ||
           "",
       );
       setError("");
+      setRemoval(undefined);
     } catch (reason) {
       if (!signal?.aborted) setError((reason as Error).message);
     }
@@ -91,6 +114,8 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
     runtime.status === "loading" ||
     s.model.pending;
   const asset = catalog.assets.find((item) => item.id === selected);
+  const inactive =
+    runtime.model_id !== selected || runtime.status === "disabled";
   const current = catalog.assets.find((item) => item.id === runtime.model_id);
   const previous = [...catalog.selections]
     .reverse()
@@ -253,17 +278,14 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               placeholder="例如 PCB4 正常参考模型"
             />
           </label>
-          <label>
-            视觉模型目录
-            <input
-              aria-label="视觉模型目录"
-              required
-              value={path}
-              disabled={busy}
-              onChange={(event) => setPath(event.target.value)}
-              placeholder="填写后端设备上的固定配方目录"
-            />
-          </label>
+          <PathInput
+            label="视觉模型目录"
+            value={path}
+            onChange={setPath}
+            directory
+            disabled={busy}
+            placeholder="填写后端设备上的固定配方目录"
+          />
           <button disabled={busy} type="submit">
             {busy ? "正在登记…" : "校验并登记视觉模型"}
           </button>
@@ -273,6 +295,196 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           固定配方，不能导入任意训练模型。
         </p>
       </details>
+      <details>
+        <summary>从研发封存协议登记</summary>
+        <p className="muted small">
+          选择完整封存协议目录及官方 ResNet18
+          权重。保留原阈值、ROI、统计和封存回执；不训练、不重新标定、不读取最终集。当前只支持封存
+          PaDiM 系列，登记后仍需显式加载。
+        </p>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            setBusy(true);
+            setError("");
+            setMessage("");
+            try {
+              const item = await api<VisualAsset>(
+                "/vision/models/import-release",
+                "POST",
+                { protocol, weights, name: releaseName },
+              );
+              setSelected(item.id);
+              await refresh();
+              setMessage(
+                "封存模型已登记，原协议与阈值保留。请显式加载并重新建立基线。",
+              );
+            } catch (reason) {
+              setError((reason as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label>
+            封存模型显示名称
+            <input
+              aria-label="封存模型显示名称"
+              required
+              maxLength={100}
+              value={releaseName}
+              onChange={(e) => setReleaseName(e.target.value)}
+            />
+          </label>
+          <PathInput
+            label="研发封存协议目录"
+            value={protocol}
+            onChange={setProtocol}
+            directory
+            disabled={busy}
+          />
+          <PathInput
+            label="官方视觉权重文件"
+            value={weights}
+            onChange={setWeights}
+            disabled={busy}
+          />
+          <button disabled={blocked}>校验封存协议并登记</button>
+        </form>
+      </details>
+      {asset && (
+        <details>
+          <summary>修复与卸载所选视觉版本</summary>
+          <p className="muted small">
+            修复仅接收同一版本的完整部署配方，不能替换阈值或模型身份。原受损目录保留在修复备份区。卸载移至本机回收区，历史证据与原导入目录保留。
+          </p>
+          <PathInput
+            label="同版本修复配方目录"
+            value={repairPath}
+            onChange={setRepairPath}
+            directory
+            disabled={busy}
+          />
+          <div className="actions">
+            <button
+              disabled={blocked || !inactive || !repairPath}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  await api(`/vision/models/${selected}/repair`, "POST", {
+                    path: repairPath,
+                  });
+                  await refresh();
+                  setMessage(
+                    "视觉资产已按原身份修复，受损副本保留。请显式加载。",
+                  );
+                } catch (reason) {
+                  setError((reason as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              校验并修复此版本
+            </button>
+            <button
+              disabled={blocked || !inactive}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                setRemoval(undefined);
+                try {
+                  setRemoval(
+                    await api(`/vision/models/${selected}/removal-preview`),
+                  );
+                } catch (reason) {
+                  setError((reason as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              预览卸载此版本
+            </button>
+          </div>
+          {!inactive && (
+            <p className="muted small">所选模型正在使用，请先停用或切换。</p>
+          )}
+          {removal && removal.model_id === selected && (
+            <div className="notice">
+              <p>
+                {removal.name} · {(removal.bytes / 1024 ** 2).toFixed(1)} MiB ·
+                当前证据库关联记录 {removal.historical_events} 条。
+              </p>
+              <p>{removal.scope}</p>
+              <button
+                disabled={blocked || !inactive}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await api(`/vision/models/${selected}/remove`, "POST", {
+                      token: removal.token,
+                    });
+                    setSelected("");
+                    setRemoval(undefined);
+                    await refresh();
+                    setMessage(
+                      "版本已移至本机回收区，历史证据保留。可在下方恢复。",
+                    );
+                  } catch (reason) {
+                    setError((reason as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                确认移至回收区
+              </button>
+            </div>
+          )}
+        </details>
+      )}
+      {!!catalog.retired?.length && (
+        <details>
+          <summary>视觉版本回收区 · {catalog.retired.length}</summary>
+          <p className="muted small">
+            回收版本仍占本机空间，不自动删除。恢复会再次核验文件和版本，不自动加载。
+          </p>
+          {catalog.retired.map((item) => (
+            <div key={item.retirement_id} className="operation-record">
+              <p>
+                {item.asset.name} ·{" "}
+                {new Date(item.removed * 1000).toLocaleString("zh-CN")}
+              </p>
+              <button
+                disabled={blocked || !item.files_present}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const restored = await api<VisualAsset>(
+                      `/vision/models/retired/${item.retirement_id}/restore`,
+                      "POST",
+                    );
+                    setSelected(restored.id);
+                    await refresh();
+                    setMessage("视觉版本已恢复到可选目录，尚未加载。");
+                  } catch (reason) {
+                    setError((reason as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                恢复此视觉版本
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {message && <p role="status">{message}</p>}
       {(error ||
         catalog.error ||
         s.vision_management_error ||
