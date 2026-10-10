@@ -77,10 +77,12 @@ export function FleetPage({
   stations,
   stale,
   refresh,
+  canManage = true,
 }: {
   stations: Station[];
   stale: boolean;
   refresh: () => Promise<void>;
+  canManage?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -161,18 +163,20 @@ export function FleetPage({
             <option value="name">按名称</option>
           </select>
         </label>
-        <button
-          disabled={busy}
-          onClick={() => {
-            setDraft({ ...blank });
-            setEditing(false);
-            setMessage("");
-            setError("");
-          }}
-        >
-          <Plus size={16} />
-          登记工位
-        </button>
+        {canManage && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              setDraft({ ...blank });
+              setEditing(false);
+              setMessage("");
+              setError("");
+            }}
+          >
+            <Plus size={16} />
+            登记工位
+          </button>
+        )}
       </div>
       {draft && (
         <section className="panel fleet-editor">
@@ -429,25 +433,28 @@ export function FleetPage({
                     <ArrowRight size={16} />
                   </a>
                 )}
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void mutate(async () => {
-                      const result = await control<{
-                        stations: Registration[];
-                      }>("fleet/registry");
-                      const registration = result.stations.find(
-                        (s) => s.id === station.id,
-                      );
-                      if (!registration) throw new Error("工位不存在，请刷新");
-                      setDraft({ ...registration, key: "" });
-                      setEditing(true);
-                    })
-                  }
-                >
-                  <Pencil size={16} />
-                  编辑工位
-                </button>
+                {canManage && (
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      void mutate(async () => {
+                        const result = await control<{
+                          stations: Registration[];
+                        }>("fleet/registry");
+                        const registration = result.stations.find(
+                          (s) => s.id === station.id,
+                        );
+                        if (!registration)
+                          throw new Error("工位不存在，请刷新");
+                        setDraft({ ...registration, key: "" });
+                        setEditing(true);
+                      })
+                    }
+                  >
+                    <Pencil size={16} />
+                    编辑工位
+                  </button>
+                )}
               </div>
             </div>
           </section>

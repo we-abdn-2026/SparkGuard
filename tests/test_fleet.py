@@ -123,7 +123,7 @@ def test_registry_preflight_conflicts_disable_and_restart(tmp_path):
     def transport(request):
         calls.append(request)
         station = request.headers['x-spark-station-id']
-        return httpx.Response(200, headers={'x-spark-station-id': station}, json={
+        return httpx.Response(200, headers={'x-spark-station-id': station, 'x-spark-protocol':'1'}, json={
             'station': {'id': station}, 'alert': {'active': False}, 'frame_count': 0,
             'model': {'name':'test-model', 'connected':False, 'resources':{'platform':'Linux','architecture':'x86_64'}}})
     def application():

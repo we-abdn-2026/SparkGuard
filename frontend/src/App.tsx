@@ -26,6 +26,7 @@ import { ModelPage } from "./ModelPage";
 import { SettingsPage } from "./SettingsPage";
 import { EvaluationPage } from "./EvaluationPage";
 import "./styles.css";
+import { RemoteAdminPanel } from "./RemoteAdminPanel";
 
 const pages = [
   { id: "monitor", name: "监测工作台", sub: "Monitor", icon: LayoutDashboard },
@@ -40,8 +41,12 @@ export default function App({
   remoteMode = false,
   fleetMode = false,
   logout,
+  role = "admin",
+  accountLogin = false,
 }: {
   stationName?: string;
+  role?: string;
+  accountLogin?: boolean;
   remoteMode?: boolean;
   fleetMode?: boolean;
   logout?: () => Promise<void>;
@@ -302,77 +307,99 @@ export default function App({
           </div>
         </header>
         <main id="main" className={busy ? "is-busy" : ""}>
-          {state?.maintenance_busy && (
-            <div className="notice" role="status">
-              工作空间维护进行中。状态仍可查看，新的保存、采集和模型操作需等待完成。
-            </div>
+          {remoteMode && role !== "admin" && (
+            <p className="notice">
+              {role === "viewer"
+                ? "当前为查看权限，操作区只读。"
+                : "当前为操作权限；部署与维护设置由管理员管理。"}
+            </p>
           )}
-          {offline && (
-            <div role="alert" className="notice danger">
-              <AlertTriangle size={16} />
-              无法连接工位服务，当前数据显示可能已过期。{offline}
-            </div>
-          )}
-          {error && (
-            <div role="alert" className="notice danger">
-              <AlertTriangle size={16} />
-              {error}
-              <button
-                className="icon-button"
-                aria-label="关闭错误"
-                onClick={() => setError("")}
-              >
-                <X size={14} />
-              </button>
-            </div>
-          )}
-          {state?.capture_error && (
-            <div role="alert" className="notice danger">
-              采集失败：{state.capture_error}。当前画面为最后一次成功采样。
-            </div>
-          )}
-          {state?.model.review_error && (
-            <div role="alert" className="notice danger">
-              模型复核未完成：{state.model.review_error}
-            </div>
-          )}
-          {!state ? (
-            <div className="empty-state">
-              <Activity size={38} />
-              <h1>连接本地工作站</h1>
-              <p>正在加载采集状态与证据记录…</p>
-            </div>
-          ) : (
-            <>
-              {page === "monitor" && (
-                <MonitorPage
-                  state={state}
-                  incidents={incidents}
-                  act={act}
-                  openReview={openReview}
-                />
-              )}
-              {page === "review" && (
-                <ReviewPage
-                  state={state}
-                  act={act}
-                  initialId={selectedEvent}
-                  onOpened={() => setSelectedEvent(undefined)}
-                />
-              )}
-              {page === "baseline" && <BaselinePage state={state} act={act} />}
-              {page === "evaluation" && <EvaluationPage state={state} />}
-              {page === "models" && <ModelPage state={state} act={act} />}
-              {page === "settings" && (
-                <SettingsPage
-                  state={state}
-                  act={act}
-                  navigate={navigate}
-                  requestedSection={route.split("/")[1]}
-                />
-              )}
-            </>
-          )}
+          <fieldset
+            className="workspace-permissions"
+            disabled={
+              role === "viewer" ||
+              (role !== "admin" && ["models", "settings"].includes(page))
+            }
+          >
+            {state?.maintenance_busy && (
+              <div className="notice" role="status">
+                工作空间维护进行中。状态仍可查看，新的保存、采集和模型操作需等待完成。
+              </div>
+            )}
+            {offline && (
+              <div role="alert" className="notice danger">
+                <AlertTriangle size={16} />
+                无法连接工位服务，当前数据显示可能已过期。{offline}
+              </div>
+            )}
+            {error && (
+              <div role="alert" className="notice danger">
+                <AlertTriangle size={16} />
+                {error}
+                <button
+                  className="icon-button"
+                  aria-label="关闭错误"
+                  onClick={() => setError("")}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+            {state?.capture_error && (
+              <div role="alert" className="notice danger">
+                采集失败：{state.capture_error}。当前画面为最后一次成功采样。
+              </div>
+            )}
+            {state?.model.review_error && (
+              <div role="alert" className="notice danger">
+                模型复核未完成：{state.model.review_error}
+              </div>
+            )}
+            {!state ? (
+              <div className="empty-state">
+                <Activity size={38} />
+                <h1>连接本地工作站</h1>
+                <p>正在加载采集状态与证据记录…</p>
+              </div>
+            ) : (
+              <>
+                {page === "monitor" && (
+                  <MonitorPage
+                    state={state}
+                    incidents={incidents}
+                    act={act}
+                    openReview={openReview}
+                  />
+                )}
+                {page === "review" && (
+                  <ReviewPage
+                    state={state}
+                    act={act}
+                    initialId={selectedEvent}
+                    onOpened={() => setSelectedEvent(undefined)}
+                  />
+                )}
+                {page === "baseline" && (
+                  <BaselinePage state={state} act={act} />
+                )}
+                {page === "evaluation" && <EvaluationPage state={state} />}
+                {page === "models" && <ModelPage state={state} act={act} />}
+                {page === "settings" && (
+                  <SettingsPage
+                    state={state}
+                    act={act}
+                    navigate={navigate}
+                    requestedSection={route.split("/")[1]}
+                  />
+                )}
+              </>
+            )}
+          </fieldset>
+          {remoteMode &&
+            !fleetMode &&
+            accountLogin &&
+            role === "admin" &&
+            page === "settings" && <RemoteAdminPanel />}
         </main>
         <footer className="app-footer">
           <span>

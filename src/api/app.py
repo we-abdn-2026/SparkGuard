@@ -33,6 +33,7 @@ from src.workspace import backup_workspace, retention_preview, archive_sessions,
 from src.diagnostics import workstation_diagnostics
 from src.workflow import operating_workflow
 from src.remote_access import RemoteAccess
+from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
 from src.line_control import StopPolicy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -233,7 +234,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": "0.3.0", "instance": os.environ.get('SPARK_APP_INSTANCE'),
+        return {"status": "ok", "version": PRODUCT_VERSION, "protocol": PROTOCOL_VERSION, "instance": os.environ.get('SPARK_APP_INSTANCE'),
                 'station_id': remote.station_id if remote else 'local'}
 
     @app.post('/api/runtime/shutdown')

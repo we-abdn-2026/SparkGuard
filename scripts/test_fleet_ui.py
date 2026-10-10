@@ -47,12 +47,18 @@ def main():
         config = {'stations': [{'id': name, 'name': f'工位 {name.upper()}', 'endpoint': urls[name],
                                'token_file': str(root/f'{name}.key')} for name in ('a', 'b')]}
         (root/'fleet.json').write_text(json.dumps(config))
+        sys.path.insert(0,str(ROOT))
+        from src.remote_identity import IdentityStore, UserDraft
+        store = IdentityStore(root/'accounts.sqlite')
+        password = secrets.token_urlsafe(24)
+        for username,role in (('admin','admin'),('viewer','viewer'),('operator','operator')):
+            store.save_user(UserDraft(username=username,password=password,role=role))
 
         def launch(name):
             command = [sys.executable, str(ROOT/'scripts/serve_remote.py'),
                        'fleet' if name == 'gateway' else 'edge', '--origin', urls[name],
                        '--port', urls[name].split(':')[-1], '--token-file', str(root/f'{name}.key')]
-            command += (['--config', str(root/'fleet.json')] if name == 'gateway' else
+            command += (['--config', str(root/'fleet.json'), '--accounts', str(root/'accounts.sqlite')] if name == 'gateway' else
                         ['--station-id', name, '--database', str(root/name/'evidence.db')])
             log = (root/f'{name}.log').open('w')
             process = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=log)
@@ -77,10 +83,11 @@ def main():
                 page.goto(url)
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
                 capture(page, path=str(args.output/'login-desktop.png'),full_page=True)
-                page.get_by_label('访问密钥',exact=True).fill('wrong')
+                page.get_by_label('账号名称',exact=True).fill('admin')
+                page.get_by_label('登录密码',exact=True).fill('wrong')
                 page.get_by_role('button',name='登录工作空间',exact=True).click()
-                expect(page.get_by_role('alert')).to_contain_text('访问密钥不正确')
-                page.get_by_label('访问密钥',exact=True).fill(keys['gateway'])
+                expect(page.get_by_role('alert')).to_contain_text('账号或密码不正确')
+                page.get_by_label('登录密码',exact=True).fill(password)
                 page.get_by_role('button',name='登录工作空间',exact=True).click()
                 expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
                 expect(page.get_by_text('边缘已连接',exact=True)).to_have_count(2)
@@ -197,8 +204,36 @@ def main():
                 expect(offline_card.locator('.fact-list > div').filter(has=page.get_by_text('模拟产线', exact=True))).to_contain_text('未知')
                 expect(page.get_by_text('边缘已连接',exact=True)).to_have_count(1)
                 capture(page, path=str(args.output/'fleet-offline-desktop.png'),full_page=True)
+                page.get_by_role('button',name='账号与操作记录',exact=True).click()
+                expect(page.get_by_role('heading',name='账号与操作记录',exact=True)).to_be_visible()
+                expect(page.locator('.remote-audit-list article').first).to_be_visible()
+                page.get_by_role('button',name='新增账号',exact=True).click()
+                page.get_by_label('账号名称',exact=True).fill('new-viewer')
+                page.get_by_label('登录密码',exact=True).fill(password)
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page,path=str(args.output/f'accounts-{label}.png'),full_page=True)
+                page.get_by_role('button',name='保存账号',exact=True).click()
+                expect(page.get_by_role('button',name='编辑账号 new-viewer',exact=True)).to_be_visible()
                 page.get_by_role('button',name='退出登录',exact=True).click()
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
+                page.get_by_label('账号名称',exact=True).fill('viewer')
+                page.get_by_label('登录密码',exact=True).fill(password)
+                page.get_by_role('button',name='登录工作空间',exact=True).click()
+                expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
+                expect(page.get_by_role('button',name='登记工位',exact=True)).not_to_be_visible()
+                assert page.request.post(url+'/stations/b/api/capture',data={'action':'sample'}).status==403
+                page.goto(url+'/stations/b/#monitor')
+                expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_disabled()
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page,path=str(args.output/f'viewer-{label}.png'),full_page=True)
+                page.goto(url)
+                page.get_by_role('button',name='退出登录',exact=True).click()
+                expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
+                checks.append('Personal admin login, account creation and paginated audit UI; viewer has no management actions and HTTP mutations are denied')
                 assert page.request.get(url+'/stations/b/api/state').status==401
                 checks.append('Edge offline preserves unknown state, other edge remains available; export belongs to selected edge; logout revokes browser session')
                 assert not errors,errors

@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--database', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--fleet-db', type=Path)
+    parser.add_argument('--accounts', type=Path)
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error('端口必须在 1–65535 范围内')
@@ -31,7 +32,7 @@ def main():
     if args.mode == 'fleet' and (not args.config or args.database):
         parser.error('集中入口需要 --config，不使用共享数据库')
     access = RemoteAccess(args.token_file.read_text().strip(), args.origin,
-                          args.station_id if args.mode == 'edge' else None)
+                          args.station_id if args.mode == 'edge' else None, args.accounts)
     if args.mode == 'edge':
         from src.api.app import create_app
         app = create_app(args.database, remote=access)

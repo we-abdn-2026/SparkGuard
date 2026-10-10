@@ -98,16 +98,19 @@ def wait_ready(receipt, port, process, timeout=60):
     raise RuntimeError('等待工作台启动超时；请查询 status，勿重复启动。')
 
 
-def start(receipt, port, database, root=ROOT, api_only=False):
+def start(receipt, port, database, root=ROOT, api_only=False, remote_config=None):
     current = status(receipt, port)
     if current.get('managed') and current['status'] in ('running', 'starting', 'stopping'):
+        if current.get('remote_config') != remote_config:
+            raise ValueError('该端口已管理不同部署配置，请显式停止后再启动。')
         if Path(current['database']).resolve() != database.resolve(): raise ValueError('该端口已管理另一数据库，请选择独立端口。')
         return current
     if port_open(port): raise RuntimeError(current.get('message', '端口已被其他服务占用。'))
     if not api_only and not (root/'frontend/dist/index.html').is_file(): raise ValueError('前端未构建，请先执行 python scripts/prepare_workstation.py。')
     record = {'format': FORMAT, 'instance': secrets.token_hex(16), 'token': secrets.token_urlsafe(32),
               'port': port, 'url': f'http://127.0.0.1:{port}', 'database': str(database.resolve()),
-              'root': str(root.resolve()), 'status': 'starting', 'created': time.time()}
+              'root': str(root.resolve()), 'status': 'starting', 'created': time.time(),
+              'remote_config': remote_config}
     write_receipt(receipt, record)
     with (receipt.parent/f'app-{port}-launcher.log').open('ab') as log:
         options = {'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS} if os.name == 'nt' else {'start_new_session': True}
@@ -168,15 +171,29 @@ def supervise(receipt):
     try:
         if port_open(record['port']): raise RuntimeError('目标端口已被占用，未启动工作台。')
         env = dict(os.environ); env['SPARK_DATABASE'] = record['database']; env['SPARK_APP_INSTANCE'] = record['instance']; env['SPARK_APP_TOKEN'] = record['token']
-        child = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'src.api.app:create_app', '--factory',
-                                  '--host', '127.0.0.1', '--port', str(record['port']), '--workers', '1', '--log-level', 'warning'],
-                                 cwd=record['root'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        remote = record.get('remote_config')
+        if remote:
+            command = [sys.executable, str(Path(record['root'])/'scripts/serve_remote.py'), remote['mode'],
+                       '--host', remote['host'], '--port', str(record['port']), '--origin', remote['origin'],
+                       '--token-file', remote['token_file']]
+            for name in ('config', 'fleet_db', 'accounts', 'station_id'):
+                if remote.get(name):
+                    command += ['--' + name.replace('_', '-'), remote[name]]
+            if remote['mode'] == 'edge':
+                command += ['--database', record['database']]
+        else:
+            command = [sys.executable, '-m', 'uvicorn', 'src.api.app:create_app', '--factory',
+                       '--host', '127.0.0.1', '--port', str(record['port']), '--workers', '1', '--log-level', 'warning']
+        child = subprocess.Popen(command, cwd=record['root'], env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         log.attach(child); public['app_pid'] = child.pid
         deadline = time.monotonic()+45
         while not halted.is_set():
             if child.poll() is not None: raise RuntimeError(f'工作台进程已退出（{child.returncode}），请检查日志。')
             try:
-                with OPENER.open(record['url']+'/api/health', timeout=2) as response: health = json.load(response)
+                headers = {'Authorization': 'Bearer '+Path(remote['token_file']).read_text().strip()} if remote else {}
+                request = Request(record['url']+'/api/health', headers=headers)
+                with OPENER.open(request, timeout=2) as response: health = json.load(response)
                 if health.get('instance') == record['instance']: break
             except (OSError, ValueError): pass
             if time.monotonic() >= deadline: raise RuntimeError('工作台健康检查超时。')
@@ -191,9 +208,12 @@ def supervise(receipt):
         try:
             if child is not None and child.poll() is None:
                 try:
-                    request = Request(record['url']+'/api/runtime/shutdown', method='POST',
+                    if remote:
+                        child.terminate()
+                    else:
+                        request = Request(record['url']+'/api/runtime/shutdown', method='POST',
                                       headers={'Authorization': 'Bearer '+record['token']})
-                    with OPENER.open(request, timeout=3) as response: response.read()
+                        with OPENER.open(request, timeout=3) as response: response.read()
                 except OSError:
                     # Startup may fail before HTTP is available. This is still
                     # the process handle created by this controller.

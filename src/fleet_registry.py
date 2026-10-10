@@ -1,5 +1,6 @@
 """Persistent gateway inventory. Keys never leave the server-owned database."""
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import sqlite3
@@ -61,10 +62,15 @@ class FleetRegistry:
                                (draft.id, draft.name, draft.endpoint, draft.key, draft.enabled))
                 db.execute('INSERT INTO inventory_meta VALUES (1)')
 
+    @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=5)
         db.row_factory = sqlite3.Row
-        return db
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def stations(self, public=False):
         with self.connect() as db:

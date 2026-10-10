@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
 import App from "./App";
+import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
 import { stationScope } from "./api";
 import "./styles.css";
@@ -9,11 +10,15 @@ type Access = {
   mode: "local" | "edge" | "fleet";
   authenticated: boolean;
   station_id: string | null;
+  account_login?: boolean;
+  user?: { username: string; role: string } | null;
 };
 export default function WorkspaceEntry() {
   const [access, setAccess] = useState<Access | null>(null);
   const [stations, setStations] = useState<Station[]>([]);
   const [key, setKey] = useState("");
+  const [username, setUsername] = useState("");
+  const [tab, setTab] = useState("stations");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [observed, setObserved] = useState("");
@@ -51,6 +56,8 @@ export default function WorkspaceEntry() {
     return (
       <App
         stationName={selected?.name}
+        role={access.user?.role ?? "admin"}
+        accountLogin={!!access.account_login}
         remoteMode={access.mode !== "local"}
         fleetMode={access.mode === "fleet"}
         logout={async () => {
@@ -69,7 +76,9 @@ export default function WorkspaceEntry() {
           <p>
             {access?.authenticated
               ? "查看边缘状态，进入独立工位处理采集、模型与证据。"
-              : "使用部署管理员提供的访问密钥登录。"}
+              : access?.account_login
+                ? "使用个人账号进入工作空间。"
+                : "使用部署管理员提供的访问密钥登录。"}
           </p>
         </div>
         {access?.authenticated && (
@@ -112,7 +121,10 @@ export default function WorkspaceEntry() {
               setBusy(true);
               setError("");
               try {
-                await control("access/login", { key });
+                await control(
+                  "access/login",
+                  access.account_login ? { username, password: key } : { key },
+                );
                 setKey("");
                 await refresh();
               } catch (e) {
@@ -122,8 +134,20 @@ export default function WorkspaceEntry() {
               }
             }}
           >
+            {access.account_login && (
+              <label>
+                账号名称
+                <input
+                  autoComplete="username"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  maxLength={48}
+                  required
+                />
+              </label>
+            )}
             <label>
-              访问密钥
+              {access.account_login ? "登录密码" : "访问密钥"}
               <input
                 type="password"
                 autoComplete="current-password"
@@ -157,7 +181,46 @@ export default function WorkspaceEntry() {
               刷新工位
             </button>
           </div>
-          <FleetPage stations={stations} stale={!!error} refresh={refresh} />
+          {access.account_login && (
+            <div className="fleet-toolbar">
+              <span className="muted">
+                {access.user?.username} ·{" "}
+                {
+                  {
+                    viewer: "查看权限",
+                    operator: "操作权限",
+                    admin: "管理权限",
+                  }[access.user?.role ?? "admin"]
+                }
+              </span>
+              {access.user?.role === "admin" && (
+                <div className="fleet-actions">
+                  <button
+                    onClick={() => setTab("stations")}
+                    aria-pressed={tab === "stations"}
+                  >
+                    工位总览
+                  </button>
+                  <button
+                    onClick={() => setTab("accounts")}
+                    aria-pressed={tab === "accounts"}
+                  >
+                    账号与操作记录
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {tab === "accounts" && access.user?.role === "admin" ? (
+            <RemoteAdminPanel />
+          ) : (
+            <FleetPage
+              stations={stations}
+              stale={!!error}
+              refresh={refresh}
+              canManage={!access.user || access.user.role === "admin"}
+            />
+          )}
         </>
       )}
     </main>

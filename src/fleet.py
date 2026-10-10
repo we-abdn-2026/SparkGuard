@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 import asyncio
 import time
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -15,6 +16,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.remote_access import RemoteAccess
+from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
 from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,12 +84,19 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
         if response.headers.get('x-spark-station-id') != edge['id']:
             raise ValueError('边缘身份无法核验')
         response.raise_for_status()
+        if response.headers.get('x-spark-protocol') != PROTOCOL_VERSION:
+            raise ValueError('边缘协议版本不兼容，请升级边缘服务')
         state = response.json()
         if not isinstance(state, dict) or state.get('station', {}).get('id') != edge['id']:
             raise ValueError('工位状态身份不匹配')
         if not isinstance(state.get('alert'), dict) or not isinstance(state.get('frame_count'), int):
             raise ValueError('边缘状态协议不完整')
         return state
+
+    @app.get('/api/health')
+    def health():
+        return {'status': 'ok', 'version': PRODUCT_VERSION, 'protocol': PROTOCOL_VERSION,
+                'instance': os.environ.get('SPARK_APP_INSTANCE'), 'station_id': None}
 
     @app.get('/api/fleet/registry')
     def inventory():
@@ -164,6 +173,16 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
             raise HTTPException(409, '工位已停用；边缘采集未受影响')
         if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):
             raise HTTPException(403, '该接口不允许通过集中入口调用')
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            try:
+                check = await app.state.client.get(edge['endpoint'] + '/api/health', headers=headers(edge), timeout=4)
+                check.raise_for_status()
+                if (check.headers.get('x-spark-station-id') != edge['id'] or
+                        check.headers.get('x-spark-protocol') != PROTOCOL_VERSION or
+                        check.json().get('protocol') != PROTOCOL_VERSION):
+                    raise ValueError('工位协议或身份不兼容')
+            except (httpx.HTTPError, ValueError, TypeError):
+                return JSONResponse({'detail': '工位身份或协议检查失败，操作未发送'}, status_code=502)
         # Never forward user-controlled Host, Authorization, Cookie or Origin.
         forwarded = headers(edge)
         for key in ('content-type', 'accept'):
