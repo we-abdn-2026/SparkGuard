@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 from fastapi.testclient import TestClient
@@ -151,7 +152,8 @@ def test_registry_preflight_conflicts_disable_and_restart(tmp_path):
         hub.post('/api/access/login',json={'key':'c'*48})
         listing = hub.get('/api/fleet/registry').json()['stations']
         assert len(listing) == 2 and listing[0]['name'] == 'New A' and not listing[0]['enabled']
-    assert (tmp_path/'fleet.fleet.sqlite').stat().st_mode & 0o777 == 0o600
+    if os.name != 'nt':
+        assert (tmp_path/'fleet.fleet.sqlite').stat().st_mode & 0o777 == 0o600
 
 
 def test_registry_rejects_unverified_endpoint_without_publishing(tmp_path):
