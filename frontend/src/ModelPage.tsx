@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
-import { Panel, Badge } from "./components";
+import { Panel, Badge, StatusFact } from "./components";
 import { VisionPanel } from "./VisionPanel";
 import { api } from "./api";
 import type { State, ModelPolicy } from "./types";
@@ -69,6 +69,19 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
     name !== m.name || endpoint !== m.endpoint || executable !== m.executable;
   const selectionChanged = name !== m.name;
   const busy = !!m.operation || m.pending;
+  const resourcesStale =
+    !m.resources_checked_at || Date.now() / 1000 - m.resources_checked_at > 15;
+  const nextStep = busy
+    ? "当前任务进行中；切换页面后仍可回来查看进度。"
+    : m.stale
+      ? "连接状态已过期，请核验连接后再使用模型。"
+      : m.connected
+        ? m.validation
+          ? "复核服务在线，可前往事件复核；模型回答仍需人工核验。"
+          : "服务在线，建议执行推理自检确认输出格式可用。"
+        : m.deployment?.ready
+          ? "部署文件上次检查通过，下一步启动本地服务。"
+          : "先检查部署条件；文件未准备时下载模型，已有外部服务则核验连接。";
   const run = (action: string) =>
     void act(
       `/model/${action}`,
@@ -76,6 +89,15 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
       "操作已提交，状态将在页面更新。",
       "POST",
     );
+  const suggestedAction = m.stale
+    ? "connect"
+    : m.connected
+      ? m.validation
+        ? null
+        : "validate"
+      : m.deployment?.ready
+        ? "start"
+        : "check";
   return (
     <>
       <div className="page-heading">
@@ -90,6 +112,77 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           <ShieldCheck size={13} />
           仅本机
         </Badge>
+      </div>
+      <div className="model-overview" aria-label="模型状态概览">
+        <StatusFact
+          title="部署文件"
+          value={
+            m.deployment
+              ? m.deployment.ready
+                ? "上次检查通过"
+                : "尚未准备完成"
+              : "尚未检查"
+          }
+          source="最近文件检查"
+          observedAt={m.deployment?.checked_at}
+        />
+        <StatusFact
+          title="服务连接"
+          value={
+            m.stale
+              ? "等待重新核验"
+              : m.connected
+                ? "服务可用"
+                : m.checked_at
+                  ? "未连接"
+                  : "尚未核验"
+          }
+          source="周期连接探测"
+          observedAt={m.checked_at}
+          stale={m.stale}
+          tone={m.connected ? "green" : ""}
+        />
+        <StatusFact
+          title="模型驻留"
+          value={
+            m.connected && m.resident_checked_at && !m.health_error
+              ? m.loaded.length
+                ? "已加载到内存"
+                : "当前未驻留"
+              : "未知"
+          }
+          source="运行时查询"
+          observedAt={m.resident_checked_at}
+          stale={m.stale}
+        />
+        <StatusFact
+          title="推理自检"
+          value={m.validation ? "最近自检通过" : "尚未执行"}
+          source="最近一次真实调用"
+          observedAt={m.validation?.created}
+        />
+      </div>
+      <div className="notice model-guidance" role="status">
+        <span>{nextStep}</span>
+        {suggestedAction && (
+          <button
+            disabled={
+              busy ||
+              dirty ||
+              (suggestedAction === "start" && !m.runtime_plan.start_supported)
+            }
+            onClick={() => run(suggestedAction)}
+          >
+            {
+              {
+                connect: "重新核验连接",
+                validate: "执行推理自检",
+                start: "启动已准备的服务",
+                check: "检查当前部署",
+              }[suggestedAction]
+            }
+          </button>
+        )}
       </div>
       <div className="settings-grid model-grid">
         <Panel title="复核模型" action={<Cpu size={19} />}>
@@ -241,6 +334,14 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           {m.pending && (
             <p className="muted">复核进行中，请等待完成再维护模型。</p>
           )}
+          {dirty && (
+            <p className="muted small">
+              当前有未保存的选择或连接设置；检查、启动与核验连接须先保存。已通过自检的模型请使用验证切换。
+            </p>
+          )}
+          {!m.owned && (
+            <p className="muted small">重启和停止仅对工作台启动的服务开放。</p>
+          )}
           {m.fault ? (
             <div role="alert" className="notice danger">
               <strong>{m.fault.message}</strong>
@@ -269,6 +370,9 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           </p>
         </Panel>
         <Panel title="部署与设备">
+          <p className="muted small">
+            以下是运行工作台后端的设备，由本机探测取得。浏览器所在设备不参与部署判断。
+          </p>
           <button
             disabled={busy || !m.runtime_plan.prepare_supported}
             onClick={() =>
@@ -298,7 +402,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               <dd>
                 {m.deployment
                   ? m.deployment.ready
-                    ? "已通过完整性检查"
+                    ? "最近检查通过"
                     : "尚未准备完成"
                   : "待检查"}
               </dd>
@@ -315,18 +419,37 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             </div>
             <div>
               <dt>整机可用内存</dt>
-              <dd>{bytes(m.resources.memory_available_bytes)}</dd>
+              <dd>
+                {resourcesStale
+                  ? "待更新"
+                  : bytes(m.resources.memory_available_bytes)}
+              </dd>
             </div>
             <div>
               <dt>磁盘可用空间</dt>
-              <dd>{bytes(m.resources.disk_free_bytes)}</dd>
+              <dd>
+                {resourcesStale ? "待更新" : bytes(m.resources.disk_free_bytes)}
+              </dd>
             </div>
           </dl>
+          <p className="muted small">
+            设备资源采样：
+            {m.resources_checked_at
+              ? new Date(m.resources_checked_at * 1000).toLocaleTimeString(
+                  "zh-CN",
+                )
+              : "等待首次探测"}
+            {resourcesStale ? " · 已过期" : ""}。每 {m.health_interval_seconds}{" "}
+            秒刷新；文件完整性与推理自检仅在执行检查时更新。
+          </p>
           <p className="muted small">
             文件检查通过后，仍需启动服务并执行推理检查。内存数据包含设备上的其他应用。
           </p>
         </Panel>
         <Panel title="运行策略">
+          <p className="muted small">
+            已保存配置 · 应用于后续请求。修改后点击保存生效。
+          </p>
           <label>
             运行方案
             <select
@@ -469,13 +592,24 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             <p className="model-path">
               {m.fault?.detail || m.error || m.health_error || "暂无故障"}
             </p>
-            <pre className="model-log">
-              {JSON.stringify(
-                { deployment: m.deployment, runtime: m.details, pid: m.pid },
-                null,
-                2,
-              )}
-            </pre>
+            <dl className="fact-list">
+              <div>
+                <dt>服务版本</dt>
+                <dd>{m.details.runtime_version || "尚未核验"}</dd>
+              </div>
+              <div>
+                <dt>模型规模</dt>
+                <dd>{m.details.parameter_size || "尚未核验"}</dd>
+              </div>
+              <div>
+                <dt>文件完整性</dt>
+                <dd>
+                  {m.deployment?.weight_verified
+                    ? "最近校验通过"
+                    : "尚未通过校验"}
+                </dd>
+              </div>
+            </dl>
           </details>
           <button onClick={() => setShowLog(!showLog)} aria-expanded={showLog}>
             {showLog ? "收起服务日志" : "查看服务日志"}

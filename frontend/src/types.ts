@@ -249,6 +249,7 @@ export interface State {
       platform?: string;
       architecture?: string;
     };
+    resources_checked_at: number | null;
     deployment: {
       ready: boolean;
       weight_verified: boolean;

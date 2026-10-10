@@ -182,7 +182,13 @@ export default function App() {
             <span className={`status-dot ${offline ? "" : "live"}`} />
             <span>
               端侧服务
-              <small>{offline ? "连接中断" : "本地运行 · 数据留在本机"}</small>
+              <small>
+                {offline
+                  ? "连接中断"
+                  : !state
+                    ? "正在连接"
+                    : "本地运行 · 数据留在本机"}
+              </small>
             </span>
             <ArrowUpRight size={14} />
           </div>
@@ -220,7 +226,11 @@ export default function App() {
           <div className="topbar-right">
             <span className={`connection ${offline ? "text-error" : ""}`}>
               <span className={`status-dot ${offline ? "" : "live"}`} />
-              {offline ? "服务离线" : "本地服务已连接"}
+              {offline
+                ? "服务离线"
+                : !state
+                  ? "正在连接本地服务"
+                  : "本地服务已连接"}
             </span>
             <span className="topbar-divider" />
             <button

@@ -24,6 +24,35 @@ export function Badge({
 }) {
   return <span className={`badge ${tone}`}>{children}</span>;
 }
+export function StatusFact({
+  title,
+  value,
+  source,
+  observedAt,
+  stale = false,
+  tone = "",
+}: {
+  title: string;
+  value: string;
+  source: string;
+  observedAt?: number | null;
+  stale?: boolean;
+  tone?: string;
+}) {
+  return (
+    <div className="status-fact">
+      <span className="muted small">{title}</span>
+      <Badge tone={stale ? "orange" : tone}>{value}</Badge>
+      <small>
+        {source}
+        {observedAt
+          ? ` · ${new Date(observedAt * 1000).toLocaleTimeString("zh-CN", { hour12: false })}`
+          : ""}
+        {stale ? " · 已过期" : ""}
+      </small>
+    </div>
+  );
+}
 export function Panel({
   title,
   eyebrow,
@@ -124,7 +153,7 @@ export function ImageView({
               </button>
             </div>
             <img src={src!} alt={`${label}放大`} />
-            <p>原始色彩 · 图像尺寸 640 × 480</p>
+            <p>原始色彩 · 按实际图像比例展示</p>
           </section>
         </div>
       )}

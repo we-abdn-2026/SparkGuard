@@ -65,6 +65,7 @@ class ModelManager:
         self.loaded = []
         self.resident_checked_at = None
         self.resources = {}
+        self.resources_checked_at = None
         self.deployment = None
         self.operation = None
         self.cancel_event = threading.Event()
@@ -330,6 +331,7 @@ class ModelManager:
         resources = resource_snapshot()
         with self.lock:
             self.resources = resources
+            self.resources_checked_at = time.time()
             if self.operation is not None or self.checked_at is None: return
             selection = self.name, self.endpoint
             revision = self.revision
@@ -392,7 +394,7 @@ class ModelManager:
                 'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
-                'resources': self.resources, 'deployment': self.deployment,
+                'resources': self.resources, 'resources_checked_at': self.resources_checked_at, 'deployment': self.deployment,
                 'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
                 'policy': self.policy, 'policy_presets': PRESETS, 'recovery': {'attempts_in_window':len(self.recovery_attempts), 'message':self.recovery_message},
                 'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
