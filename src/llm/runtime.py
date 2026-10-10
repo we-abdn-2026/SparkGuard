@@ -14,6 +14,8 @@ import httpx
 from src.acquisition import write_json
 from .deployment import ROOT, preflight, serving_environment
 from .spark_client import SparkXClient
+from .runtime_log import RuntimeLog
+from .faults import check_cancel
 
 
 class OwnedRuntime:
@@ -26,6 +28,7 @@ class OwnedRuntime:
         self.importer = None
         self.log_path = None
         self.receipt = None
+        self.log = None
         self.report = {}
 
     @property
@@ -48,38 +51,40 @@ class OwnedRuntime:
         self.receipt = self.directory / f'ollama-{port}.json'
         self.report = {**report, 'endpoint': endpoint, 'log': str(self.log_path)}
         try:
-            with self.log_path.open('ab') as log:
-                with self.lock:
-                    if self.cancel.is_set():
-                        raise RuntimeError('启动已取消')
-                    if self.owned:
-                        raise RuntimeError('本应用的服务已启动')
-                    self.process = subprocess.Popen([report['runtime_cli'], 'serve'], cwd=ROOT,
-                                                    env=environment, stdout=log, stderr=log)
-                    self.report['child_pid'] = self.process.pid
-                deadline = time.monotonic() + 60
-                with httpx.Client(timeout=2, trust_env=False) as client:
-                    while True:
-                        if self.cancel.is_set(): raise RuntimeError('启动已取消')
-                        if not self.owned: raise RuntimeError('Ollama 已退出，请查看日志')
-                        try:
-                            response = client.get(endpoint + '/api/version')
-                            response.raise_for_status()
-                            runtime = response.json()
-                            break
-                        except (httpx.HTTPError, ValueError):
-                            if time.monotonic() >= deadline: raise RuntimeError('服务就绪超时，请查看日志')
-                            self.cancel.wait(.25)
-                modelfile = ROOT / 'models' / ('Modelfile-4b' if size == '4b' else 'Modelfile')
-                with self.lock:
-                    if self.cancel.is_set(): raise RuntimeError('启动已取消')
-                    self.importer = subprocess.Popen([report['runtime_cli'], 'create', report['model'],
-                        '-f', str(modelfile)], cwd=ROOT, env=environment, stdout=log, stderr=log)
-                deadline = time.monotonic() + 240
-                while self.importer.poll() is None:
-                    if self.cancel.wait(.1): raise RuntimeError('启动已取消')
-                    if time.monotonic() >= deadline: raise RuntimeError('模型导入超时，请查看日志')
-                if self.importer.returncode: raise RuntimeError('模型导入失败，请查看日志')
+            self.log = RuntimeLog(self.log_path)
+            with self.lock:
+                if self.cancel.is_set():
+                    raise RuntimeError('启动已取消')
+                if self.owned:
+                    raise RuntimeError('本应用的服务已启动')
+                self.process = subprocess.Popen([report['runtime_cli'], 'serve'], cwd=ROOT,
+                                                env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+                self.report['child_pid'] = self.process.pid
+                self.log.attach(self.process)
+            deadline = time.monotonic() + 60
+            with httpx.Client(timeout=2, trust_env=False) as client:
+                while True:
+                    check_cancel(self.cancel)
+                    if not self.owned: raise RuntimeError('Ollama 已退出，请查看日志')
+                    try:
+                        response = client.get(endpoint + '/api/version')
+                        response.raise_for_status()
+                        runtime = response.json()
+                        break
+                    except (httpx.HTTPError, ValueError):
+                        if time.monotonic() >= deadline: raise RuntimeError('服务就绪超时，请查看日志')
+                        self.cancel.wait(.25)
+            modelfile = ROOT / 'models' / ('Modelfile-4b' if size == '4b' else 'Modelfile')
+            with self.lock:
+                check_cancel(self.cancel)
+                self.importer = subprocess.Popen([report['runtime_cli'], 'create', report['model'],
+                    '-f', str(modelfile)], cwd=ROOT, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+            self.log.attach(self.importer)
+            deadline = time.monotonic() + 240
+            while self.importer.poll() is None:
+                if self.cancel.wait(.1): raise RuntimeError('启动已取消')
+                if time.monotonic() >= deadline: raise RuntimeError('模型导入超时，请查看日志')
+            if self.importer.returncode: raise RuntimeError('模型导入失败，请查看日志')
             client = SparkXClient(report['model'], base_url=endpoint)
             if not client.initialize(): raise RuntimeError(client.last_error)
             if self.cancel.is_set() or not self.owned: raise RuntimeError('启动已取消或服务退出')
@@ -105,6 +110,7 @@ class OwnedRuntime:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=5)
+            if self.log is not None: self.log.finish()
             if self.receipt is not None:
                 write_json(self.receipt, {**self.report, 'status': 'stopped', 'stopped': time.time()})
 

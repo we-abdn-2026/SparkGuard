@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from src.acquisition import write_json
 from .deployment import preflight, resource_snapshot, runtime_plan
 from .runtime import OwnedRuntime
+from .faults import check_cancel, describe_fault, ModelFault
 from .spark_client import SparkXClient, OFFICIAL_WEIGHT_DIGESTS
 
 HEALTH_INTERVAL = 5
@@ -53,6 +54,9 @@ class ModelManager:
         self.resources = {}
         self.deployment = None
         self.operation = None
+        self.cancel_event = threading.Event()
+        self.fault = None
+        self.progress = None
         self.revision = 0
         self.runtime = OwnedRuntime(self.directory)
         self.stop_event = threading.Event()
@@ -134,22 +138,28 @@ class ModelManager:
             with self.lock: self.operation = None
 
     def launch(self, action):
-        if action not in ('check', 'start', 'stop'): raise ValueError('不支持的模型管理操作')
+        if action not in ('check', 'start', 'stop', 'restart'): raise ValueError('不支持的模型管理操作')
         with self.lock:
             self._require_idle()
             if action == 'start' and self.runtime.owned: raise RuntimeError('本应用的服务已启动')
             if action == 'start' and not runtime_plan(self.executable or None)['start_supported']:
                 raise ValueError('当前系统／架构不支持本地启动')
-            if action == 'stop' and not self.runtime.owned: raise RuntimeError('没有本应用拥有的服务；不能停止外部服务')
-            if action == 'start' and urlsplit(self.endpoint).hostname != '127.0.0.1':
+            if action in ('stop', 'restart') and not self.runtime.owned: raise RuntimeError('没有本应用拥有的服务；不能停止外部服务')
+            if action in ('start', 'restart') and urlsplit(self.endpoint).hostname != '127.0.0.1':
                 raise ValueError('页面启动服务须使用 http://127.0.0.1:<端口>')
             self.operation, self.error = action, ''
+            self.fault = None
+            self.cancel_event = threading.Event()
             self.revision += 1
             self.worker = threading.Thread(target=self._operate, args=(action,), name='model-operation', daemon=True)
             self.worker.start()
 
     def _operate(self, action):
         try:
+            if action == 'restart':
+                self.runtime.close()
+                with self.lock: self.connected = False
+            check_cancel(self.cancel_event)
             if action == 'stop':
                 self.runtime.close()
                 with self.lock:
@@ -160,13 +170,16 @@ class ModelManager:
                     self.checked_at = time.time()
                     self.health_error = ''
             else:
-                report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None)
+                report = preflight('4b' if self.name == 'spark-drift:4b-q4' else '1.7b', self.executable or None, self.cancel_event)
                 with self.lock: self.deployment = report
+                check_cancel(self.cancel_event)
                 if self.stop_event.is_set(): return
-                if action == 'start':
+                if action in ('start', 'restart'):
                     with self.lock:
                         if self.stop_event.is_set(): return
+                        check_cancel(self.cancel_event)
                         self.runtime = OwnedRuntime(self.directory)
+                        self.runtime.cancel = self.cancel_event
                     client = self.runtime.start('4b' if self.name == 'spark-drift:4b-q4' else '1.7b',
                                                 urlsplit(self.endpoint).port, report=report)
                     with self.lock:
@@ -179,13 +192,28 @@ class ModelManager:
         except Exception as exc:
             with self.lock:
                 self.error = str(exc)
-                if action in ('start', 'stop'):
+                self.fault = describe_fault(exc)
+                self.fault['impact'] = '采集和人工核验可继续；请重新检查模型可用状态。'
+                if action in ('start', 'stop', 'restart'):
                     self.connected = False
                     self.details = {}
                     self.loaded = []
                     self.resident_checked_at = None
         finally:
             with self.lock: self.operation = None
+
+    def cancel_operation(self):
+        with self.lock:
+            if self.operation not in ('check', 'start', 'restart', 'prepare'):
+                raise RuntimeError('当前操作不能取消')
+            self.cancel_event.set()
+            # Runtime uses the same event for startup, preventing a late spawn.
+            if self.operation in ('start', 'restart'): self.runtime.cancel.set()
+
+    def diagnostics(self):
+        # Explicit export: no camera images, operator notes, environment or review prompts.
+        return {'format': 'spark-model-diagnostics-v1', 'created': time.time(),
+                'model': self.snapshot(), 'logs': self.log_tail()}
 
     def refresh_health(self):
         resources = resource_snapshot()
@@ -228,9 +256,9 @@ class ModelManager:
         with self.lock:
             stale = self.checked_at is not None and time.time() - self.checked_at > STALE_AFTER
             return copy.deepcopy({'name': self.name, 'endpoint': self.endpoint,
-                'connected': self.connected and not stale and self.operation not in ('start', 'stop'),
+                'connected': self.connected and not stale and self.operation not in ('start', 'stop', 'restart'),
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
-                'error': self.error, 'health_error': self.health_error, 'operation': self.operation,
+                'error': self.error, 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'deployment': self.deployment,
@@ -243,6 +271,7 @@ class ModelManager:
 
     def close(self):
         self.stop_event.set()
+        self.cancel_event.set()
         try:
             self.runtime.close()
         finally:

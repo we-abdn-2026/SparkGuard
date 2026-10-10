@@ -194,7 +194,19 @@ export interface State {
     stale: boolean;
     health_error: string;
     resident_checked_at: number | null;
-    operation: "check" | "start" | "stop" | "connect" | null;
+    operation: string | null;
+    fault: {
+      code: string;
+      message: string;
+      remedy: string;
+      impact: string;
+      detail: string;
+    } | null;
+    progress: {
+      phase: string;
+      completed_bytes?: number;
+      total_bytes?: number;
+    } | null;
     owned: boolean;
     pid: number | null;
     config_path: string;

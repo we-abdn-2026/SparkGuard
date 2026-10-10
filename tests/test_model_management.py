@@ -197,6 +197,8 @@ def test_start_metadata_failure_cleans_only_created_process(tmp_path, monkeypatc
         pid = 999
         returncode = None
         def __init__(self, command, **kwargs):
+            import io
+            self.stdout = io.BytesIO(b"fixture log")
             self.returncode = 0 if 'create' in command else None
             self.terminated = False
             processes.append(self)

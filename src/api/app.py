@@ -529,8 +529,19 @@ def create_app(database: Path | None = None, serve_frontend: bool = True) -> Fas
         station(request).models.configure(command.name, command.endpoint, command.executable)
         return {'ok': True}
 
+    @app.post('/api/model/cancel')
+    def cancel_model(request: Request):
+        station(request).models.cancel_operation()
+        return {'ok': True}
+
+    @app.get('/api/model/diagnostics')
+    def model_diagnostics(request: Request):
+        return Response(json.dumps(station(request).models.diagnostics(), ensure_ascii=False),
+                        media_type='application/json',
+                        headers={'Content-Disposition': 'attachment; filename="spark-model-diagnostics.json"'})
+
     @app.post('/api/model/{action}')
-    def model_operation(action: Literal['check', 'start', 'stop'], request: Request):
+    def model_operation(action: Literal['check', 'start', 'stop', 'restart'], request: Request):
         station(request).models.launch(action)
         return JSONResponse({'status': 'pending', 'operation': action}, status_code=202)
 

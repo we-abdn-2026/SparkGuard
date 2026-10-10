@@ -11,6 +11,7 @@ import subprocess
 import time
 
 import psutil
+from .faults import check_cancel
 
 ROOT = Path(__file__).resolve().parents[2]
 MIN_OLLAMA_VERSION = (0, 34, 1)
@@ -55,11 +56,16 @@ def model_manifest(size):
     return json.loads((ROOT/'models'/('manifest-4b.json' if size == '4b' else 'manifest.json')).read_bytes())
 
 
-def verify_weight(path, manifest):
+def verify_weight(path, manifest, cancel=None):
     path = Path(path)
     if not path.is_file() or path.stat().st_size != manifest['size']: return False
     with path.open('rb') as handle:
-        return hashlib.file_digest(handle,'sha256').hexdigest() == manifest['sha256']
+        digest = hashlib.sha256()
+        while chunk := handle.read(4 * 1024 * 1024):
+            check_cancel(cancel)
+            digest.update(chunk)
+        check_cancel(cancel)
+        return digest.hexdigest() == manifest['sha256']
 
 
 def runtime_cli(explicit=None):
@@ -126,10 +132,11 @@ def serving_environment(port):
     return environment
 
 
-def preflight(size, executable=None):
+def preflight(size, executable=None, cancel=None):
     manifest = model_manifest(size)
     path = ROOT / 'models' / manifest['file']
-    verified = verify_weight(path, manifest)
+    verified = verify_weight(path, manifest, cancel)
+    check_cancel(cancel)
     cli = None
     error = ''
     try:
