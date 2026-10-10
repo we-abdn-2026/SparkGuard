@@ -47,6 +47,7 @@ def test_account_roles_revocation_last_admin_and_audit(tmp_path):
         assert client.get('/api/access/audit?before='+str(audit['next_cursor'])).json()['items']
         all_items = client.get('/api/access/audit').json()['items']
         assert any(item['actor']=='viewer' and item['result']=='denied' for item in all_items)
+        assert any(item['actor']=='admin' and item['path']=='/api/access/login' and item['result']=='http_accepted' for item in all_items)
         assert any(item['actor']=='operator' and item['result']=='http_accepted' for item in all_items)
         assert PASSWORD not in json.dumps(all_items) and KEY not in json.dumps(all_items)
         # A currently valid session is revoked by role/password/enabled changes.

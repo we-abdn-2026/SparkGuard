@@ -98,8 +98,11 @@ class IdentityStore:
                                 (time.time(), actor['username'], actor['role'], method, path[:1000], 'intent'))
             return cursor.lastrowid
 
-    def finish(self, audit_id, result, status=None):
+    def finish(self, audit_id, result, status=None, actor=None):
         with self.connect() as db:
+            if actor:
+                db.execute('UPDATE access_audit SET actor=?,role=? WHERE id=?',
+                           (actor['username'], actor['role'], audit_id))
             db.execute('UPDATE access_audit SET finished=?,result=?,status=? WHERE id=?',
                        (time.time(), result, status, audit_id))
 
