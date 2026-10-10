@@ -145,8 +145,8 @@ def install_maintenance(app, registry, access):
             raise HTTPException(422, '资产无法校验，请检查配方目录及依赖版本') from error
 
     @app.get('/api/fleet/jobs')
-    def listing(before: int | None = Query(default=None, ge=1), limit: int = Query(default=20, ge=1, le=50)):
-        return jobs.listing(before, limit)
+    def listing(before: int | None = Query(default=None, ge=1), limit: int = Query(default=20, ge=1, le=50), attention: bool = False):
+        return jobs.listing(before, limit, attention)
 
     @app.post('/api/fleet/jobs')
     async def submit(command: JobRequest, request: Request):

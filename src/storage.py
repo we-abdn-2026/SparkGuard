@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any, Iterator
 from contextlib import closing, contextmanager
@@ -123,6 +124,17 @@ class EvidenceStore:
         items = [{'id': r[0], 'created': r[1], **dict(zip(fields, r[2:7])), 'drift_type': r[7],
                   'assessment': json.loads(r[8]) if r[8] else None} for r in rows[:limit]]
         return {'items': items, 'next_before': items[-1]['id'] if len(rows) > limit else None}
+
+    def pending_incidents(self, limit=20, before=None):
+        """All sessions in the active database; no image payloads or assessment claims."""
+        pending = "e.kind='incident' AND NOT EXISTS (SELECT 1 FROM events a WHERE a.session=e.session AND a.kind='incident_assessment' AND json_extract(a.payload,'$.incident_id')=e.id)"
+        with self.connect() as db:
+            db.execute('BEGIN')
+            count = db.execute('SELECT COUNT(*) FROM events e WHERE '+pending).fetchone()[0]
+            rows = db.execute("SELECT e.id,e.session,e.created,json_extract(e.payload,'$.trigger'),json_extract(e.payload,'$.rule_report.drift_type'),json_extract(e.payload,'$.source') FROM events e WHERE "+pending+' AND e.id < ? ORDER BY e.id DESC LIMIT ?', (before or 2**63-1, limit+1)).fetchall()
+        items = [dict(zip(('id','session','created','trigger','drift_type','source'), row)) for row in rows[:limit]]
+        return {'items':items, 'pending_count':count, 'next_before':items[-1]['id'] if len(rows)>limit else None,
+                'scope':'active_database', 'observed_at':time.time()}
 
     def revision(self, session: str) -> int:
         with self.connect() as db:

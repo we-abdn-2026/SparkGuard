@@ -51,8 +51,8 @@ export function FleetGuide({
           <p>
             模型解释是原因假设；人工记录和模拟控制反馈独立留存。反馈未知时先核对，避免重复发送。
           </p>
-          <button onClick={() => open("stations")}>
-            返回总览 <ArrowRight size={16} />
+          <button onClick={() => open("inbox")}>
+            查看集中待办 <ArrowRight size={16} />
           </button>
         </article>
       </div>

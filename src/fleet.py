@@ -22,6 +22,7 @@ from src.remote_access import RemoteAccess
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
 from src.fleet_maintenance import install_maintenance
 from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
+from src.fleet_inbox import install_inbox
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,6 +86,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[access.hostname, 'testserver', '127.0.0.1', 'localhost'])
     access.install(app, mode='fleet')
     install_maintenance(app, registry, access)
+    install_inbox(app, registry)
 
     app.state.registry = registry
 

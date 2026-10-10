@@ -7,7 +7,7 @@ import {
   Sparkles,
   Check,
 } from "lucide-react";
-import { api, download } from "./api";
+import { api, download, stationScope } from "./api";
 import { Badge, ImageView, Panel } from "./components";
 import type { Bundle, Incident, Session, State } from "./types";
 import {
@@ -30,11 +30,13 @@ export function ReviewPage({
   state,
   act,
   initialId,
+  initialSession,
   onOpened,
 }: {
   state: State;
   act: Act;
   initialId?: number;
+  initialSession?: string;
   onOpened: () => void;
 }) {
   const [session, setSession] = useSessionValue(
@@ -75,19 +77,25 @@ export function ReviewPage({
   activeEvent.current = `${session}:${selected}`;
   useEffect(() => {
     if (initialId !== undefined) {
+      const targetSession = initialSession ?? state.session;
       try {
         sessionStorage.setItem(
-          `spark:review:selected:${state.session}`,
+          `spark:${stationScope ? stationScope + ":" : ""}review:selected:${targetSession}`,
           JSON.stringify(initialId),
         );
       } catch {
         /* optional tab storage */
       }
-      setSession(state.session);
-      if (session === state.session) setSelected(initialId);
-      onOpened();
+      setSession(targetSession);
+      if (session === targetSession) {
+        setSelected(initialId);
+        setFilter("all");
+        setSearch("");
+        setPages([]);
+        onOpened();
+      }
     }
-  }, [initialId]);
+  }, [initialId, initialSession, session]);
   useEffect(() => {
     api<Session[]>("/sessions")
       .then((data) => {

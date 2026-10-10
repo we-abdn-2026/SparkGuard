@@ -53,9 +53,11 @@ export default function App({
 }) {
   const initial = location.hash.slice(1);
   const [route, setRoute] = useState(
-    pages.some((p) => p.id === initial.split("/")[0]) ? initial : "monitor",
+    pages.some((p) => p.id === initial.split("/")[0].split("?")[0])
+      ? initial
+      : "monitor",
   );
-  const page = route.split("/")[0];
+  const page = route.split("/")[0].split("?")[0];
   const [state, setState] = useState<State | null>(null),
     [incidents, setIncidents] = useState<Incident[]>([]);
   const [offline, setOffline] = useState(""),
@@ -63,7 +65,20 @@ export default function App({
     [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false),
-    [selectedEvent, setSelectedEvent] = useState<number>();
+    [selectedEvent, setSelectedEvent] = useState<number | undefined>(() => {
+      const value = new URLSearchParams(initial.split("?")[1]).get("event");
+      return value &&
+        /^[1-9][0-9]*$/.test(value) &&
+        Number.isSafeInteger(Number(value))
+        ? Number(value)
+        : undefined;
+    });
+  const [selectedSession, setSelectedSession] = useState<string | undefined>(
+    () => {
+      const value = new URLSearchParams(initial.split("?")[1]).get("session");
+      return value && /^[a-zA-Z0-9]{1,100}$/.test(value) ? value : undefined;
+    },
+  );
   const busyRef = useRef(false);
   const stateRef = useRef<State | null>(null);
   const incidentRevision = useRef("");
@@ -122,7 +137,22 @@ export default function App({
   useEffect(() => {
     const listener = () => {
       const id = location.hash.slice(1);
-      if (pages.some((p) => p.id === id.split("/")[0])) {
+      if (pages.some((p) => p.id === id.split("/")[0].split("?")[0])) {
+        const query = new URLSearchParams(id.split("?")[1]);
+        const event = query.get("event"),
+          session = query.get("session");
+        if (
+          event &&
+          /^[1-9][0-9]*$/.test(event) &&
+          Number.isSafeInteger(Number(event))
+        ) {
+          setSelectedEvent(Number(event));
+          setSelectedSession(
+            session && /^[a-zA-Z0-9]{1,100}$/.test(session)
+              ? session
+              : undefined,
+          );
+        }
         setRoute(id);
         setMenu(false);
         window.scrollTo({ top: 0, behavior: "instant" });
@@ -144,6 +174,7 @@ export default function App({
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   const openReview = (id?: number) => {
+    setSelectedSession(undefined);
     setSelectedEvent(id);
     navigate("review");
   };
@@ -376,6 +407,7 @@ export default function App({
                     state={state}
                     act={act}
                     initialId={selectedEvent}
+                    initialSession={selectedSession}
                     onOpened={() => setSelectedEvent(undefined)}
                   />
                 )}

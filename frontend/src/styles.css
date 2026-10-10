@@ -3155,3 +3155,43 @@ input[type="range"] {
     grid-template-columns: 1fr;
   }
 }
+.fleet-inbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.panel > .fleet-actions {
+  margin: 16px 18px;
+}
+.fleet-inbox-grid .fleet-inbox-list {
+  max-height: 640px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.fleet-inbox-list {
+  margin: 18px;
+  display: grid;
+  gap: 12px;
+}
+.fleet-inbox-list article {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.fleet-inbox-list p {
+  color: var(--muted);
+  line-height: 1.7;
+}
+.fleet-inbox-list .fleet-actions {
+  margin: 0;
+}
+.fleet-inbox-intro .fleet-actions label {
+  min-width: 150px;
+}
+@media (max-width: 800px) {
+  .fleet-inbox-grid {
+    grid-template-columns: 1fr;
+  }
+}

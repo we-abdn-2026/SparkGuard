@@ -56,6 +56,39 @@ def main():
                 page.get_by_role('link', name='进入首个工位', exact=True).click()
                 expect(page.get_by_role('heading', name='监测工作台', exact=True)).to_be_visible()
                 assert '/stations/demo-a/' in page.url
+                url=result['url']
+                # Create explicit operator-bookmarked evidence through the real API.
+                for _ in range(22):
+                    assert page.request.post(url+'/stations/demo-a/api/capture', data={'action':'sample'}).ok
+                    assert page.request.post(url+'/stations/demo-a/api/capture', data={'action':'bookmark'}).ok
+                page.goto(url)
+                page.get_by_role('button',name='集中异常与待办',exact=True).click()
+                expect(page.get_by_role('heading',name='集中异常与待办',exact=True).last).to_be_visible()
+                expect(page.get_by_text('22 条待复核',exact=True)).to_be_visible()
+                expect(page.get_by_role('link',name='查看原始证据',exact=True)).to_have_count(20)
+                page.get_by_role('button',name='加载更早待办',exact=True).click()
+                expect(page.get_by_role('link',name='查看原始证据',exact=True)).to_have_count(22)
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                    page.screenshot(path=str(args.output/f'inbox-{label}.png'),full_page=True)
+                target=page.get_by_role('link',name='查看原始证据',exact=True).last
+                destination=target.get_attribute('href')
+                target.click()
+                expect(page.get_by_role('heading',name='事件复核',exact=True)).to_be_visible()
+                expect(page.locator('.saved-assessment')).not_to_be_visible()
+                from urllib.parse import parse_qs
+                event_id=parse_qs(destination.split('?')[1])['event'][0]
+                expect(page.get_by_text(f'EVENT #{event_id}',exact=True)).to_be_visible()
+                page.get_by_label('复核记录',exact=True).fill('集中待办直达原始证据，人工核对后保留证据不足。')
+                page.get_by_role('button',name='记录人工复核',exact=True).click()
+                expect(page.locator('.saved-assessment')).to_be_visible()
+                page.goto(url)
+                page.get_by_role('button',name='集中异常与待办',exact=True).click()
+                expect(page.get_by_text('21 条待复核',exact=True)).to_be_visible()
+                # HTTP status and direct identity checked even when the event is outside first queue page.
+                state=page.request.get(url+'/stations/demo-a/api/state').json()
+                assert page.request.get(url+f'/stations/demo-a/api/sessions/{state["session"]}/incidents/{event_id}').ok
                 browser.close()
             with httpx.Client(base_url=result['url'], trust_env=False) as client:
                 assert client.post('/api/access/login', json={'username': 'admin', 'password': password}).status_code == 200
