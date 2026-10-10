@@ -2138,6 +2138,52 @@ ul {
   margin-left: 10px;
 }
 
+.model-assets {
+  display: grid;
+  gap: 12px;
+  margin: 18px;
+}
+.model-asset {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+.model-asset-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.model-asset-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.model-asset-meta {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.model-asset-status {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.model-asset-checked {
+  margin: 8px 0 0;
+}
+.model-asset > details {
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+}
+.model-asset > details p {
+  margin: 10px 0 0;
+}
+
 .model-grid .panel > .check-label {
   display: flex;
   align-items: center;

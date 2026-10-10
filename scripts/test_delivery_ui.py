@@ -117,6 +117,27 @@ def main():
                         page.wait_for_timeout(500)
                         page.evaluate('window.scrollTo(0,0)')
                         assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size, route)
+                        if route == 'models':
+                            cards = page.locator('.model-asset')
+                            expect(cards).to_have_count(2)
+                            bounds = cards.evaluate_all('''cards => cards.map(card => {
+                                const box = card.getBoundingClientRect();
+                                const title = card.querySelector('h3').getBoundingClientRect();
+                                const badge = card.querySelector('.badge').getBoundingClientRect();
+                                return {left: box.left, top: box.top, bottom: box.bottom,
+                                        titleLeft: title.left, titleRight: title.right,
+                                        titleTop: title.top, titleBottom: title.bottom,
+                                        badgeLeft: badge.left, badgeTop: badge.top};
+                            })''')
+                            assert all(x['titleLeft']-x['left'] >= 15 for x in bounds), (size,bounds)
+                            assert bounds[1]['top']-bounds[0]['bottom'] >= 11, (size,bounds)
+                            assert abs(bounds[0]['titleLeft']-bounds[1]['titleLeft']) < 1, (size,bounds)
+                            assert all(x['badgeLeft'] >= x['titleRight']+7
+                                       or x['badgeTop'] >= x['titleBottom'] for x in bounds), (size,bounds)
+                            expect(cards.first.get_by_text('当前配置',exact=True)).to_be_visible()
+                            cards.first.locator('summary').click()
+                            expect(cards.first.locator('.model-path')).to_be_visible()
+                            cards.first.locator('summary').click()
                         page.screenshot(path=str(args.output/f'{route}-{size}.png'), full_page=True, animations='disabled')
                         if route == 'settings':
                             for tab in ['操作引导','采集与演示','样本与回放','证据与维护']:
@@ -126,6 +147,7 @@ def main():
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,tab)
                                 page.screenshot(path=str(args.output/f'settings-{tab}-{size}.png'), full_page=True, animations='disabled')
                 checks.append('Six pages at desktop and 390px without document overflow')
+                checks.append('Model asset titles inset and aligned, cards separated, badges do not overlap, source disclosure works at both widths')
                 page.set_viewport_size({'width': 1440, 'height': 1000})
                 page.request.post(url+'/api/scenario', data={'scenario': 'focus_change', 'intensity': .8})
                 page.request.post(url+'/api/capture', data={'action': 'sample'})
@@ -154,6 +176,7 @@ def main():
     report = {'format': 'spark-delivery-ui-v1', 'observed': time.time(), 'platform': platform.platform(),
               'browser': 'Chrome', 'browser_version': browser_version,
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
+              'working_tree_dirty': subprocess.run(['git','diff','--quiet'],cwd=ROOT).returncode != 0,
               'checks': checks, 'page_errors': errors, 'frontend_files': files, 'screenshots': screenshots,
               'scope': 'Isolated synthetic browser and lifecycle checks; no real model, camera or effect evaluation.'}
     (args.output/'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

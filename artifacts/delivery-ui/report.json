@@ -1,17 +1,19 @@
 {
   "format": "spark-delivery-ui-v1",
-  "observed": 1791622740.4490461,
+  "observed": 1791628929.1834729,
   "platform": "macOS-26.6-arm64-arm-64bit",
   "browser": "Chrome",
   "browser_version": "155.0.8059.39",
-  "revision": "07e5817239a48ba248992193f1b3dd1f4e62eea9",
+  "revision": "bd2b89ba9f2296dd5a2993bce74c530e4053f738",
+  "working_tree_dirty": true,
   "checks": [
     "Guide navigation, human review without model, complete export and no invented model result",
     "Guide failure visible and retry recovers",
     "Settings tabs retain form draft and support keyboard selection",
     "Trend window, local scale, keyboard frame selection and frozen image modal with focus containment",
     "Six pages at desktop and 390px without document overflow",
-    "Current React presentation captures use measured synthetic blur, without a model answer"
+    "Model asset titles inset and aligned, cards separated, badges do not overlap, source disclosure works at both widths",
+    "Current React documentation captures use measured synthetic blur, without a model answer"
   ],
   "page_errors": [],
   "frontend_files": {
@@ -30,7 +32,7 @@
     "frontend/src/ImageCompare.tsx": "b77fcb270214a24fea9a094755b6e41b3467e66fef6e41fa6e370e51253ad75e",
     "frontend/src/InspectionResults.tsx": "00c6a18b84f3a58654660576ab96cb8e2632c93c81d7e13584c80374ed59a5f2",
     "frontend/src/MaintenancePanel.tsx": "3a70acac0b17c7c16dfa2efd957ceb790f6d59a3d8a46c6a755c29c2c8683c3f",
-    "frontend/src/ModelPage.tsx": "b7520c5c3b973ee412d3c3baa204c38935c34a8d755e9992d50be208dfc2633c",
+    "frontend/src/ModelPage.tsx": "3bfcbeb42309a13224bc622c3b35a9afd2ea696663dceafac5a30560bc60b5c0",
     "frontend/src/MonitorPage.tsx": "aef1d907d8806dd203b32264e04aefd906d851f8e2155b6f1fcf6a3c8f2811bc",
     "frontend/src/PathInput.tsx": "f6cc01a29ea5d6486598cdc96e1e291e41d3f7896aae653191803b8597325766",
     "frontend/src/ReviewPage.tsx": "4f5a9b9d649124effab1ed76bbdbe18c440a8db74619a6d86edd16ad6b3c2180",
@@ -42,32 +44,23 @@
     "frontend/src/components.tsx": "8041cc14abdef6e73fb7528b696fc049f6892807458391cea9a98425633d5d0d",
     "frontend/src/evaluationTypes.ts": "45b813aaaeae4d1e96ccc3fc937b6369a6c32ad016197aac3b8de465ab459853",
     "frontend/src/main.tsx": "60ecfb9d33ca65fd3f0f3455f6dd6fabcdbd6e6b16f586aeb93069d9825ebef5",
-    "frontend/src/styles.css": "1446f0f3d4371e868f5d450548e57f13251ee31b3e1dfed22eb9caada9431794",
+    "frontend/src/styles.css": "1d6bfc007967d99878288a8768dc13189449a8af399d64b0b1bab4e87fde0daa",
     "frontend/src/types.ts": "ac0fc15d51ae4a8dccb153e539f42ec629e5c433cc34e575bd25fb4711b0eaf0",
     "frontend/src/useSessionValue.ts": "bd2db81a148edbdc861aeb5943ea6e30e7ad2b749298e11e53806f1a115518a8",
     "frontend/tsconfig.json": "d8f5f3e540e35aba188ae5ed2396f2c7eb79cb7d6423f3a8ad57e521c09b3ec3",
     "frontend/vite.config.ts": "b6c770bec41b9d752ba28f95262d16908690dc704c5fb400cbaf8d9ccf2794f1"
   },
   "screenshots": {
-    "models-desktop.png": "5d8c33be78997dd275e31f59d4e7b6d999711bfd022f6422a204c9ac351fc450",
-    "baseline-desktop.png": "e3ef1a2eff6b02645a8ed9fa387311dc33bda8b87b05c7d7ab5b267f9eb801be",
-    "evaluation-desktop.png": "d26238081b4f9d67ffd6af25626709aaaf32fed71ded2d740d3c8c768c1a3194",
-    "settings-操作引导-desktop.png": "ac35ed0d4d64ee6b2a49604df02942734b8a813090f145c6968365a3ac6727fa",
-    "monitor-mobile.png": "761f94f863174e0b322b2e29f1a242c16fa7b9a976efd330d45cb4b32bcd41ef",
+    "models-desktop.png": "9811d357bb74b45db6d629bd05c0184144b36b8a0f1ab853906e9d5afe27cb3a",
+    "baseline-desktop.png": "40672e9d90378bfa405177b91a193d102038863db9b86e49cc21721e37d65c9b",
+    "evaluation-desktop.png": "3f7246763f7efa57fc8d398a08e621459842632d042c805b66edd696952977ff",
+    "settings-操作引导-desktop.png": "c7cf72642064675236e2f714859c2bbb305db85d3f2950272ca3d981fef93401",
+    "monitor-mobile.png": "ffed182a249373a372066d94040363a251dbe4510691a4b8646e8049723b0bee",
     "settings-操作引导-mobile.png": "f90c763dd395176ed718ff1f18d480d08096d9012b170484998597026c20a651",
-    "monitor.png": "39a25601f4b83d14f827b13b0fbe74422c69db7a4a0f7640aaed03f3516a56cd",
-    "review.png": "5884427bae88a102038c9951badc93187ae066d3e88ee86cad3abc18c4ffe9d2"
+    "monitor.png": "cbf55e1460eb5c7823629cf05f3634b0689fa1e7ec4897e740db874376aee810",
+    "review.png": "ac63fc53313c0a2773bb19620e8cb8262ee7691087c0d951b5c14285ae993da5"
   },
   "scope": "Isolated synthetic browser and lifecycle checks; no real model, camera or effect evaluation.",
-  "selection": "Selected documentation images from the isolated browser capture. monitor-slide.png and review-slide.png renamed to monitor.png and review.png; image bytes unchanged. Runtime receipts and session exports excluded.",
-  "visually_inspected": [
-    "models-desktop.png",
-    "baseline-desktop.png",
-    "evaluation-desktop.png",
-    "settings-操作引导-desktop.png",
-    "monitor-mobile.png",
-    "settings-操作引导-mobile.png",
-    "monitor.png",
-    "review.png"
-  ]
+  "selection": "Selected documentation images from the isolated browser capture; runtime credentials and session export excluded.",
+  "visual_review_scope": "Model asset section inspected in a desktop crop and in the mobile screenshot; the browser checks do not certify the full visual design."
 }

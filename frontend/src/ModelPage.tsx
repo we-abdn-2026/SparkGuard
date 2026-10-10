@@ -401,16 +401,18 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
           </p>
           <div className="model-assets" aria-label="复核模型资产">
             {m.catalog.map((asset) => (
-              <div className="operation-record" key={asset.name}>
-                <strong>{asset.title}</strong>{" "}
-                <Badge tone={asset.selected ? "blue" : ""}>
-                  {asset.selected ? "当前使用" : "可选模型"}
-                </Badge>
-                <p className="small">
+              <article className="model-asset" key={asset.name}>
+                <div className="model-asset-heading">
+                  <h3>{asset.title}</h3>
+                  <Badge tone={asset.selected ? "blue" : ""}>
+                    {asset.selected ? "当前配置" : "可选模型"}
+                  </Badge>
+                </div>
+                <p className="model-asset-meta">
                   {asset.purpose} · {asset.quantization} ·{" "}
                   {bytes(asset.size_bytes)}
                 </p>
-                <p className="small">
+                <p className="model-asset-status">
                   文件：
                   {
                     (
@@ -426,7 +428,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   }
                 </p>
                 {asset.checked_at && (
-                  <p className="muted small">
+                  <p className="model-asset-checked muted small">
                     最近检查：
                     {new Date(asset.checked_at * 1000).toLocaleString("zh-CN")}
                   </p>
@@ -437,7 +439,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     {asset.source} · {asset.license} · {asset.revision}
                   </p>
                 </details>
-              </div>
+              </article>
             ))}
           </div>
           <dl className="fact-list">
