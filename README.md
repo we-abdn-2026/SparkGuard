@@ -67,7 +67,7 @@ python scripts/prepare_workstation.py
 
 ## 监测界面
 
-README 首图展示独立工位上的软件失焦与模拟停线；[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)及[采集来源清单](artifacts/delivery-ui/report.json)供查看。截图使用合成样本，仅用于界面说明，不作为检测或真实停线效果证据。
+README 首图为监测工作台桌面截图（1440px），展示合成 PCB 的软件失焦与模拟停线。截图仅用于界面说明，不作为检测或真实停线效果证据。
 
 ## 本地运行边界
 
@@ -85,7 +85,6 @@ README 首图展示独立工位上的软件失焦与模拟停线；[窄屏监测
 | 部署与维护 | [多工位与远程部署](docs/remote-workstations.md) · [模拟产线控制](docs/line-control.md) · [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
 | 研发与证据 | [公开数据](docs/public-data.md) · [视觉研发协议](docs/vision-acceptance.md) · [回放评估](docs/evaluation.md) · [复核研究](docs/review-evaluation.md) · [长测范围](docs/soak.md) · [验证记录](docs/verification.md) |
 | 项目说明 | [开发计划](ROADMAP.md) · [界面设计与参考来源](docs/ui-design.md) · [仓库约定](docs/repository.md) · [第三方组件](docs/third_party.md) |
-| 展示素材 | [PPT 截图与简洁图注](docs/presentation.md) |
 
 ## 开发检查
 
@@ -95,7 +94,7 @@ npm run build --prefix frontend
 npm run format:check --prefix frontend
 ```
 
-上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output artifacts/ui-workstation`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
+上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output runtime/ui-check-new --screenshots all`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
 
 ## 本机多工位演示
 

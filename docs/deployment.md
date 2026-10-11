@@ -127,6 +127,6 @@ ResNet18／PaDiM 不加入默认工作台运行依赖。安装 `requirements-vis
 
 `test_ui.py --url <实际本地地址> --model-review --model spark-drift:4b-q4` 可验证4B界面。`verify_device.py` 只保留摄像头指标与模型响应、不保存像素；低信号校准失败为预期的保护性拒绝。当前报告不能作为工厂验证。
 
-`compare_thinking.py --input artifacts/benchmark-4b.json --model spark-drift:4b-q4` 复用固定提示词做思考模式对照。当前测试耗尽预算未生成有效结构化答案，不推荐作为默认交互；延迟包含失败调用。
+`compare_thinking.py --input /path/to/new-benchmark.json --model spark-drift:4b-q4` 复用固定提示词做思考模式对照。当前测试耗尽预算未生成有效结构化答案，不推荐作为默认交互；延迟包含失败调用。
 
-React 浏览器验收使用已安装的 Chrome（或 `--channel msedge` / `chromium`），新证据写入 `artifacts/ui-react/`。本轮已检查桌面与手机截图；团队仍应结合目标工位屏幕与操作习惯验收，历史 PPT 截图不是当前 React 界面。
+React 浏览器验收使用已安装的 Chrome（或 `--channel msedge` / `chromium`），新证据写入 `artifacts/ui-react/`。本轮已检查桌面与手机截图；团队仍应结合目标工位屏幕与操作习惯验收，历史截图不是当前 React 界面。

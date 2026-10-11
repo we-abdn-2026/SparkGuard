@@ -57,36 +57,11 @@ config/*.local.*
 *.part
 *.zip
 
-# Evidence is opt-in: retain the reviewed import snapshot, not arbitrary logs.
+# Generated artifacts stay local; retain only the README monitor image.
 /artifacts/*
-!/artifacts/benchmark.json
-!/artifacts/benchmark-4b.json
-!/artifacts/benchmark-initial-failure.json
-!/artifacts/benchmark-v1-failures.json
-!/artifacts/thinking-comparison.json
-!/artifacts/thinking-comparison-2048-failures.json
-!/artifacts/device-camera.json
-!/artifacts/ui-test.json
-/artifacts/screenshots/*
 !/artifacts/delivery-ui/
 /artifacts/delivery-ui/*
-!/artifacts/delivery-ui/report.json
 !/artifacts/delivery-ui/monitor.png
-!/artifacts/delivery-ui/monitor-mobile.png
-!/artifacts/presentation-ui/
-/artifacts/presentation-ui/*
-!/artifacts/presentation-ui/01-monitor.png
-!/artifacts/presentation-ui/02-baseline.png
-!/artifacts/presentation-ui/03-review-evidence.png
-!/artifacts/presentation-ui/04-review-decision.png
-!/artifacts/presentation-ui/05-model-deployment.png
-!/artifacts/presentation-ui/06-line-control.png
-!/artifacts/presentation-ui/07-fleet-overview.png
-!/artifacts/presentation-ui/08-fleet-inbox.png
-!/artifacts/presentation-ui/report.json
-!/artifacts/submission/
-/artifacts/submission/*
-!/artifacts/submission/SparkGuard-初赛项目介绍-草稿.pptx
 
 *.larkcache
 node_modules/

@@ -16,7 +16,7 @@ from src.llm.evidence_guard import evidence_warnings
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="artifacts/benchmark.json")
+    parser.add_argument("--input", required=True, help="Benchmark JSON with fixed prompts to replay")
     parser.add_argument("--model", default="spark-drift:4b-q4")
     parser.add_argument("--scenarios", nargs="+", default=["focus_change", "light_fade"])
     parser.add_argument("--output", default="artifacts/thinking-comparison.json")

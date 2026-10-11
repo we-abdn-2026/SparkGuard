@@ -17,9 +17,6 @@
 .gitattributes text eol=lf
 models/Modelfile* text eol=lf
 
-# Historical evidence includes hashes of other evidence files. Preserve bytes.
-artifacts/*.json -text !eol whitespace=cr-at-eol
-
 *.png binary
 *.jpg binary
 *.jpeg binary
