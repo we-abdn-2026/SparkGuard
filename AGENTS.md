@@ -49,5 +49,6 @@
 - 模型、浏览器与摄像头验证按 `docs/verification.md` 和 `docs/deployment.md` 执行，并说明实际硬件与范围。
 - React 构建产物由 FastAPI 同源托管，每个边缘单 worker；默认本机入口仅 loopback，远程入口必须显式认证并核对工位身份。标签页共享工作站，切页和关闭浏览器不会暂停采集。默认合成演示不依赖模型；历史测试记录不能算作当前验证。
 - 前端改动须逐页／逐分区查看实际桌面与窄屏截图，检查文字与操作区内边距、换行、对齐及状态；功能通过和无横向溢出不能替代视觉检查。隔离回归入口 `scripts/test_workstation_ui.py`，截图与布局检查 `scripts/test_delivery_ui.py`。
+- PPT 专用截图：`scripts/capture_presentation_ui.py`、`docs/presentation.md`、`artifacts/presentation-ui/`；仅跟踪 8 张精选图和来源清单，逐张审阅桌面与窄屏临时检查图。合成输入与可选真实文本复核分别标识；不改写 PPT，不接摄像头或真实 PLC，不启停已有模型服务。
 - 生成脚本会覆盖证据、PPT ；运行前检查目标，提交前审阅这些差异。
 - 实际参考外部代码时记录仓库、固定版本、文件、使用方式及许可，不以项目名称推定实现或授权。
