@@ -190,10 +190,12 @@ flowchart TB
 
 Slice 1 的静态兼容基线固定于重构前 revision `d1270e66d0ae9e661231ca712791086c862b7e78`：`tests/compatibility_fixtures.py` 保存字面量身份摘要、逐文件摘要、代表性快照与四版提示词输出摘要、最小封存复核输入及评分报告、v1/v2 视觉配方结构、旧版代理回放与 82 个 API 端点／角色授权矩阵；`tests/test_compatibility_baseline.py` 负责重验。夹具不调用当前实现生成期望值，不能通过重算摘要或重新封存来消除失败；后续切片须显式保留历史执行路径或增加版本分派。视觉夹具仅校验结构，脚本化复核与回放均不代表真实推理或现场效果验收。源码包资源由 `tests/test_submission.py` 在 `tmp_path` 核验收集范围及 ZIP 内字节，所有构建输出写入隔离目录。
 
+Slice 2 在独立 `src/path_access.py` 建立 HTTP 路径边界，工位与 Fleet 入口调用；本机任意路径行为保留，远程仅允许数据库旁的 `imports/` 非链接路径。目录浏览仅 admin，导入同时核验祖先链／目录内容或清单媒体；已登记 ID 操作保持可用。`/api/access.paths` 与前端共享边界，Fleet 转发前拒绝缺少受管能力的旧边缘；集中导入和各边缘 imports 相互独立。角色兼容夹具仅将 `/api/local/paths` 的 viewer/operator 期望改为拒绝，其余授权与 `SOURCE_SHA256`、测量／视觉／提示词摘要保持 Slice 1 原值。具体部署目录、错误语义与账号边界见 [远程部署](remote-workstations.md#远程路径边界wave-1--slice-2)，专项回归见 `tests/test_path_access.py`。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：
-   - `.venv/bin/python -m pytest tests -q`（当前基线 **477 passed**）
+   - `.venv/bin/python -m pytest tests -q`（Slice 2 当前功能回归 **735 passed**，不代替独立界面视觉门）
    - `npm run build --prefix frontend`
    - `npm run format:check --prefix frontend`
 2. **高风险专项门禁**：

@@ -19,6 +19,7 @@ from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.remote_access import RemoteAccess
+from src.path_access import PathAccess, host_path_endpoint
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
 from src.fleet_maintenance import install_maintenance
 from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
@@ -84,6 +85,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
 
     app = FastAPI(title='Spark Guard Fleet', lifespan=lifespan)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=[access.hostname, 'testserver', '127.0.0.1', 'localhost'])
+    app.state.path_access = PathAccess(True, registry.path)
     access.install(app, mode='fleet')
     install_maintenance(app, registry, access)
     install_inbox(app, registry)
@@ -92,6 +94,23 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
 
     def headers(edge):
         return {'Authorization': 'Bearer ' + edge['key'], 'X-Spark-Station-Id': edge['id']}
+
+    async def edge_access(edge):
+        try:
+            response = await app.state.client.get(edge['endpoint'] + '/api/access', headers=headers(edge), timeout=4)
+            response.raise_for_status()
+            data = response.json()
+            paths = data.get('paths')
+            if (response.headers.get('x-spark-station-id') != edge['id'] or
+                    response.headers.get('x-spark-protocol') != PROTOCOL_VERSION or
+                    data.get('station_id') != edge['id'] or data.get('mode') != 'edge' or
+                    not isinstance(paths, dict) or paths.get('scope') != 'managed_imports' or
+                    paths.get('symlinks') is not False or not isinstance(paths.get('roots'), list) or
+                    not paths['roots'] or any(not isinstance(root, str) or not root for root in paths['roots'])):
+                raise ValueError('工位路径边界无法核验')
+            return data
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            raise HTTPException(502, '工位路径边界无法核验，请检查边缘服务版本和身份')
 
     async def probe(edge):
         response = await app.state.client.get(edge['endpoint'] + '/api/state', headers=headers(edge), timeout=4)
@@ -194,8 +213,16 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
             raise HTTPException(404, '工位不存在')
         if not edge['enabled']:
             raise HTTPException(409, '工位已停用；边缘采集未受影响')
+        if path == 'access' and request.method == 'GET':
+            data = await edge_access(edge)
+            actor = access.actor(request)
+            data['user'] = actor
+            data['paths']['browse'] = data['paths']['import'] = actor['role'] == 'admin'
+            return data
         if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):
             raise HTTPException(403, '该接口不允许通过集中入口调用')
+        if host_path_endpoint(request.method, path):
+            await edge_access(edge)
         if request.method not in ('GET', 'HEAD', 'OPTIONS'):
             try:
                 check = await app.state.client.get(edge['endpoint'] + '/api/health', headers=headers(edge), timeout=4)

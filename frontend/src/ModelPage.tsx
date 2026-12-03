@@ -1,3 +1,4 @@
+import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
 import { Panel, Badge, StatusFact } from "./components";
@@ -318,6 +319,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     placeholder="留空自动发现；或填写完整绝对路径"
                   />
                 </label>
+                <PathBoundaryNote />
                 <p className="muted small">{m.runtime_plan.guidance}</p>
                 <pre className="model-log">
                   {m.runtime_plan.install_commands

@@ -90,7 +90,8 @@ def test_gateway_restart_preserves_edge_task_identity_without_dispatch(tmp_path)
 
 
 def test_visual_bundle_real_http_proxy_preserves_identity_and_baseline(tmp_path, monkeypatch):
-    source,recipe,weight = fixture_recipe(tmp_path)
+    imports = tmp_path/'imports'; imports.mkdir()
+    source,recipe,weight = fixture_recipe(imports)
     monkeypatch.setattr('src.inspection.vision_model.WEIGHTS_SHA256',weight)
     with TestClient(create_app(tmp_path/'edge.db',False,RemoteAccess(KEY,'http://a','a'))) as edge:
         def transport(request):

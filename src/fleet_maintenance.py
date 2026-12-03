@@ -139,8 +139,9 @@ def install_maintenance(app, registry, access):
 
     @app.post('/api/fleet/assets')
     async def import_asset(command: AssetImport):
+        source = await asyncio.to_thread(app.state.path_access.checked, command.path, tree=True)
         try:
-            return await asyncio.to_thread(catalog.register, Path(command.path), command.name)
+            return await asyncio.to_thread(catalog.register, source, command.name)
         except (ValueError, OSError) as error:
             raise HTTPException(422, '资产无法校验，请检查配方目录及依赖版本') from error
 

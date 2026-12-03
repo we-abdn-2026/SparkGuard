@@ -53,6 +53,7 @@ class ModelManager:
         self.directory = database.parent / (database.name + '-model-runtime')
         self.name, self.endpoint = defaults['name'], defaults['endpoint']
         self.executable = ''
+        self.executable_guard = None  # Installed by the remote HTTP adapter before startup.
         self.validations = []
         self.previous_name = None
         self.policy = dict(DEFAULT_POLICY)
@@ -129,6 +130,8 @@ class ModelManager:
     def _save(self, name, endpoint, executable=None):
         endpoint = validate_selection(name, endpoint)
         executable = self.executable if executable is None else validate_executable(executable)
+        if self.executable_guard:
+            self.executable_guard(executable)
         if self.validations and name != self.name:
             raise RuntimeError('已验收模型须通过候选自检后切换')
         if self.runtime.owned and (name, endpoint, executable) != (self.name, self.endpoint, self.executable):
@@ -210,6 +213,8 @@ class ModelManager:
     def launch(self, action, name=None, automatic=False):
         if action not in ('check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'): raise ValueError('不支持的模型管理操作')
         with self.lock:
+            if action != 'stop' and self.executable_guard:
+                self.executable_guard(self.executable)
             self._require_idle()
             target = self.previous_name if action == 'rollback' else name or self.name
             validate_selection(target, self.endpoint)

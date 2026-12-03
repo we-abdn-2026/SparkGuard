@@ -2226,6 +2226,14 @@ ul {
   margin-bottom: 14px;
   min-width: 0;
 }
+.path-boundary {
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  margin: 8px 0;
+}
+.path-input > select {
+  max-width: 100%;
+}
 .path-input > button,
 .path-input > select {
   margin-top: 8px;

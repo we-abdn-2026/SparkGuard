@@ -1,4 +1,9 @@
 import { useEffect, useState } from "react";
+import {
+  PathBoundaryNote,
+  usePathAccess,
+  withinPathBoundary,
+} from "./PathAccessContext";
 import { api } from "./api";
 import { useSessionValue } from "./useSessionValue";
 
@@ -23,6 +28,10 @@ export function PathInput({
   disabled?: boolean;
   placeholder?: string;
 }) {
+  const paths = usePathAccess();
+  const canBrowse = !!paths?.browse && !disabled;
+  const canImport = !!paths?.import && !disabled;
+  const outside = !!paths && !withinPathBoundary(value, paths);
   const [open, setOpen] = useState(false);
   const [folder, setFolder] = useState("");
   const [listing, setListing] = useState<Listing>();
@@ -30,7 +39,7 @@ export function PathInput({
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useSessionValue<string[]>(`paths:${label}`, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !canBrowse) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
@@ -51,7 +60,7 @@ export function PathInput({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [open, folder]);
+  }, [open, folder, canBrowse]);
   const choose = (path: string) => {
     onChange(path);
     setRecent([path, ...recent.filter((item) => item !== path)].slice(0, 8));
@@ -65,38 +74,54 @@ export function PathInput({
           aria-label={label}
           required
           value={value}
-          disabled={disabled}
-          placeholder={placeholder}
+          disabled={!canImport}
+          aria-invalid={outside || undefined}
+          placeholder={
+            paths?.scope === "managed_imports"
+              ? "受管目录内的相对或完整路径"
+              : placeholder
+          }
           onChange={(e) => onChange(e.target.value)}
         />
       </label>
+      <PathBoundaryNote />
+      {outside && (
+        <p className="notice danger path-boundary" role="alert">
+          路径超出受管导入目录，请先将文件复制到上述目录。
+        </p>
+      )}
       <button
         type="button"
-        disabled={disabled}
+        disabled={!canBrowse}
         onClick={() => {
           setOpen(!open);
           setFolder("");
         }}
       >
-        浏览本机{directory ? "目录" : "文件"}
+        {paths?.scope === "managed_imports" ? "浏览受管" : "浏览本机"}
+        {directory ? "目录" : "文件"}
       </button>
-      {recent.length > 0 && (
+      {recent.some((path) => paths && withinPathBoundary(path, paths)) && (
         <select
           aria-label={`${label}最近选择`}
           value=""
-          disabled={disabled}
+          disabled={!canImport}
           onChange={(e) => choose(e.target.value)}
         >
           <option value="">最近选择…</option>
-          {recent.map((path) => (
-            <option key={path}>{path}</option>
-          ))}
+          {recent
+            .filter((path) => paths && withinPathBoundary(path, paths))
+            .map((path) => (
+              <option key={path}>{path}</option>
+            ))}
         </select>
       )}
-      {open && (
+      {open && canBrowse && (
         <div className="path-browser" aria-label={`${label}路径选择`}>
           <p className="muted small">
-            选择后端电脑上的路径；最近记录不代表导入成功。
+            {paths?.scope === "managed_imports"
+              ? "仅列出受管目录内的非链接文件；最近记录不代表导入成功。"
+              : "选择后端电脑上的路径；最近记录不代表导入成功。"}
           </p>
           {loading && <p role="status">正在读取目录…</p>}
           {error && (
@@ -108,7 +133,11 @@ export function PathInput({
             <>
               <p className="path-location">{listing.path}</p>
               <div className="actions">
-                <button type="button" onClick={() => setFolder(listing.parent)}>
+                <button
+                  type="button"
+                  disabled={listing.parent === listing.path}
+                  onClick={() => setFolder(listing.parent)}
+                >
                   上一级
                 </button>
                 {directory && (

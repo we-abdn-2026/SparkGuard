@@ -1,3 +1,4 @@
+import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { Download, FileCheck2, Upload } from "lucide-react";
 import { api, download } from "./api";
@@ -249,6 +250,7 @@ export function ReviewStudyPanel() {
               disabled={busy || dirty}
             />
           </label>
+          <PathBoundaryNote />
           <label>
             人工评分文件（可选）
             <input
