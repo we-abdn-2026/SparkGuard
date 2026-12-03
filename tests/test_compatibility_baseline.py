@@ -18,9 +18,11 @@ from compatibility_fixtures import (
     API_AUTHORIZATION, API_ROUTES, ARCHIVED_STUDY_INPUT, ARCHIVED_STUDY_REPORT,
     IDENTITIES, OLD_REPLAY, OLD_REPLAY_REPORT, OPERATOR_CONTEXT, PROMPT_CASES,
     SNAPSHOTS, SOURCE_SHA256, VISUAL_RECIPES, VISUAL_RECIPE_SHA256,
+    VERSIONED_ORCHESTRATION_FILES, V2_MEASUREMENT_IDENTITY, FROZEN_EVALUATION_SOURCE_SHA256,
 )
 from src.api.app import create_app
-from src.api.service import MEASUREMENT_SOURCE_SHA256, Workstation
+from src.api.service import Workstation
+from src.monitoring.measurement_identity import LEGACY_MEASUREMENT_SOURCE_SHA256, measurement_identity
 from src.datasets import digest
 from src.evaluation import compare_replays, evaluate_replay
 from src.inspection.release_deployment import DeploymentRecipe, deployment_digest
@@ -34,7 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_pre_refactor_identity_manifest():
-    assert MEASUREMENT_SOURCE_SHA256 == IDENTITIES['measurement']
+    assert LEGACY_MEASUREMENT_SOURCE_SHA256 == IDENTITIES['measurement']
+    assert measurement_identity() == V2_MEASUREMENT_IDENTITY
     assert method_digest() == IDENTITIES['visual_method']
     assert deployment_digest() == IDENTITIES['deployment']
     assert prompt_builder.LEGACY_PROMPT_DIGESTS == IDENTITIES['legacy_prompts']
@@ -42,7 +45,9 @@ def test_pre_refactor_identity_manifest():
     assert prompt_builder.prompt_recipe_sha256() == IDENTITIES['current_prompt']
 
 
-@pytest.mark.parametrize('name,expected', SOURCE_SHA256.items())
+@pytest.mark.parametrize('name,expected', [
+    (name, value) for name, value in SOURCE_SHA256.items() if name not in VERSIONED_ORCHESTRATION_FILES
+] + list(FROZEN_EVALUATION_SOURCE_SHA256.items()))
 def test_pre_refactor_source_manifest(name, expected):
     # Hash actual source only. The expected digest is a captured literal, never
     # recomputed from METHOD_FILES, a facade or the current checkout.

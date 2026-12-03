@@ -7,6 +7,7 @@ import time
 import cv2
 
 from src.datasets import digest
+from src.inspection.registry import visual_worker
 from src.inspection.results import ResultPackage
 from src.monitoring import DetectionRecord
 
@@ -33,7 +34,7 @@ def vision_worker(connection, root):
 
 
 class VisionRuntime:
-    def __init__(self, root, timeout_seconds=2., *, startup_seconds=45., worker=vision_worker):
+    def __init__(self, root, timeout_seconds=2., *, startup_seconds=45., worker=visual_worker):
         if not .1 <= timeout_seconds <= 10: raise ValueError('视觉推理时限必须为 0.1–10 秒')
         self.timeout_seconds = timeout_seconds
         self.pending = None

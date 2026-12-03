@@ -11,7 +11,8 @@ from src.llm import ResponseParser, SparkXClient, build_review_prompt
 from src.monitoring import DetectionRecord, DriftDetector
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.monitoring.consistency_tracker import ConsistencyTracker
-from src.pipeline import CalibrationError, Monitor, ReviewFailure, review_snapshot
+from src.monitoring.measurement import CalibrationError
+from src.pipeline import Monitor, ReviewFailure, review_snapshot
 from src.storage import EvidenceStore
 from src.llm.evidence_guard import evidence_warnings
 

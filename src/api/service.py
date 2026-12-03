@@ -2,7 +2,6 @@
 
 from pathlib import Path
 from datetime import datetime, timezone
-import hashlib
 import math
 import platform
 import sqlite3
@@ -25,13 +24,9 @@ from src.llm.management import ModelManager
 from src.inspection.catalog import VisionCatalog
 from src.line_control import LineControl
 
-MEASUREMENT_FILES = [ROOT / path for path in ("src/pipeline.py", "src/datasets.py", "src/api/service.py", "src/config.py")]
-MEASUREMENT_FILES.extend(sorted((ROOT / "src/monitoring").glob("*.py")))
-MEASUREMENT_FILES.append(ROOT / "src/inspection/results.py")
-MEASUREMENT_FILES.append(ROOT / "src/inspection/quality_gate.py")
-MEASUREMENT_FILES.extend(ROOT / path for path in ('src/inspection/runtime.py', 'src/inspection/vision_model.py'))
-MEASUREMENT_SOURCE_SHA256 = digest({p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-                                    for p in MEASUREMENT_FILES})
+from src.monitoring.measurement import replay_measurement
+from src.monitoring.measurement_v1 import replay_measurement as legacy_replay_measurement
+from src.monitoring.measurement_identity import measurement_identity, orchestration_provenance
 
 
 class Workstation:
@@ -267,6 +262,7 @@ class Workstation:
             candidate.inspection_source = {"kind": "external_results", "result_id": result_id,
                                            "provenance": package["producer"]["provenance"],
                                            "producer": package["producer"]}
+        identity = measurement_identity()
         config = {
             "dataset_id": dataset_id, "baseline_ids": [s["id"] for s in references],
             "evaluation_ids": [s["id"] for s in evaluations],
@@ -277,12 +273,15 @@ class Workstation:
             "detector": candidate.inspection_source["kind"], "inspection_source": candidate.inspection_source,
             "normalization": manifest["normalization"],
             "software": {"python": platform.python_version(), "opencv": cv2.__version__, "numpy": np.__version__},
-            "measurement_source_sha256": MEASUREMENT_SOURCE_SHA256,
+            "measurement_version": identity["measurement_version"],
+            "measurement_identity": identity,
+            "measurement_source_sha256": identity["measurement_source_sha256"],
         }
         fingerprint = digest(config)
         try:
             candidate.calibrate(reference_images=images, reference_records=reference_records,
-                                provenance={"config": config, "fingerprint": fingerprint})
+                                provenance={"config": config, "fingerprint": fingerprint,
+                                            "orchestration": orchestration_provenance()})
         except Exception:
             candidate.close()
             raise
@@ -351,11 +350,8 @@ class Workstation:
         results = []
         for event in self.monitor.store.all_events(session, kind="frame"):
             payload = event["payload"]
-            # Wall-clock timestamps and elapsed time are deliberately excluded from the comparison digest.
-            measured = {"sample_id": payload["sample"]["id"], "image_sha256": payload["sample"]["sha256"],
-                        "rule_report": payload["rule_report"], "warmup": payload["warmup"],
-                        "window_count": payload["window_count"],
-                        "detection": {k: v for k, v in payload["detection"].items() if k != "timestamp"}}
+            measured = (legacy_replay_measurement(payload) if config.get("measurement_version", 1) == 1
+                        else replay_measurement(payload))
             results.append({**measured, "measurement_sha256": digest(measured),
                             "sample": payload["sample"], "vision_ms": payload["vision_ms"]})
         total = len(config["evaluation_ids"])
@@ -363,6 +359,8 @@ class Workstation:
                 "replay": {"dataset_id": config["dataset_id"], "name": manifest["name"],
                            "position": len(results), "total": total, "completed": len(results) == total,
                            "fingerprint": provenance["fingerprint"]},
+                **({"provenance": {"orchestration": provenance["orchestration"]}}
+                   if "orchestration" in provenance else {}),
                 "config": config, "dataset": manifest, "results": results,
                 "inspection_results": (self.results.load(config["inspection_source"]["result_id"])
                                        if config.get("inspection_source", {}).get("kind") == "external_results" else None),

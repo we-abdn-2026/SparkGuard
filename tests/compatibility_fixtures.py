@@ -1232,3 +1232,28 @@ API_AUTHORIZATION = [('DELETE', '/api/baseline', False, True, True),
   False,
   False,
   True)]
+
+
+# S5: only these orchestration files leave the historical current-source gate.
+VERSIONED_ORCHESTRATION_FILES = ('src/api/service.py', 'src/pipeline.py', 'src/inspection/runtime.py')
+
+V2_MEASUREMENT_IDENTITY = {'measurement_version': 2,
+ 'contract': 'dataset-replay-measurement-v2',
+ 'source_files': {'src/config.py': 'c80d55b33f976ae19e3e883ea2454f752283359fbb66322df1533ec7ab37ec63',
+                  'src/datasets.py': '279ff4ca3b8ef6e3ddd880b39571b0bb94a1b55f42c297f758d743637dd35529',
+                  'src/inspection/quality_gate.py': '429b20791de9be5af76b8d632936e52816f26347371d137334474e63de5c50e9',
+                  'src/inspection/results.py': '6a84c3612b8c949601acea749891b9de19fa874fd4fdee03a508e9ce27580a4f',
+                  'src/monitoring/__init__.py': 'df540d893322591e3b57dda1ba446899378fc6a4a72d5c4824752f1236e4238b',
+                  'src/monitoring/alert_tracker.py': '8827da1a25a2267b03ac76467a7b006fb232cac163d5dcb524bd072f3ed9453e',
+                  'src/monitoring/consistency_tracker.py': '1e67455c541e8ae524feb547744e4740e4497e04fda2b0c5d85c1d3fbdd7203a',
+                  'src/monitoring/drift_detector.py': '77e07c9be3a1fefe256942f69dff3fe8aa7117911e1bd9ecebfc19e7e6d412ac',
+                  'src/monitoring/image_analyzer.py': 'db32975c26abcc4b7b11da81a8255037f2b5d9534a4c488639aeb8fcdcdc260e',
+                  'src/monitoring/measurement.py': '606c03a88de38417b152c0129ecb4e249cd028f2a5dfe62b7d0cfd59c0c5f5a7',
+                  'src/monitoring/measurement_identity.py': 'bb1c7679fe10c064f02b8edcdab4de08edd5ffa52c175e4632596ae7377857e1',
+                  'src/monitoring/measurement_v1.py': '9f31644beebbce69f8628c0ad6a7a03f967288bdfa2d58649b2ff693d2e3d32c'},
+ 'measurement_source_sha256': 'a9ac11bea9b35a2556a5a2703a2c01e372d818a5874d3cec6220f5207d7f946d'}
+
+# Frozen historical evaluation semantics, not a new signature on old reports.
+FROZEN_EVALUATION_SOURCE_SHA256 = {'src/dataset_checks.py': '72c61900f5d453edd9824ae1cab44f943f77b38725eec4550459d0ec69663bf9',
+ 'src/evaluation_v1.py': '2dbcc7918bd3e7fe5efa6760b21031291a1410ec7082d7e25fb166bf0480f8d4',
+ 'src/monitoring/measurement_v1.py': '9f31644beebbce69f8628c0ad6a7a03f967288bdfa2d58649b2ff693d2e3d32c'}

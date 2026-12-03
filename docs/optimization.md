@@ -134,7 +134,7 @@ flowchart TB
    - 将当前挤在单一 `create_app()` 闭包内的 957 行、82 个端点按领域拆分为独立 FastAPI `APIRouter` 模块：`monitoring`、`review`、`baseline`、`line_control`、`vision`、`llm`、`datasets_eval`、`maintenance`、`fleet`，支持按运行模式（Edge / Fleet / Lab）按需挂载并移除路由层内联 SQL。
 2. **拆解 `Workstation` 上帝对象与粗粒度全局锁（`src/api/service.py`）**
    - 针对实际阻塞链路（锁内回放准备、离线评估、磁盘文件操作与慢查询）精细拆锁，保留已有 Fleet 独立应用、`LineControl` 与视觉目录的既有隔离边界，避免机械按子系统加锁导致双向嵌套死锁。
-   - 建立**版本化测量身份**：保留原 `MEASUREMENT_SOURCE_SHA256` 作为历史回放身份，新版本显式记录算法契约版本与实际测量执行源码摘要（不退化为仅哈希空壳声明文件），跨测量版本默认不可直接混比。
+   - 建立**版本化测量身份**：以 `LEGACY_MEASUREMENT_SOURCE_SHA256` 保留原测量摘要作为历史回放身份，新版本显式记录算法契约版本与实际测量执行源码摘要（不退化为仅哈希空壳声明文件），跨测量版本默认不可直接混比。
 3. **管线职责单一化与死代码清理**
    - 拆分 `src/pipeline.py`（489 行）中混杂的相机读取、合成扰动、参考残差代理、图像落盘编码、事件落库与复核线程池调度，同时完整保留“事件生命周期与帧证据同事务原子提交、写失败回滚连续计数”的一致性边界；清理未实际调用的 `src/inspection/detector.py`（288 行）并同步移除 `src/inspection/__init__.py` 导出依赖。
 
@@ -196,7 +196,15 @@ Slice 3 由 `src/llm/recipes.py` 显式绑定四个既有提示词身份及测�
 
 Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注册表，显式登记 `padim-resnet18-v1`（配方 Schema 1）和 `frozen-padim-v1`（配方 Schema 2）的解析、方法摘要、文件清单、完整性核验和模型加载入口。目录、修复／回收恢复、传输与部署检查脚本使用外层入口；诊断只列注册身份，不加载模型。目录的 method／mode 按注册信息验证，保留 `catalog.json` v1/v2 及旧固定清单缺省读取，未知方法或 Schema 拒绝，不将目录状态当成加载成功。专项测试 `tests/test_visual_registry.py` 比较新旧加载／预测／worker 消息，覆盖篡改、越界、依赖不匹配及未来方法经目录／修复／回收／传输的完整链路；受控特征不代表检测效果验收。`tests/test_submission.py` 核验新增源码和测试自动进入隔离 ZIP。
 
-**Slice 4 冻结边界**：`tests/compatibility_fixtures.py` 的全部字面量及 `SOURCE_SHA256` 的 18 个文件保持字节不变，包括 `deployment_assets.py`、`runtime.py`、`service.py` 和 `pipeline.py`；原 `METHOD_FILES` 与 `deployment_digest()` 不纳入新注册模块。新 `registry.visual_worker` 可显式传给 `VisionRuntime(..., worker=visual_worker)`，目前仅部署检查脚本使用；生产运行时仍走原 worker／`deployment_assets.py`。Slice 5 完成测量身份解耦后才能切换默认运行路径，不能在此切片提前改写测量身份。新增空间语义、DensePatchMemory、通用 ROI 方法须使用新 method 和独立实现，不修改旧版摘要覆盖文件。具体入口、兼容层及扩展规则见[视觉版本契约](vision-validation.md#视觉版本分派wave-1--slice-4)。
+**Slice 4 当时的冻结边界（Slice 5 的显式演进见下）**：`tests/compatibility_fixtures.py` 的全部字面量及 `SOURCE_SHA256` 的 18 个文件保持字节不变，包括 `deployment_assets.py`、`runtime.py`、`service.py` 和 `pipeline.py`；原 `METHOD_FILES` 与 `deployment_digest()` 不纳入新注册模块。新 `registry.visual_worker` 可显式传给 `VisionRuntime(..., worker=visual_worker)`，目前仅部署检查脚本使用；生产运行时仍走原 worker／`deployment_assets.py`。Slice 5 完成测量身份解耦后才能切换默认运行路径，不能在此切片提前改写测量身份。新增空间语义、DensePatchMemory、通用 ROI 方法须使用新 method 和独立实现，不修改旧版摘要覆盖文件。具体入口、兼容层及扩展规则见[视觉版本契约](vision-validation.md#视觉版本分派wave-1--slice-4)。
+
+**Slice 5 已实施边界**：`src/monitoring/measurement_identity.py` 显式固定历史 v1 原始摘要 `5db572483a56e393f5e8116475d1797fb68e8b163f6e1b72588b772651cfe63c`，新回放使用 `measurement_version=2`、完整 `measurement_identity` 和配置指纹。执行源码摘要覆盖 `datasets.py`、`config.py`、`quality_gate.py`、`results.py` 与全部 `src/monitoring/*.py`，包括实际从管线抽出的 `measurement.py` 基线图像／灰度／残差／逐帧分析／结果投影逻辑；必需文件缺失拒绝生成，新 monitoring 文件自动纳入。`service.py`、`pipeline.py`、`runtime.py` 仅在独立 `provenance.orchestration` 留存审计摘要，不阻塞测量可比性；后续拆服务与拆锁不得把数值算法放回未纳入身份的编排层。
+
+旧帧投影与描述性评估分别冻结于 `measurement_v1.py`、`evaluation_v1.py`，v1 原样导出、报告与同版比较不补字段、不重签，原评估源码身份保持不变。v2 核验版本／契约／完整清单／文件摘要与聚合摘要／配置指纹；破损身份即使两侧相同也不可比，v1 与 v2 明确拒绝混比。相同完整历史身份的校验不依赖当前文件字节；身份摘要表示内容完整性，不是外部签名。详见[回放测量身份版本](evaluation.md#测量身份版本wave-1--slice-5)。
+
+`compatibility_fixtures.py` 的全部既有字面量原样保留，新增独立静态 `V2_MEASUREMENT_IDENTITY` 及冻结评估文件摘要；仅 `service.py`、`pipeline.py`、`runtime.py` 从历史当前源码逐字节门中显式移出，其原始摘要仍留在历史清单。所有旧回放／报告、视觉配方、提示词与研究报告继续原值核验。生产 `VisionRuntime` 默认改为 `registry.visual_worker`，原 `vision_model.py`、`padim.py`、`alignment.py`、`deployment_assets.py`、`release_deployment.py`、`methods.py` 及其摘要全部冻结；旧 worker 保留为直接线协议兼容对照，新增方法仍需独立注册实现。
+
+专项测试 `tests/test_measurement_identity.py` 覆盖每个执行文件字节变化、必需文件缺失、新文件纳入、编排变更仅改变审计、身份篡改／缺失、跨版本拒绝、代理与外部结果重复回放及重启导出；兼容门逐字段核对旧报告和同版比较，源码包门在隔离目录核验全部测量源文件与新增冻结模块的 ZIP 字节。这些是功能与协议验证，不表示检测／复核效果验收。Slice 6 及后续波次尚未由本切片实施。
 
 每一个独立 Slice 合入前，必须通过对应门禁：
 

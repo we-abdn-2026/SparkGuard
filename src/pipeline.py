@@ -3,7 +3,6 @@
 from collections import deque
 from copy import deepcopy
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import asdict
 import base64
 import hashlib
 import json
@@ -19,11 +18,14 @@ import numpy as np
 
 from src.inspection.camera import Camera, CameraConfig, DummyCamera, VideoFileCamera
 from src.inspection.simulator import DriftScenario, create_simulator
-from src.inspection.quality_gate import quality_reasons
 from src.llm import SparkXClient, ResponseParser
 from src.llm.prompt_builder import build_review_prompt
 from src.llm.evidence_guard import evidence_warnings
-from src.monitoring import DetectionRecord, DriftDetector
+from src.monitoring import DetectionRecord
+from src.monitoring.measurement import (
+    baseline_sample, detector_for, grayscale, measure_frame,
+    reference_detection, reject_baseline,
+)
 from src.monitoring.alert_tracker import AlertTracker
 from src.storage import EvidenceStore
 from src.config import load_settings
@@ -37,18 +39,6 @@ class ReviewFailure(RuntimeError):
     def __init__(self, message: str, evidence: dict[str, Any]):
         super().__init__(message)
         self.evidence = evidence
-
-
-class CalibrationError(RuntimeError):
-    def __init__(self, message: str, metrics: dict[str, float]):
-        super().__init__(message)
-        self.metrics = metrics
-
-
-def report_dict(report) -> dict[str, Any]:
-    result = asdict(report)
-    result["drift_type"] = report.drift_type.value
-    return result
 
 
 def review_snapshot(snapshot: dict[str, Any], context: str, model: str, endpoint: str,
@@ -82,7 +72,7 @@ class Monitor:
         self.camera: Camera | None = None
         self.source = "synthetic"
         self.injected = False
-        self.detector = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
+        self.detector = detector_for(self.settings)
         self.baseline: dict[str, Any] | None = None
         self.baseline_frame: np.ndarray | None = None
         self.reference_gray: np.ndarray | None = None
@@ -154,7 +144,7 @@ class Monitor:
         self.baseline_attempt = None
         self.history.clear()
         self.reference_gray = None
-        self.detector = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
+        self.detector = detector_for(self.settings)
 
     def read(self) -> np.ndarray:
         if not self.camera:
@@ -167,18 +157,9 @@ class Monitor:
     def detection(self, frame: np.ndarray) -> DetectionRecord:
         if self.vision is not None:
             return self.vision.infer(frame)
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if self.reference_gray is None:
-            self.reference_gray = gray.copy()
-        return self._reference_detection(gray, self.reference_gray)
-
-    @staticmethod
-    def _reference_detection(gray: np.ndarray, reference: np.ndarray) -> DetectionRecord:
-        # Full-frame reference residual is a demo proxy, not a trained defect classifier.
-        delta = float(np.mean(cv2.absdiff(gray, reference))) / 255
-        score = float(np.clip(1 - delta * 4, 0, 1))
-        return DetectionRecord(time.time(), score >= 0.75, score, score < 0.75,
-                               {"detector": "reference_residual_demo", "residual": delta})
+            self.reference_gray = grayscale(frame).copy()
+        return reference_detection(frame, self.reference_gray, time.time())
 
     def calibrate(self, count: int = 20, note: str = "", *,
                   reference_images: list[np.ndarray] | None = None,
@@ -193,36 +174,25 @@ class Monitor:
         if self.inspection_source["kind"] == "external_results" and reference_records is None:
             raise ValueError("外部检测模式必须提供基线检测结果")
         images, records, sample_metrics, rejected = [], [], [], []
-        candidate = DriftDetector({"window_size": self.settings["monitoring"]["window_size"]})
+        candidate = detector_for(self.settings)
         attempt = {"created": time.time(), "requested_samples": count, "valid_samples": 0,
                    "rejected_samples": rejected, "status": "rejected", "error": "",
                    "retained_generation": self.baseline_generation if self.baseline else None}
         try:
             for index in range(count):
                 image = self.read() if reference_images is None else reference_images[index]
-                if image is None or image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3 or not image.size:
-                    raise ValueError("Baseline requires non-empty uint8 BGR images")
-                if images and image.shape != images[0].shape:
-                    raise ValueError("Baseline frame dimensions must match")
-                image = image.copy()
-                quality = candidate.image_analyzer.analyze(image).to_dict()
-                reasons = quality_reasons(quality)
+                image, quality, reasons = baseline_sample(candidate, image, images)
                 if reasons:
                     rejected.append({"index": index + 1, "reasons": reasons, "image_quality": quality})
                 else:
                     attempt["valid_samples"] += 1
                 images.append(image)
                 sample_metrics.append(quality)
-            if rejected:
-                raise CalibrationError(
-                    f"基线质量门拒绝 {len(rejected)}/{count} 帧：过暗、过曝或缺少纹理；旧基线保持不变。",
-                    rejected[0]["image_quality"],
-                )
-            reference_gray = cv2.cvtColor(images[0], cv2.COLOR_BGR2GRAY)
+            reject_baseline(rejected, count)
+            reference_gray = grayscale(images[0])
             records = (reference_records if reference_records is not None else
                        [self.detection(image) for image in images] if self.vision is not None else
-                       [self._reference_detection(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), reference_gray)
-                        for image in images])
+                       [reference_detection(image, reference_gray, time.time()) for image in images])
             if any(record.status != 'ok' for record in records):
                 raise RuntimeError('视觉基线检测失败／超时，旧基线保持不变；核验模型后重试')
             candidate.set_baseline(images, records)
@@ -290,8 +260,7 @@ class Monitor:
         if sample is not None:
             self.injected = sample["perturbation"] != "none"
         record = self.detection(frame) if detection_record is None else detection_record
-        report = self.detector.analyze(frame, record)
-        availability = self.detector.consistency_tracker.availability()
+        measured = measure_frame(self.detector, frame, record)
         previous = (self.frame_count, self.previous_frame, self.last_frame, self.latest)
         previous_alerts = deepcopy(self.alerts)
         self.frame_count += 1
@@ -304,19 +273,16 @@ class Monitor:
             "scenario": sample["perturbation"] if sample else scenario if self.injected else "none",
             "intensity": None if sample and self.injected else intensity if self.injected else 0,
             "baseline_generation": self.baseline_generation,
-            "window_count": len(self.detector.consistency_tracker.records),
-            "warmup": not availability["ready"],
-            "detection_availability": availability,
+            **measured,
             "inspection_source": self.inspection_source,
-            "rule_report": report_dict(report),
             "vision_ms": round((time.perf_counter() - start) * 1000, 2),
-            "detection": asdict(record),
         }
         if sample is not None:
             # Metadata and labels are retained separately from the model snapshot.
             self.latest["sample"] = sample
-        transition = self.alerts.observe(self.frame_count, self.baseline_generation, report.drift_type.value,
-                                         report.drift_detected, record.status, availability["ready"])
+        transition = self.alerts.observe(self.frame_count, self.baseline_generation, measured["rule_report"]["drift_type"],
+                                         measured["rule_report"]["drift_detected"], record.status,
+                                         not measured["warmup"])
         self.latest["alert"] = self.alerts.snapshot()
         try:
             with self.store.connect() as db:

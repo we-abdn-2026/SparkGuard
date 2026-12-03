@@ -251,8 +251,8 @@ def test_new_worker_startup_failure_closes_and_is_spawn_compatible(tmp_path):
     assert connection.messages[0]['ready'] is False
     with pytest.raises(RuntimeError, match='未知视觉方法'):
         runtime.VisionRuntime(tmp_path, worker=registry.visual_worker)
-    # The production default remains frozen until S5.
-    assert runtime.VisionRuntime.__init__.__kwdefaults__['worker'] is runtime.vision_worker
+    # S5 decouples measurement identity and enables outer version dispatch.
+    assert runtime.VisionRuntime.__init__.__kwdefaults__['worker'] is registry.visual_worker
 
 
 class FutureRecipe(BaseModel):

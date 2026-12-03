@@ -105,7 +105,7 @@ python scripts/test_visual_live_ui.py --url http://127.0.0.1:8503 --model /path/
 
 `VisionCatalog.Asset` 按注册信息校验 method／mode，文件与 stamps 清单须一致；不再硬编码两种方法。读取旧 `catalog.json` v1/v2 不写回：历史原配方缺少 files 时使用该方法登记的固定清单，变量清单从 stamps 恢复；活动区与回收区使用相同校验。文件损坏、缺失或源码不兼容仍保留目录记录，修复／加载／回收恢复重新校验资产。登记、传输、恢复均不自动启用或重新拟合。
 
-新 `registry.visual_worker` 是可用于 spawn 的统一入口，消息顺序、逐帧错误、启动失败和关闭契约与旧 worker 相同。`scripts/check_visual_deployment.py` 显式使用新 worker 检查直接推理／独立进程等价性。**生产 `runtime.py`、`service.py`、`pipeline.py` 和旧 `deployment_assets.py` 在 Slice 4 保持原字节、原默认执行路径**，待 Slice 5 版本化测量身份后再切换；固定成像条件研究和旧配方导出仍显式使用各自固定实现。注册新方法不表示已接入生产运行时或通过效果验收。
+新 `registry.visual_worker` 是可用于 spawn 的统一入口，消息顺序、逐帧错误、启动失败和关闭契约与旧 worker 相同。`scripts/check_visual_deployment.py` 显式使用新 worker 检查直接推理／独立进程等价性。**生产 `runtime.py`、`service.py`、`pipeline.py` 和旧 `deployment_assets.py` 在 Slice 4 保持原字节、原默认执行路径**，该历史边界已由 Slice 5 显式演进：测量身份解耦后，生产 `VisionRuntime` 默认使用 `registry.visual_worker`，六个封存方法实现文件及原摘要仍不变（见[测量身份版本](evaluation.md#测量身份版本wave-1--slice-5)）；固定成像条件研究和旧配方导出仍显式使用各自固定实现。注册新方法不表示已接入生产运行时或通过效果验收。
 
 ```sh
 .venv/bin/python -m pytest tests/test_visual_registry.py tests/test_compatibility_baseline.py tests/test_submission.py -q

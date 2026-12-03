@@ -2,7 +2,7 @@
 
 Future methods get new specs and implementation files. Never add this module to
 the historical METHOD_FILES/deployment_digest lists or mutate a live registry.
-The production runtime keeps its frozen worker until measurement versioning (S5).
+The production runtime uses visual_worker; sealed method implementations stay frozen.
 """
 
 from dataclasses import dataclass

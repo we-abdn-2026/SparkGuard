@@ -37,6 +37,12 @@ COMPATIBILITY_RESOURCES = {
     'src/llm/recipes.py', 'src/llm/review_v1.py', 'src/review_study_v1.py',
     'tests/test_review_recipes.py',
     'src/inspection/registry.py', 'tests/test_visual_registry.py',
+    'src/monitoring/measurement.py', 'src/monitoring/measurement_identity.py',
+    'src/monitoring/measurement_v1.py', 'src/evaluation_v1.py', 'tests/test_measurement_identity.py',
+    'src/config.py', 'src/datasets.py', 'src/inspection/quality_gate.py', 'src/inspection/results.py',
+    'src/monitoring/__init__.py', 'src/monitoring/alert_tracker.py',
+    'src/monitoring/consistency_tracker.py', 'src/monitoring/drift_detector.py',
+    'src/monitoring/image_analyzer.py', 'src/dataset_checks.py',
 }
 
 
