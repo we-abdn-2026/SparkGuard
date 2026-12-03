@@ -58,6 +58,8 @@ python run.py --database /path/to/new-workspace/evidence.db --port 8502
 
 视觉资产目录和模型部署 JSON 包含在工作空间 ZIP 内，不在会话 SQLite 快照内。登记原目录保持原样；不提供任意架构导入、训练或自动重建损坏统计。
 
+外围目录／传输使用不可变视觉方法注册表，严格核对 method 与配方 Schema，旧 v1/v2 目录及回收记录兼容读取。新增方法须显式注册，不能当作旧 PaDiM 加载。Slice 4 的生产 worker 保持冻结，默认入口切换须等测量身份版本化；开发契约见[视觉版本分派](vision-validation.md#视觉版本分派wave-1--slice-4)。
+
 ### 修复、卸载与恢复
 
 同版本修复必须提供完整且摘要一致的部署配方，复制后再次校验，不允许改阈值或模型身份。受损目录保存到 `repair-backups/`；配置发布失败恢复原目录。正在使用的版本禁止修复或卸载，请先停用或切换。
@@ -83,6 +85,8 @@ python scripts/check_visual_deployment.py --model /path/to/deployment --output /
 ### 共用诊断
 
 模型页“环境与部署帮助”展示后端设备、实际包版本、官方运行时入口和视觉依赖准备命令。安装记录不证明设备加速或真实推理可用。`/api/diagnostics` 和终端共用工作台诊断包；不包含图像、人工记录、复核提示词或环境变量，分享前检查路径和日志。
+
+诊断包 `environment.visual_methods` 列出外层注册的 method、配方 Schema 和当前方法源码摘要；该清单只读计算，不加载视觉模型，也不代表当前运行版本或依赖校验已通过。
 
 ```bash
 python scripts/diagnose_workstation.py --endpoint http://127.0.0.1:8501 --output /path/to/new-diagnostics.json

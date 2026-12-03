@@ -89,3 +89,26 @@ python scripts/test_visual_live_ui.py --url http://127.0.0.1:8503 --model /path/
 ## 验证边界
 
 姿态研究是固定参数的扩展评估，没有新基础模型、像素定位准确率或现场验收。独立模型统计重新加载时验证字段、形状、有限值、对称性、正定性和归档展开大小，不允许 pickle。方法来源与权重条款沿用[视觉检测](visual-detector.md)和[第三方说明](third_party.md)。
+
+## 视觉版本分派（Wave 1 / Slice 4）
+
+外围视觉资产管理统一使用 `src/inspection/registry.py`，配方的 method 与整数 `schema_version` 必须同时匹配已登记条目；未知版本不回退。当前仅登记以下两类：
+
+| method | 配方 Schema | 冻结实现／摘要入口 | 文件清单 |
+| --- | --- | --- | --- |
+| `padim-resnet18-v1` | 1 | `vision_model.Recipe`／`validated_files`／`VisionModel`／`method_digest()` | `recipe.json`、`weights.pth`、`statistics.npz`、`reference.png` |
+| `frozen-padim-v1` | 2 | `release_deployment.DeploymentRecipe`／`validated_deployment`／`FrozenVisionModel`／`deployment_digest()` | `recipe.json` 及配方 files 中的完整封存资产 |
+
+`validate_visual_recipe()` 校验配方结构，`visual_asset_files()` 提取有界、无重复、无越界路径的必需清单，`visual_method_digest()` 调用对应冻结摘要。`checked_visual_asset()` 校验目录边界、配方及方法身份并执行原完整性校验；`load_visual_asset()` 在此基础上调用原加载器，保留原统计／参考图／ROI 和依赖版本校验及所有推理失败。源码与模型身份不匹配仍须拒绝，不能通过修改旧配方摘要来消除失败。受控测试中的 features 注入仅用于工程验证；实际加载不注入，封存依赖版本必须匹配。
+
+`VisualMethodSpec` 是冻结数据类，`VISUAL_METHODS` 为只读映射。新增方法须提供独立的配方 Schema、method 身份、实际实现摘要函数、文件清单、目录核验器和模型加载器，追加构建新注册表；重复 method 拒绝覆盖。空间语义、DensePatchMemory、通用 ROI 后续均遵循此规则。不得修改旧 `METHOD_FILES` 或 `deployment_digest()` 覆盖文件，也不得将注册模块加入旧摘要。测试可通过 `make_visual_registry()` 构造隔离注册表，显式传给资产入口、`VisionCatalog` 与传输函数，避免全局可变注册和测试污染。
+
+`VisionCatalog.Asset` 按注册信息校验 method／mode，文件与 stamps 清单须一致；不再硬编码两种方法。读取旧 `catalog.json` v1/v2 不写回：历史原配方缺少 files 时使用该方法登记的固定清单，变量清单从 stamps 恢复；活动区与回收区使用相同校验。文件损坏、缺失或源码不兼容仍保留目录记录，修复／加载／回收恢复重新校验资产。登记、传输、恢复均不自动启用或重新拟合。
+
+新 `registry.visual_worker` 是可用于 spawn 的统一入口，消息顺序、逐帧错误、启动失败和关闭契约与旧 worker 相同。`scripts/check_visual_deployment.py` 显式使用新 worker 检查直接推理／独立进程等价性。**生产 `runtime.py`、`service.py`、`pipeline.py` 和旧 `deployment_assets.py` 在 Slice 4 保持原字节、原默认执行路径**，待 Slice 5 版本化测量身份后再切换；固定成像条件研究和旧配方导出仍显式使用各自固定实现。注册新方法不表示已接入生产运行时或通过效果验收。
+
+```sh
+.venv/bin/python -m pytest tests/test_visual_registry.py tests/test_compatibility_baseline.py tests/test_submission.py -q
+```
+
+专项测试使用受控像素／小统计及特征替身，核对新旧入口与 worker 消息、旧目录／回收区、篡改及依赖拒绝、未来方法注册隔离。源码 ZIP 在临时目录验证新增文件的收集与原字节，不覆盖历史 PPT 或源码包。

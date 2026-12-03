@@ -194,6 +194,10 @@ Slice 2 在独立 `src/path_access.py` 建立 HTTP 路径边界，工位与 Flee
 
 Slice 3 由 `src/llm/recipes.py` 显式绑定四个既有提示词身份及测量格式、Schema、解析、警告与评分版本，`src/llm/review_v1.py` 冻结其执行路径。原 `prompt_recipe_sha256()` 及四版输出字节保持不变，新题库另封存 `review_recipe` 完整身份与摘要。`src/review_study.py` 按封存 Schema／评分政策分派至冻结的 `src/review_study_v1.py`，旧输入缺省身份仅按登记的历史摘要解析，不补字段、不重签；未知配方、Schema、组件或评分政策在封存／加载／评估时拒绝，空结果包也不能绕过。研究推理保留原源码清单完整相等检查，新冻结实现加入新题库的源码摘要。空间语义／趋势／CBR 后续增加新配方和实现，不改旧路径。专项测试 `tests/test_review_recipes.py` 覆盖未来格式化／解析／警告／评分变化隔离、旧报告完整字段与摘要、多版本分派及未知版本拒绝；源码包在隔离目录核验新增 Python 文件。详见[复核版本契约](review-evaluation.md#配方与评分版本wave-1--slice-3)。
 
+Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注册表，显式登记 `padim-resnet18-v1`（配方 Schema 1）和 `frozen-padim-v1`（配方 Schema 2）的解析、方法摘要、文件清单、完整性核验和模型加载入口。目录、修复／回收恢复、传输与部署检查脚本使用外层入口；诊断只列注册身份，不加载模型。目录的 method／mode 按注册信息验证，保留 `catalog.json` v1/v2 及旧固定清单缺省读取，未知方法或 Schema 拒绝，不将目录状态当成加载成功。专项测试 `tests/test_visual_registry.py` 比较新旧加载／预测／worker 消息，覆盖篡改、越界、依赖不匹配及未来方法经目录／修复／回收／传输的完整链路；受控特征不代表检测效果验收。`tests/test_submission.py` 核验新增源码和测试自动进入隔离 ZIP。
+
+**Slice 4 冻结边界**：`tests/compatibility_fixtures.py` 的全部字面量及 `SOURCE_SHA256` 的 18 个文件保持字节不变，包括 `deployment_assets.py`、`runtime.py`、`service.py` 和 `pipeline.py`；原 `METHOD_FILES` 与 `deployment_digest()` 不纳入新注册模块。新 `registry.visual_worker` 可显式传给 `VisionRuntime(..., worker=visual_worker)`，目前仅部署检查脚本使用；生产运行时仍走原 worker／`deployment_assets.py`。Slice 5 完成测量身份解耦后才能切换默认运行路径，不能在此切片提前改写测量身份。新增空间语义、DensePatchMemory、通用 ROI 方法须使用新 method 和独立实现，不修改旧版摘要覆盖文件。具体入口、兼容层及扩展规则见[视觉版本契约](vision-validation.md#视觉版本分派wave-1--slice-4)。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：
