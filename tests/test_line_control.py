@@ -202,7 +202,8 @@ def test_history_pagination_tied_times_and_legacy_migration(tmp_path, monkeypatc
     assert len(ids)==8 and len(set(ids))==8
     with store.connect() as db:
         db.execute('DROP TABLE line_commands')
-    restored=LineControl(store,'s2')
+        db.execute('PRAGMA user_version=0')  # Recreate a pre-versioned database.
+    restored=LineControl(EvidenceStore(store.path),'s2')
     assert all(row['result']=='succeeded' for row in restored.history()['items'])
 
 

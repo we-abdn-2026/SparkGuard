@@ -77,22 +77,6 @@ class LineControl:
         if self.adapter.kind != 'simulator':
             raise ValueError('实际设备控制尚未接入，当前只支持模拟适配器')
         with store.connect() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS line_control (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)')
-            migrate = not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='line_commands'").fetchone()
-            db.execute('CREATE TABLE IF NOT EXISTS line_commands (id TEXT PRIMARY KEY, created REAL NOT NULL, '
-                       'session TEXT NOT NULL, command TEXT NOT NULL, result TEXT NOT NULL, feedback TEXT, '
-                       'error TEXT NOT NULL, confirmation TEXT)')
-            db.execute('CREATE INDEX IF NOT EXISTS line_command_time ON line_commands(created,id)')
-            if migrate:
-                for event in db.execute("SELECT session,kind,created,payload FROM events WHERE kind IN ('line_command','line_feedback','line_control_error') ORDER BY id").fetchall():
-                    payload = json.loads(event[3])
-                    if event[1]=='line_command':
-                        db.execute('INSERT OR IGNORE INTO line_commands(id,created,session,command,result,error) VALUES(?,?,?,?,?,?)',
-                                   (payload['id'], event[2], event[0], event[3], 'unknown', '历史命令反馈未确认'))
-                    else:
-                        db.execute('UPDATE line_commands SET result=?,feedback=?,error=? WHERE id=?',
-                                   ('succeeded' if event[1]=='line_feedback' else 'unknown',
-                                    json.dumps(payload.get('feedback')),payload.get('error',''),payload['command_id']))
             row = db.execute('SELECT payload FROM line_control WHERE id=1').fetchone()
         self.value = json.loads(row[0]) if row else {
             'state': 'running', 'policy': StopPolicy().model_dump(), 'streak': 0,

@@ -5,36 +5,18 @@ import os
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Iterator
-from contextlib import closing, contextmanager
+from typing import Any
+
+from src.sqlite_store import connect, initialize_database
 
 
 class EvidenceStore:
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.executescript("""
-                PRAGMA journal_mode=WAL;
-                CREATE TABLE IF NOT EXISTS events (
-                    id INTEGER PRIMARY KEY, session TEXT NOT NULL,
-                    kind TEXT NOT NULL, created REAL NOT NULL, payload TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS events_session ON events(session, id);
-                CREATE INDEX IF NOT EXISTS events_nonframe ON events(session, id) WHERE kind != 'frame';
-                CREATE INDEX IF NOT EXISTS events_kind ON events(session, kind, id);
-                CREATE INDEX IF NOT EXISTS events_incident ON events(session, kind, json_extract(payload, '$.incident_id'), id)
-                    WHERE json_valid(payload);
-            """)
+        initialize_database(self.path)
 
-    @contextmanager
-    def connect(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self.path, timeout=10)
-        try:
-            with db:
-                yield db
-        finally:
-            db.close()
+    def connect(self):
+        return connect(self.path)
 
     def append(self, session: str, kind: str, created: float, payload: dict[str, Any], *,
                connection: sqlite3.Connection | None = None) -> int:
@@ -152,12 +134,14 @@ class EvidenceStore:
         def progress(*_):
             if time.monotonic() > deadline: raise RuntimeError('证据备份超时，请稍后重试')
         try:
-            with self.connect() as source, closing(sqlite3.connect(destination)) as target:
+            with connect(self.path, readonly=True) as source, connect(destination, wal=False) as target:
                 source.backup(target, pages=128, progress=progress, sleep=.01)
                 if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise RuntimeError('证据备份完整性检查失败')
         except Exception:
-            destination.unlink(missing_ok=True)
+            for path in (destination, destination.with_name(destination.name + '-wal'),
+                         destination.with_name(destination.name + '-shm')):
+                path.unlink(missing_ok=True)
             raise
 
     def storage_info(self):
@@ -193,7 +177,7 @@ def restore_evidence(source: Path, destination: Path):
     source, destination = Path(source).resolve(), Path(destination).resolve()
     if not source.is_file(): raise ValueError('备份文件不存在')
     if destination.exists(): raise ValueError('恢复目标已存在；请选择新数据库路径')
-    with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as backup:
+    with connect(source, readonly=True) as backup:
         if backup.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             raise ValueError('备份数据库完整性检查失败')
         columns = {row[1] for row in backup.execute('PRAGMA table_info(events)')}
@@ -208,12 +192,15 @@ def restore_evidence(source: Path, destination: Path):
         descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(descriptor)
         try:
-            with closing(sqlite3.connect(destination)) as target:
+            with connect(destination, wal=False) as target:
                 backup.backup(target)
                 if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise RuntimeError('恢复数据库完整性检查失败')
                 count = target.execute('SELECT COUNT(*) FROM events').fetchone()[0]
+            initialize_database(destination)
         except Exception:
-            destination.unlink(missing_ok=True)
+            for path in (destination, destination.with_name(destination.name + '-wal'),
+                         destination.with_name(destination.name + '-shm')):
+                path.unlink(missing_ok=True)
             raise
     return {'path': str(destination), 'events': count, 'source_preserved': True}

@@ -43,6 +43,7 @@ COMPATIBILITY_RESOURCES = {
     'src/monitoring/__init__.py', 'src/monitoring/alert_tracker.py',
     'src/monitoring/consistency_tracker.py', 'src/monitoring/drift_detector.py',
     'src/monitoring/image_analyzer.py', 'src/dataset_checks.py',
+    'src/sqlite_store.py', 'tests/test_sqlite_migrations.py',
 }
 
 

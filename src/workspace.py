@@ -1,12 +1,10 @@
 """Explicit retention and portable snapshots of application-owned workspace data."""
 
-from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
-import sqlite3
 import tempfile
 import time
 import uuid
@@ -14,6 +12,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from src.datasets import digest, file_digest
 from src.storage import EvidenceStore, restore_evidence
+from src.sqlite_store import connect, TABLE_COLUMNS
 from src.acquisition import write_json
 
 DATA_DIRECTORIES = ('datasets', 'acquisition', 'inspection-results', 'review-studies')
@@ -107,11 +106,13 @@ def restore_workspace(source, destination):
                 with archive.open('workspace/' + relative) as stream, target.open('xb') as output:
                     shutil.copyfileobj(stream, output, 1024**2)
                 if file_digest(target) != record['sha256']: raise ValueError('备份文件摘要不一致')
-            with closing(sqlite3.connect(destination / name)) as db:
+            with connect(destination / name, readonly=True) as db:
                 if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok': raise ValueError('恢复数据库完整性检查失败')
             # Reuse evidence validation, including JSON and schema checks.
             check = destination / '.verified.sqlite'
-            restore_evidence(destination / name, check); check.unlink()
+            restore_evidence(destination / name, check)
+            # Publish the validated, migrated copy; the ZIP remains unchanged.
+            os.replace(check, destination / name)
             config = destination / (name + '-model.json')
             if config.is_file():
                 settings = json.loads(config.read_bytes())
@@ -154,6 +155,8 @@ def archive_sessions(store, preview):
                 if counts != (record['count'], record['revision'], record['last_event']): raise RuntimeError('会话在预览后发生变化，请重新预览')
                 for rows in source.execute('SELECT id,session,kind,created,payload FROM events WHERE session=? ORDER BY id', (session,)):
                     output.execute('INSERT INTO events VALUES (?,?,?,?,?)', rows)
+                for row in source.execute('SELECT * FROM line_commands WHERE session=?', (session,)):
+                    output.execute('INSERT INTO line_commands VALUES (?,?,?,?,?,?,?,?)', row)
             output.commit()
             output.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             if output.execute('PRAGMA integrity_check').fetchone()[0] != 'ok': raise RuntimeError('归档完整性检查失败')
@@ -162,12 +165,14 @@ def archive_sessions(store, preview):
             # Verify content, not only row count, before removing any active evidence.
             # Sessions can have interleaved ids; compare each session independently.
             for record in preview['sessions']:
-                def content(db):
-                    checksum = hashlib.sha256()
-                    for row in db.execute('SELECT * FROM events WHERE session=? ORDER BY id', (record['session'],)):
-                        checksum.update(json.dumps(row, ensure_ascii=False).encode())
-                    return checksum.hexdigest()
-                if content(source) != content(output): raise RuntimeError('归档内容不一致')
+                for table in ('events', 'line_commands'):
+                    def content(db):
+                        checksum = hashlib.sha256()
+                        columns = ','.join(TABLE_COLUMNS[table])
+                        for row in db.execute(f'SELECT {columns} FROM {table} WHERE session=? ORDER BY id', (record['session'],)):
+                            checksum.update(json.dumps(row, ensure_ascii=False).encode())
+                        return checksum.hexdigest()
+                    if content(source) != content(output): raise RuntimeError('归档内容不一致')
             with target.open('r+b') as stream: os.fsync(stream.fileno())
             write_json(target.with_suffix('.json'), {'schema_version': 1, 'preview': preview, 'created': time.time(), 'sha256': file_digest(target)})
             for record in preview['sessions']: source.execute('DELETE FROM events WHERE session=?', (record['session'],))
