@@ -228,6 +228,12 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
 
 `tests/fixtures/api_openapi_slice7.json` 在迁移前 revision `0bb7e39703e07140b359fff2f44ceaee43d02b45` 捕获完整本机 OpenAPI 及远程模式仅有的 access 路径差异，期望不由当前路由重算。`tests/test_api_routers.py` 对本机／远程工厂生成的完整 Schema 逐字段全等比较，扩展至六组共 46 个端点的唯一挂载、静态／动态注册顺序、请求验证和模型重导出；并验证并存应用的模型配置／任务／日志、视觉目录／回收／实时停用、导出工位身份／事件与诊断隔离，202 接受到成功／失败／取消及重启终态留存，维护期间三组写请求屏障与成功／失败后的释放。路径、状态码、错误消息和下载响应头保留原值。新增源码与固定 OpenAPI 资源由源码包白名单及 `tests/test_submission.py` 在隔离 ZIP 核验字节，不覆盖历史交付物。既有 `API_ROUTES`、`compatibility_fixtures.py`、封存视觉／复核 v1 及 `EXECUTION_FILES` 测量源码未修改；这些验证不代表真实模型、摄像头、PLC 或效果验收。
 
+**Slice 9 已实施边界**：`src/api/routers/acquisition.py` 承接采集预检／预览图、批次与样本留存／标注／图片／发布、数据集导入／查询／图片及外部质检结果导入／查询的 16 个端点；`datasets_eval.py` 承接跨批次预检／发布、回放准备／导出／历史、离线评估／比较和复核研究导入／查询／盲评卡／评分的 13 个端点；`review.py` 承接会话、待办、事件分页／详情、人工判定与模型复核的 6 个端点，以及原 `lifecycle_events`、`incident_lifecycle` 和 `bundle` 辅助函数。Slice 8 后剩余内联 HTTP 端点共 36 个，其中包含本机 `/api/access`；本次迁出全部 35 个业务端点后，九组 router 共 81 个业务端点，加上本机 access 仍为原 82 个端点。
+
+`app.py` 仅保留应用工厂、lifespan、本机 access、中间件、全局异常处理器、扁平路由注册、静态前端挂载与请求模型公共导入兼容。迁出的七个请求模型及原导入的编排／评分模型继续从 `src.api.app` 重导出，删除条件沿用 Slice 7；领域模块不反向导入工厂。全部迁移模型、端点和生命周期辅助函数经 AST 对比，除 `app` 装饰器改为 `router` 外逻辑一致；保留单 `Workstation`、逐请求依赖、原锁范围、I/O 错误边界、JSON、分页、状态码、响应头及静态优先顺序。此次只建立事件复核、数据资产与离线研究的模块边界，Edge／Lab 能力矩阵与独立生命周期仍待 Slice 10，不提前减锁或限制现有端点。
+
+`tests/test_api_routers.py` 增加工厂无内联业务函数／路由的结构断言，覆盖九组完整路由的唯一挂载、无重复与首匹配无遮蔽；本机／远程完整 OpenAPI 继续与原 `tests/fixtures/api_openapi_slice7.json` 逐字段全等比较，不更新期望。扩充请求模型重导出与非法输入校验、采集／回放／复核写请求的维护屏障，以及远程／本机并存应用的批次／预览、数据集／回放／评估、研究报告与事件判定隔离。检查现有 monkeypatch 后未发现依赖本次迁出符号的旧 `src.api.app` 替身，无需改写；既有替身仍指向实际调用模块。`tests/test_submission.py` 增加三个模块的独立资源清单，并在隔离源码 ZIP 检查收集与字节一致性。`API_ROUTES`、固定 OpenAPI、兼容静态字面量、封存视觉／复核 v1 与 `EXECUTION_FILES` 执行源码保持原样；验证不包含模型效果、真实摄像头或 PLC 验收。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

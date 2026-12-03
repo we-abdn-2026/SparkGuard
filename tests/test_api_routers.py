@@ -1,9 +1,12 @@
 """Router extraction contracts: mounting, app ownership and clean package imports."""
 
 from concurrent.futures import ThreadPoolExecutor
+from collections import Counter
+import ast
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -17,15 +20,33 @@ from starlette.routing import Match
 from compatibility_fixtures import API_ROUTES
 from src.api import app as entry
 from src.api import commands, deps
-from src.api.routers import baseline, line_control, llm, maintenance, monitoring, vision
+from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision
 from src.llm import management
 from src.remote_access import RemoteAccess
+from test_datasets import dataset_manifest
 from test_model_assets import fixture_recipe
+from test_review_study import pack
 
 
 @pytest.fixture(autouse=True)
 def no_remote_environment(monkeypatch):
     monkeypatch.setattr(RemoteAccess, 'from_environment', classmethod(lambda cls: None))
+
+
+def test_app_contains_only_factory_infrastructure_and_local_access_handler():
+    tree = ast.parse(Path(entry.__file__).read_text())
+    definitions = [node for node in ast.walk(tree)
+                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+    assert {node.name for node in definitions} == {
+        'create_app', 'lifespan', 'local_access', 'local_origin',
+        'invalid_value', 'invalid_state', 'unavailable_storage',
+    }
+    http_methods = {'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'api_route'}
+    handlers = [(node.name, decorator.func.attr, ast.literal_eval(decorator.args[0]))
+                for node in definitions for decorator in node.decorator_list
+                if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
+                and decorator.func.attr in http_methods]
+    assert handlers == [('local_access', 'get', '/api/access')]
 
 
 @pytest.mark.parametrize('remote_enabled', [False, True])
@@ -55,6 +76,24 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
                       '/api/maintenance/workspace-backup', '/api/maintenance/retention-preview',
                       '/api/maintenance/archive', '/api/maintenance/compact', '/api/maintenance/archives',
                       '/api/maintenance/archives/{archive_id}', '/api/diagnostics', '/api/export'},
+        acquisition: {'/api/acquisition/preview', '/api/acquisition/preview/image',
+                      '/api/acquisition/batches', '/api/acquisition/batches/{batch_id}',
+                      '/api/acquisition/batches/{batch_id}/samples',
+                      '/api/acquisition/batches/{batch_id}/samples/{sample_id}',
+                      '/api/acquisition/batches/{batch_id}/samples/{sample_id}/image',
+                      '/api/acquisition/batches/{batch_id}/publish', '/api/datasets', '/api/datasets/import',
+                      '/api/datasets/{dataset_id}', '/api/datasets/{dataset_id}/images/{index}',
+                      '/api/inspection-results/import', '/api/datasets/{dataset_id}/inspection-results',
+                      '/api/inspection-results/{result_id}'},
+        datasets_eval: {'/api/composition/preflight', '/api/composition/publish', '/api/replay',
+                        '/api/replay/export', '/api/replays', '/api/sessions/{session}/replay',
+                        '/api/sessions/{session}/evaluation', '/api/evaluation/compare',
+                        '/api/review-studies', '/api/review-studies/import', '/api/review-studies/{report_id}',
+                        '/api/review-studies/{report_id}/cards', '/api/review-studies/{report_id}/ratings'},
+        review: {'/api/sessions', '/api/inbox', '/api/sessions/{session}/incidents',
+                 '/api/sessions/{session}/incidents/{event_id}',
+                 '/api/sessions/{session}/incidents/{event_id}/assessment',
+                 '/api/sessions/{session}/incidents/{event_id}/review'},
     }
     for module, paths in expected.items():
         assert {route.path for route in module.router.routes} == paths
@@ -64,7 +103,14 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
             assert mounted[0] is not route
             assert mounted[0].endpoint is route.endpoint
             assert mounted[0].endpoint.__module__ == module.__name__
-    assert sum(len(module.router.routes) for module in expected) == 46
+    grouped = Counter((method, route.path) for module in expected for route in module.router.routes
+                      for method in route.methods)
+    assert len(grouped) == 81 and set(grouped.values()) == {1}
+    assert grouped == Counter(pair for pair in API_ROUTES if pair[1] != '/api/access')
+    mounted = Counter((method, route.path) for route in app.routes for method in getattr(route, 'methods', ())
+                      if route.path.startswith('/api/'))
+    assert set(mounted.values()) == {1}
+    assert all(mounted[pair] == 1 for pair in grouped)
     model_routes = [route.path for route in app.routes if getattr(route, 'path', '').startswith('/api/model/')]
     assert model_routes[-1] == '/api/model/{action}'
     assert llm.router.routes[-1].path == '/api/model/{action}'
@@ -86,13 +132,17 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
     ('ModelCommand', llm), ('ModelPolicy', llm), ('ModelTarget', llm),
     ('RetentionCommand', maintenance), ('ReleaseImportCommand', vision), ('AssetRemovalCommand', vision),
     ('VisionCommand', vision), ('VisionImportCommand', vision), ('DatasetImportCommand', commands),
+    ('CaptureAnnotation', acquisition), ('CaptureBatchCommand', acquisition), ('SavePreviewCommand', acquisition),
+    ('ReviewStudyImport', datasets_eval), ('ReplayCommand', datasets_eval),
+    ('CompositionCommand', datasets_eval), ('PublishCompositionCommand', datasets_eval), ('Ratings', datasets_eval),
+    ('AssessmentCommand', review), ('ReviewCommand', review),
 ])
 def test_command_imports_remain_the_same_model(name, module):
     assert getattr(entry, name) is getattr(module, name)
 
 
 @pytest.mark.parametrize('remote_enabled', [False, True])
-def test_openapi_equals_complete_pre_slice8_contract(tmp_path, remote_enabled):
+def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enabled):
     # Captured before extraction; never derive the expected schema from current
     # handlers. Remote mode changes only the three access paths in this baseline.
     fixture = json.loads(Path(__file__).with_name('fixtures').joinpath('api_openapi_slice7.json').read_text())
@@ -108,8 +158,7 @@ def test_openapi_equals_complete_pre_slice8_contract(tmp_path, remote_enabled):
     assert app_b.openapi() == expected
     assert app_a.openapi() is not app_b.openapi()
     for route_a in app_a.routes:
-        if getattr(route_a, 'path', '').startswith(('/api/model/', '/api/vision', '/api/maintenance',
-                                                 '/api/local/paths', '/api/diagnostics', '/api/export')):
+        if getattr(route_a, 'path', '').startswith('/api/'):
             route_b = next(route for route in app_b.routes
                            if getattr(route, 'path', None) == route_a.path and route.methods == route_a.methods)
             assert route_a is not route_b
@@ -145,6 +194,33 @@ def test_openapi_equals_complete_pre_slice8_contract(tmp_path, remote_enabled):
     ('POST', '/api/maintenance/retention-preview', {'before': 0}),
     ('POST', '/api/maintenance/archive', {'before': 1, 'token': 'invalid'}),
     ('GET', '/api/local/paths?path=' + 'x' * 4097, None),
+    ('GET', '/api/acquisition/preview/image?token=invalid', None),
+    ('POST', '/api/acquisition/batches', {'name': ''}),
+    ('POST', '/api/acquisition/batches', {'name': 'fixture', 'extra': True}),
+    ('POST', '/api/acquisition/batches/fixture/samples',
+     {'token': 'invalid', 'origin': 'synthetic', 'split': 'evaluation'}),
+    ('PATCH', '/api/acquisition/batches/fixture/samples/fixture',
+     {'split': 'evaluation', 'conditions': {'capture_source': 'reserved'}}),
+    ('POST', '/api/datasets/import', {'path': ''}),
+    ('GET', '/api/datasets/fixture/images/invalid', None),
+    ('POST', '/api/inspection-results/import', {'path': ''}),
+    ('POST', '/api/composition/preflight', {}),
+    ('POST', '/api/composition/publish', {}),
+    ('POST', '/api/replay', {'dataset_id': 'invalid'}),
+    ('POST', '/api/replay', {'dataset_id': 'a' * 64, 'result_id': 'invalid'}),
+    ('GET', '/api/evaluation/compare?left=&right=fixture', None),
+    ('POST', '/api/review-studies/import', {'path': ''}),
+    ('POST', '/api/review-studies/import', {'path': '/unused', 'ratings_path': ''}),
+    ('POST', '/api/review-studies/fixture/ratings', {}),
+    ('GET', '/api/sessions?limit=101', None),
+    ('GET', '/api/sessions?offset=-1', None),
+    ('GET', '/api/inbox?before=0', None),
+    ('GET', '/api/sessions/fixture/incidents?limit=201', None),
+    ('GET', '/api/sessions/fixture/incidents?status=unknown', None),
+    ('GET', '/api/sessions/fixture/incidents?frame=-1', None),
+    ('GET', '/api/sessions/fixture/incidents?baseline_generation=0', None),
+    ('POST', '/api/sessions/fixture/incidents/1/assessment', {'outcome': 'false_alarm', 'note': ''}),
+    ('POST', '/api/sessions/fixture/incidents/1/review', {'context': 'x' * 2001}),
 ])
 def test_extracted_routes_validate_before_workstation_access(tmp_path, method, path, body):
     # No lifespan: invalid requests must be rejected before touching a station.
@@ -297,6 +373,64 @@ def test_simultaneous_apps_isolate_dependencies_mutations_and_lifespan(tmp_path,
     assert station_a.line_control.closed
 
 
+def test_data_replay_study_and_incident_routes_isolate_remote_and_local_apps(tmp_path, dataset_manifest, pack):
+    access = RemoteAccess('a' * 48, 'http://testserver', 'alpha')
+    app_a = entry.create_app(tmp_path / 'alpha/evidence.db', False, access)
+    app_b = entry.create_app(tmp_path / 'beta/evidence.db', False)
+    with TestClient(app_a) as client_a, TestClient(app_b) as client_b:
+        client_a.headers['Authorization'] = 'Bearer ' + access.token
+        station_a, station_b = app_a.state.station, app_b.state.station
+        root = app_a.state.path_access.root
+        root.mkdir()
+        shutil.copytree(dataset_manifest.parent, root / 'input')
+        study_path = root / 'study.json'
+        study_path.write_text(json.dumps(pack))
+
+        batch = client_a.post('/api/acquisition/batches', json={'name': 'alpha only'})
+        assert batch.status_code == 200
+        assert client_b.get('/api/acquisition/batches').json() == []
+        assert station_a.acquisition_revision == station_b.acquisition_revision + 1
+        preview = client_a.post('/api/acquisition/preview').json()
+        params = {'token': preview['token']}
+        assert client_a.get('/api/acquisition/preview/image', params=params).status_code == 200
+        assert client_b.get('/api/acquisition/preview/image', params=params).status_code == 404
+
+        imported = client_a.post('/api/datasets/import', json={'path': str(root / 'input/manifest.json')})
+        assert imported.status_code == 200, imported.text
+        dataset_id = imported.json()['id']
+        assert client_b.get('/api/datasets').json() == []
+        assert client_b.get('/api/datasets/' + dataset_id).status_code == 400
+        assert client_a.post('/api/replay', json={'dataset_id': dataset_id}).status_code == 200
+        session = station_a.monitor.session
+        exported = client_a.get('/api/replay/export')
+        assert exported.status_code == 200
+        assert exported.headers['content-disposition'] == 'attachment; filename="spark-replay.json"'
+        assert exported.json()['session'] == session
+        assert client_a.get(f'/api/sessions/{session}/replay').json() == exported.json()
+        assert client_a.get(f'/api/sessions/{session}/evaluation').status_code == 200
+        assert client_b.get(f'/api/sessions/{session}/evaluation').status_code == 400
+        assert client_b.get('/api/replays').json() == [] and station_b.replay is None
+
+        study = client_a.post('/api/review-studies/import', json={'path': str(study_path)})
+        assert study.status_code == 200, study.text
+        report_id = study.json()['report_sha256']
+        assert client_a.get('/api/review-studies/' + report_id).json() == study.json()
+        assert client_b.get('/api/review-studies').json() == []
+        assert client_b.get('/api/review-studies/' + report_id).status_code == 409
+
+        assert client_a.post('/api/capture', json={'action': 'sample'}).status_code == 200
+        with station_a.lock:
+            event_id = station_a.monitor.capture_incident()
+        url = f'/api/sessions/{session}/incidents/{event_id}'
+        assert client_a.get(url).json()['lifecycle'] == {'state': 'bookmark'}
+        assert client_a.post(url + '/assessment', json={
+            'outcome': 'insufficient_evidence', 'note': 'alpha only',
+        }).status_code == 200
+        assert client_a.get(url).json()['assessments'][0]['payload']['note'] == 'alpha only'
+        assert client_b.get(url).status_code == 404
+        assert client_b.get(f'/api/sessions/{session}/incidents?page=true').json()['items'] == []
+
+
 @pytest.mark.parametrize('outcome', ['succeeded', 'failed', 'cancelled'])
 def test_model_pending_response_and_durable_async_terminal_state(tmp_path, monkeypatch, outcome):
     entered, release = threading.Event(), threading.Event()
@@ -358,7 +492,11 @@ def test_maintenance_barrier_covers_all_extracted_write_groups_and_releases(tmp_
                 assert station.maintenance_busy and station.write_requests == 1
                 for method, path, body in [('POST', '/api/model/configure', {}),
                                             ('DELETE', '/api/vision', None),
-                                            ('POST', '/api/maintenance/backup', None)]:
+                                            ('POST', '/api/maintenance/backup', None),
+                                            ('POST', '/api/acquisition/batches', {'name': 'blocked'}),
+                                            ('POST', '/api/replay', {'dataset_id': 'a' * 64}),
+                                            ('POST', '/api/sessions/fixture/incidents/1/assessment',
+                                             {'outcome': 'false_alarm', 'note': 'blocked'})]:
                     response = client.request(method, path, json=body)
                     assert response.status_code == 409
                     assert response.json() == {'detail': '存储维护进行中，请等待完成后再操作'}
