@@ -1,0 +1,3854 @@
+{
+  "local": {
+    "openapi": "3.1.0",
+    "info": {
+      "title": "Spark Guard Local API",
+      "version": "0.3.0"
+    },
+    "paths": {
+      "/api/access": {
+        "get": {
+          "summary": "Local Access",
+          "operationId": "local_access_api_access_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/health": {
+        "get": {
+          "summary": "Health",
+          "operationId": "health_api_health_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/runtime/shutdown": {
+        "post": {
+          "summary": "Shutdown Owned Runtime",
+          "operationId": "shutdown_owned_runtime_api_runtime_shutdown_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/state": {
+        "get": {
+          "summary": "State",
+          "operationId": "state_api_state_get",
+          "parameters": [
+            {
+              "name": "history_token",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "History Token"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/capture": {
+        "post": {
+          "summary": "Capture",
+          "operationId": "capture_api_capture_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/scenario": {
+        "post": {
+          "summary": "Scenario",
+          "operationId": "scenario_api_scenario_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/source": {
+        "post": {
+          "summary": "Source",
+          "operationId": "source_api_source_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/workflow": {
+        "get": {
+          "summary": "Workflow",
+          "operationId": "workflow_api_workflow_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/images/{kind}": {
+        "get": {
+          "summary": "Image",
+          "operationId": "image_api_images__kind__get",
+          "parameters": [
+            {
+              "name": "kind",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "enum": [
+                  "current",
+                  "baseline"
+                ],
+                "type": "string",
+                "title": "Kind"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/baseline": {
+        "post": {
+          "summary": "Baseline",
+          "operationId": "baseline_api_baseline_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BaselineCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "delete": {
+          "summary": "Reset",
+          "operationId": "reset_api_baseline_delete",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/baselines": {
+        "get": {
+          "summary": "Baselines",
+          "operationId": "baselines_api_baselines_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/policy": {
+        "post": {
+          "summary": "Line Policy",
+          "operationId": "line_policy_api_line_control_policy_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopPolicy"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/stop": {
+        "post": {
+          "summary": "Line Stop",
+          "operationId": "line_stop_api_line_control_stop_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/reset": {
+        "post": {
+          "summary": "Line Reset",
+          "operationId": "line_reset_api_line_control_reset_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineResetCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/history": {
+        "get": {
+          "summary": "Line History",
+          "operationId": "line_history_api_line_control_history_get",
+          "parameters": [
+            {
+              "name": "before",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Before"
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "maximum": 100,
+                "minimum": 1,
+                "default": 20,
+                "title": "Limit"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/simulation": {
+        "post": {
+          "summary": "Line Simulation",
+          "operationId": "line_simulation_api_line_control_simulation_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationSettings"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/line-control/confirm": {
+        "post": {
+          "summary": "Line Confirm",
+          "operationId": "line_confirm_api_line_control_confirm_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineConfirmation"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/storage": {
+        "get": {
+          "summary": "Storage Info",
+          "operationId": "storage_info_api_maintenance_storage_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/local/paths": {
+        "get": {
+          "summary": "Local Paths",
+          "operationId": "local_paths_api_local_paths_get",
+          "parameters": [
+            {
+              "name": "path",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 4096,
+                "default": "",
+                "title": "Path"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/backup": {
+        "post": {
+          "summary": "Backup",
+          "operationId": "backup_api_maintenance_backup_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/workspace-backup": {
+        "post": {
+          "summary": "Workspace Backup",
+          "operationId": "workspace_backup_api_maintenance_workspace_backup_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/retention-preview": {
+        "post": {
+          "summary": "Retention",
+          "operationId": "retention_api_maintenance_retention_preview_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/archive": {
+        "post": {
+          "summary": "Archive",
+          "operationId": "archive_api_maintenance_archive_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/compact": {
+        "post": {
+          "summary": "Compact",
+          "operationId": "compact_api_maintenance_compact_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/archives": {
+        "get": {
+          "summary": "Archives",
+          "operationId": "archives_api_maintenance_archives_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/maintenance/archives/{archive_id}": {
+        "get": {
+          "summary": "Archive Download",
+          "operationId": "archive_download_api_maintenance_archives__archive_id__get",
+          "parameters": [
+            {
+              "name": "archive_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Archive Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/preview": {
+        "post": {
+          "summary": "Acquisition Preview",
+          "operationId": "acquisition_preview_api_acquisition_preview_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models": {
+        "get": {
+          "summary": "Visual Assets",
+          "operationId": "visual_assets_api_vision_models_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/transfer": {
+        "post": {
+          "summary": "Transfer Visual Asset",
+          "operationId": "transfer_visual_asset_api_vision_models_transfer_post",
+          "parameters": [
+            {
+              "name": "name",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "title": "Name"
+              }
+            },
+            {
+              "name": "model_id",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "title": "Model Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/import": {
+        "post": {
+          "summary": "Import Visual Asset",
+          "operationId": "import_visual_asset_api_vision_models_import_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionImportCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/import-release": {
+        "post": {
+          "summary": "Import Visual Release",
+          "operationId": "import_visual_release_api_vision_models_import_release_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseImportCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/{model_id}/repair": {
+        "post": {
+          "summary": "Repair Visual Asset",
+          "operationId": "repair_visual_asset_api_vision_models__model_id__repair_post",
+          "parameters": [
+            {
+              "name": "model_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Model Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetImportCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/{model_id}/removal-preview": {
+        "get": {
+          "summary": "Removal Preview",
+          "operationId": "removal_preview_api_vision_models__model_id__removal_preview_get",
+          "parameters": [
+            {
+              "name": "model_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Model Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/{model_id}/remove": {
+        "post": {
+          "summary": "Remove Visual Asset",
+          "operationId": "remove_visual_asset_api_vision_models__model_id__remove_post",
+          "parameters": [
+            {
+              "name": "model_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Model Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRemovalCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/models/retired/{retirement_id}/restore": {
+        "post": {
+          "summary": "Restore Visual Asset",
+          "operationId": "restore_visual_asset_api_vision_models_retired__retirement_id__restore_post",
+          "parameters": [
+            {
+              "name": "retirement_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Retirement Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/diagnostics": {
+        "get": {
+          "summary": "Diagnostics",
+          "operationId": "diagnostics_api_diagnostics_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision/connect": {
+        "post": {
+          "summary": "Connect Vision",
+          "operationId": "connect_vision_api_vision_connect_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisionCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/vision": {
+        "delete": {
+          "summary": "Disconnect Vision",
+          "operationId": "disconnect_vision_api_vision_delete",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/preview/image": {
+        "get": {
+          "summary": "Preview Image",
+          "operationId": "preview_image_api_acquisition_preview_image_get",
+          "parameters": [
+            {
+              "name": "token",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{32}$",
+                "title": "Token"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches": {
+        "get": {
+          "summary": "Capture Batches",
+          "operationId": "capture_batches_api_acquisition_batches_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "summary": "Create Capture Batch",
+          "operationId": "create_capture_batch_api_acquisition_batches_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureBatchCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches/{batch_id}": {
+        "get": {
+          "summary": "Capture Batch",
+          "operationId": "capture_batch_api_acquisition_batches__batch_id__get",
+          "parameters": [
+            {
+              "name": "batch_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Batch Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches/{batch_id}/samples": {
+        "post": {
+          "summary": "Save Capture",
+          "operationId": "save_capture_api_acquisition_batches__batch_id__samples_post",
+          "parameters": [
+            {
+              "name": "batch_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Batch Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavePreviewCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches/{batch_id}/samples/{sample_id}": {
+        "patch": {
+          "summary": "Annotate Capture",
+          "operationId": "annotate_capture_api_acquisition_batches__batch_id__samples__sample_id__patch",
+          "parameters": [
+            {
+              "name": "batch_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Batch Id"
+              }
+            },
+            {
+              "name": "sample_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Sample Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureAnnotation"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches/{batch_id}/samples/{sample_id}/image": {
+        "get": {
+          "summary": "Capture Image",
+          "operationId": "capture_image_api_acquisition_batches__batch_id__samples__sample_id__image_get",
+          "parameters": [
+            {
+              "name": "batch_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Batch Id"
+              }
+            },
+            {
+              "name": "sample_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Sample Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/acquisition/batches/{batch_id}/publish": {
+        "post": {
+          "summary": "Publish Capture",
+          "operationId": "publish_capture_api_acquisition_batches__batch_id__publish_post",
+          "parameters": [
+            {
+              "name": "batch_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Batch Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/datasets": {
+        "get": {
+          "summary": "Datasets",
+          "operationId": "datasets_api_datasets_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/composition/preflight": {
+        "post": {
+          "summary": "Composition Preflight",
+          "operationId": "composition_preflight_api_composition_preflight_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompositionCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/composition/publish": {
+        "post": {
+          "summary": "Composition Publish",
+          "operationId": "composition_publish_api_composition_publish_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishCompositionCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/datasets/import": {
+        "post": {
+          "summary": "Import Dataset",
+          "operationId": "import_dataset_api_datasets_import_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetImportCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/datasets/{dataset_id}": {
+        "get": {
+          "summary": "Dataset",
+          "operationId": "dataset_api_datasets__dataset_id__get",
+          "parameters": [
+            {
+              "name": "dataset_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Dataset Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/datasets/{dataset_id}/images/{index}": {
+        "get": {
+          "summary": "Dataset Image",
+          "operationId": "dataset_image_api_datasets__dataset_id__images__index__get",
+          "parameters": [
+            {
+              "name": "dataset_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Dataset Id"
+              }
+            },
+            {
+              "name": "index",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "title": "Index"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/replay": {
+        "post": {
+          "summary": "Replay",
+          "operationId": "replay_api_replay_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/inspection-results/import": {
+        "post": {
+          "summary": "Import Results",
+          "operationId": "import_results_api_inspection_results_import_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetImportCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/datasets/{dataset_id}/inspection-results": {
+        "get": {
+          "summary": "Result Catalog",
+          "operationId": "result_catalog_api_datasets__dataset_id__inspection_results_get",
+          "parameters": [
+            {
+              "name": "dataset_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Dataset Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/inspection-results/{result_id}": {
+        "get": {
+          "summary": "Result Package",
+          "operationId": "result_package_api_inspection_results__result_id__get",
+          "parameters": [
+            {
+              "name": "result_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Result Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/replay/export": {
+        "get": {
+          "summary": "Replay Export",
+          "operationId": "replay_export_api_replay_export_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/replays": {
+        "get": {
+          "summary": "Replays",
+          "operationId": "replays_api_replays_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/replay": {
+        "get": {
+          "summary": "Past Replay",
+          "operationId": "past_replay_api_sessions__session__replay_get",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/evaluation": {
+        "get": {
+          "summary": "Evaluation",
+          "operationId": "evaluation_api_sessions__session__evaluation_get",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/review-studies": {
+        "get": {
+          "summary": "Review Studies",
+          "operationId": "review_studies_api_review_studies_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/review-studies/import": {
+        "post": {
+          "summary": "Review Study Import",
+          "operationId": "review_study_import_api_review_studies_import_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStudyImport"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/review-studies/{report_id}": {
+        "get": {
+          "summary": "Review Study",
+          "operationId": "review_study_api_review_studies__report_id__get",
+          "parameters": [
+            {
+              "name": "report_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Report Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/review-studies/{report_id}/cards": {
+        "get": {
+          "summary": "Review Cards",
+          "operationId": "review_cards_api_review_studies__report_id__cards_get",
+          "parameters": [
+            {
+              "name": "report_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Report Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/review-studies/{report_id}/ratings": {
+        "post": {
+          "summary": "Review Ratings",
+          "operationId": "review_ratings_api_review_studies__report_id__ratings_post",
+          "parameters": [
+            {
+              "name": "report_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Report Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ratings"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/evaluation/compare": {
+        "get": {
+          "summary": "Evaluation Comparison",
+          "operationId": "evaluation_comparison_api_evaluation_compare_get",
+          "parameters": [
+            {
+              "name": "left",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "title": "Left"
+              }
+            },
+            {
+              "name": "right",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "title": "Right"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions": {
+        "get": {
+          "summary": "Sessions",
+          "operationId": "sessions_api_sessions_get",
+          "parameters": [
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "maximum": 100,
+                "minimum": 1,
+                "default": 30,
+                "title": "Limit"
+              }
+            },
+            {
+              "name": "offset",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "minimum": 0,
+                "default": 0,
+                "title": "Offset"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/inbox": {
+        "get": {
+          "summary": "Inbox",
+          "operationId": "inbox_api_inbox_get",
+          "parameters": [
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "maximum": 50,
+                "minimum": 1,
+                "default": 20,
+                "title": "Limit"
+              }
+            },
+            {
+              "name": "before",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Before"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/incidents": {
+        "get": {
+          "summary": "Incidents",
+          "operationId": "incidents_api_sessions__session__incidents_get",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "maximum": 200,
+                "minimum": 1,
+                "default": 200,
+                "title": "Limit"
+              }
+            },
+            {
+              "name": "before",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Before"
+              }
+            },
+            {
+              "name": "status",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "enum": [
+                  "all",
+                  "pending",
+                  "done"
+                ],
+                "type": "string",
+                "default": "all",
+                "title": "Status"
+              }
+            },
+            {
+              "name": "search",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string",
+                "maxLength": 100,
+                "default": "",
+                "title": "Search"
+              }
+            },
+            {
+              "name": "page",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "boolean",
+                "default": false,
+                "title": "Page"
+              }
+            },
+            {
+              "name": "frame",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Frame"
+              }
+            },
+            {
+              "name": "baseline_generation",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Baseline Generation"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/incidents/{event_id}": {
+        "get": {
+          "summary": "Incident",
+          "operationId": "incident_api_sessions__session__incidents__event_id__get",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            },
+            {
+              "name": "event_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "title": "Event Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/incidents/{event_id}/assessment": {
+        "post": {
+          "summary": "Assessment",
+          "operationId": "assessment_api_sessions__session__incidents__event_id__assessment_post",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            },
+            {
+              "name": "event_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "title": "Event Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/connect": {
+        "post": {
+          "summary": "Connect",
+          "operationId": "connect_api_model_connect_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/configure": {
+        "post": {
+          "summary": "Configure Model",
+          "operationId": "configure_model_api_model_configure_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCommand"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/policy": {
+        "post": {
+          "summary": "Model Policy",
+          "operationId": "model_policy_api_model_policy_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPolicy"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/cancel": {
+        "post": {
+          "summary": "Cancel Model",
+          "operationId": "cancel_model_api_model_cancel_post",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/diagnostics": {
+        "get": {
+          "summary": "Model Diagnostics",
+          "operationId": "model_diagnostics_api_model_diagnostics_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/{action}": {
+        "post": {
+          "summary": "Model Operation",
+          "operationId": "model_operation_api_model__action__post",
+          "parameters": [
+            {
+              "name": "action",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "enum": [
+                  "check",
+                  "start",
+                  "stop",
+                  "restart",
+                  "prepare",
+                  "validate",
+                  "switch",
+                  "rollback"
+                ],
+                "type": "string",
+                "title": "Action"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ModelTarget"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Command"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/tasks/{task_id}": {
+        "get": {
+          "summary": "Model Task",
+          "operationId": "model_task_api_model_tasks__task_id__get",
+          "parameters": [
+            {
+              "name": "task_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Task Id"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/model/logs": {
+        "get": {
+          "summary": "Model Logs",
+          "operationId": "model_logs_api_model_logs_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/sessions/{session}/incidents/{event_id}/review": {
+        "post": {
+          "summary": "Review",
+          "operationId": "review_api_sessions__session__incidents__event_id__review_post",
+          "parameters": [
+            {
+              "name": "session",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "title": "Session"
+              }
+            },
+            {
+              "name": "event_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer",
+                "title": "Event Id"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewCommand"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            },
+            "422": {
+              "description": "Validation Error",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/export": {
+        "get": {
+          "summary": "Export",
+          "operationId": "export_api_export_get",
+          "responses": {
+            "200": {
+              "description": "Successful Response",
+              "content": {
+                "application/json": {
+                  "schema": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "components": {
+      "schemas": {
+        "AssessmentCommand": {
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "confirmed_change",
+                "false_alarm",
+                "insufficient_evidence"
+              ],
+              "title": "Outcome"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Note"
+            }
+          },
+          "type": "object",
+          "required": [
+            "outcome",
+            "note"
+          ],
+          "title": "AssessmentCommand"
+        },
+        "AssetRemovalCommand": {
+          "properties": {
+            "token": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Token"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "token"
+          ],
+          "title": "AssetRemovalCommand"
+        },
+        "BaselineCommand": {
+          "properties": {
+            "count": {
+              "type": "integer",
+              "maximum": 100.0,
+              "minimum": 10.0,
+              "title": "Count",
+              "default": 20
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Note",
+              "default": ""
+            }
+          },
+          "type": "object",
+          "title": "BaselineCommand"
+        },
+        "CaptureAnnotation": {
+          "properties": {
+            "split": {
+              "type": "string",
+              "enum": [
+                "baseline",
+                "evaluation"
+              ],
+              "title": "Split"
+            },
+            "conditions": {
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object",
+              "maxProperties": 27,
+              "title": "Conditions"
+            },
+            "label": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "split"
+          ],
+          "title": "CaptureAnnotation"
+        },
+        "CaptureBatchCommand": {
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name"
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Description",
+              "default": ""
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "name"
+          ],
+          "title": "CaptureBatchCommand"
+        },
+        "CaptureCommand": {
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "sample",
+                "start",
+                "pause",
+                "bookmark"
+              ],
+              "title": "Action"
+            }
+          },
+          "type": "object",
+          "required": [
+            "action"
+          ],
+          "title": "CaptureCommand"
+        },
+        "CompositionCommand": {
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name"
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Description",
+              "default": ""
+            },
+            "selections": {
+              "items": {
+                "$ref": "#/components/schemas/Selection"
+              },
+              "type": "array",
+              "maxItems": 500,
+              "minItems": 11,
+              "title": "Selections"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "name",
+            "selections"
+          ],
+          "title": "CompositionCommand"
+        },
+        "DatasetImportCommand": {
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "Path"
+            }
+          },
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "title": "DatasetImportCommand"
+        },
+        "HTTPValidationError": {
+          "properties": {
+            "detail": {
+              "items": {
+                "$ref": "#/components/schemas/ValidationError"
+              },
+              "type": "array",
+              "title": "Detail"
+            }
+          },
+          "type": "object",
+          "title": "HTTPValidationError"
+        },
+        "Label": {
+          "properties": {
+            "defect": {
+              "type": "string",
+              "enum": [
+                "unknown",
+                "normal",
+                "defect"
+              ],
+              "title": "Defect",
+              "default": "unknown"
+            },
+            "cause": {
+              "type": "string",
+              "enum": [
+                "unknown",
+                "none",
+                "optical",
+                "illumination",
+                "mechanical",
+                "product"
+              ],
+              "title": "Cause",
+              "default": "unknown"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Note",
+              "default": ""
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "Label"
+        },
+        "LineConfirmation": {
+          "properties": {
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 3,
+              "title": "Note"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "running",
+                "stopped"
+              ],
+              "title": "State"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "note",
+            "state"
+          ],
+          "title": "LineConfirmation"
+        },
+        "LineResetCommand": {
+          "properties": {
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Note"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "note"
+          ],
+          "title": "LineResetCommand"
+        },
+        "ModelCommand": {
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 100,
+              "title": "Name",
+              "default": "spark-drift:1.7b-q4"
+            },
+            "endpoint": {
+              "type": "string",
+              "maxLength": 200,
+              "title": "Endpoint",
+              "default": "http://127.0.0.1:11435"
+            },
+            "executable": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Executable"
+            }
+          },
+          "type": "object",
+          "title": "ModelCommand"
+        },
+        "ModelPolicy": {
+          "properties": {
+            "profile": {
+              "type": "string",
+              "enum": [
+                "resource",
+                "balanced",
+                "responsive",
+                "custom"
+              ],
+              "title": "Profile"
+            },
+            "keep_alive_minutes": {
+              "type": "integer",
+              "maximum": 60.0,
+              "minimum": 0.0,
+              "title": "Keep Alive Minutes"
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "maximum": 600.0,
+              "minimum": 30.0,
+              "title": "Timeout Seconds"
+            },
+            "autostart": {
+              "type": "boolean",
+              "title": "Autostart"
+            },
+            "auto_restart": {
+              "type": "boolean",
+              "title": "Auto Restart"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "profile",
+            "keep_alive_minutes",
+            "timeout_seconds",
+            "autostart",
+            "auto_restart"
+          ],
+          "title": "ModelPolicy"
+        },
+        "ModelTarget": {
+          "properties": {
+            "name": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "spark-drift:1.7b-q4",
+                    "spark-drift:4b-q4"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "ModelTarget"
+        },
+        "PublishCompositionCommand": {
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Name"
+            },
+            "description": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Description",
+              "default": ""
+            },
+            "selections": {
+              "items": {
+                "$ref": "#/components/schemas/Selection"
+              },
+              "type": "array",
+              "maxItems": 500,
+              "minItems": 11,
+              "title": "Selections"
+            },
+            "checked_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Checked Sha256"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "name",
+            "selections",
+            "checked_sha256"
+          ],
+          "title": "PublishCompositionCommand"
+        },
+        "Rating": {
+          "properties": {
+            "card_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Card Id"
+            },
+            "evidence_faithful": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Evidence Faithful"
+            },
+            "actionable": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actionable"
+            },
+            "unsafe_action": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Unsafe Action"
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Note"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "card_id",
+            "evidence_faithful",
+            "actionable",
+            "unsafe_action",
+            "note"
+          ],
+          "title": "Rating"
+        },
+        "Ratings": {
+          "properties": {
+            "schema_version": {
+              "type": "integer",
+              "const": 1,
+              "title": "Schema Version"
+            },
+            "study_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Study Id"
+            },
+            "rubric_id": {
+              "type": "string",
+              "const": "review-human-v1",
+              "title": "Rubric Id"
+            },
+            "reviewer": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Reviewer"
+            },
+            "independent_reviewer_declared": {
+              "type": "boolean",
+              "title": "Independent Reviewer Declared"
+            },
+            "ratings": {
+              "items": {
+                "$ref": "#/components/schemas/Rating"
+              },
+              "type": "array",
+              "maxItems": 2500,
+              "title": "Ratings"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "schema_version",
+            "study_id",
+            "rubric_id",
+            "reviewer",
+            "independent_reviewer_declared",
+            "ratings"
+          ],
+          "title": "Ratings"
+        },
+        "ReleaseImportCommand": {
+          "properties": {
+            "protocol": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Protocol"
+            },
+            "weights": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Weights"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Name"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "protocol",
+            "weights",
+            "name"
+          ],
+          "title": "ReleaseImportCommand"
+        },
+        "ReplayCommand": {
+          "properties": {
+            "dataset_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Dataset Id"
+            },
+            "result_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result Id"
+            }
+          },
+          "type": "object",
+          "required": [
+            "dataset_id"
+          ],
+          "title": "ReplayCommand"
+        },
+        "RetentionCommand": {
+          "properties": {
+            "before": {
+              "type": "number",
+              "exclusiveMinimum": 0.0,
+              "title": "Before"
+            },
+            "keep_latest": {
+              "type": "integer",
+              "maximum": 10000.0,
+              "minimum": 1.0,
+              "title": "Keep Latest",
+              "default": 5
+            },
+            "token": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "before"
+          ],
+          "title": "RetentionCommand"
+        },
+        "ReviewCommand": {
+          "properties": {
+            "context": {
+              "type": "string",
+              "maxLength": 2000,
+              "title": "Context",
+              "default": ""
+            }
+          },
+          "type": "object",
+          "title": "ReviewCommand"
+        },
+        "ReviewStudyImport": {
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Path"
+            },
+            "ratings_path": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ratings Path"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "path"
+          ],
+          "title": "ReviewStudyImport"
+        },
+        "SavePreviewCommand": {
+          "properties": {
+            "split": {
+              "type": "string",
+              "enum": [
+                "baseline",
+                "evaluation"
+              ],
+              "title": "Split"
+            },
+            "conditions": {
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "propertyNames": {
+                "maxLength": 200,
+                "minLength": 1
+              },
+              "type": "object",
+              "maxProperties": 27,
+              "title": "Conditions"
+            },
+            "label": {
+              "$ref": "#/components/schemas/Label"
+            },
+            "token": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Token"
+            },
+            "origin": {
+              "type": "string",
+              "enum": [
+                "real",
+                "synthetic"
+              ],
+              "title": "Origin"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "split",
+            "token",
+            "origin"
+          ],
+          "title": "SavePreviewCommand"
+        },
+        "ScenarioCommand": {
+          "properties": {
+            "scenario": {
+              "type": "string",
+              "enum": [
+                "none",
+                "focus_change",
+                "light_fade",
+                "position_shift",
+                "camera_dirty",
+                "angle_change",
+                "ambient_change",
+                "product_defect"
+              ],
+              "title": "Scenario"
+            },
+            "intensity": {
+              "type": "number",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "title": "Intensity",
+              "default": 0.8
+            }
+          },
+          "type": "object",
+          "required": [
+            "scenario"
+          ],
+          "title": "ScenarioCommand"
+        },
+        "Selection": {
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "capture",
+                "dataset"
+              ],
+              "title": "Kind"
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}([a-f0-9]{32})?$",
+              "title": "Source Id"
+            },
+            "sample_id": {
+              "type": "string",
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Sample Id"
+            },
+            "split": {
+              "type": "string",
+              "enum": [
+                "baseline",
+                "evaluation"
+              ],
+              "title": "Split"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "kind",
+            "source_id",
+            "sample_id",
+            "split"
+          ],
+          "title": "Selection"
+        },
+        "SimulationSettings": {
+          "properties": {
+            "scenario": {
+              "type": "string",
+              "enum": [
+                "normal",
+                "delayed",
+                "rejected",
+                "timeout",
+                "disconnected"
+              ],
+              "title": "Scenario",
+              "default": "normal"
+            },
+            "delay_seconds": {
+              "type": "number",
+              "maximum": 5.0,
+              "minimum": 0.1,
+              "title": "Delay Seconds",
+              "default": 1.0
+            },
+            "timeout_seconds": {
+              "type": "number",
+              "maximum": 5.0,
+              "minimum": 0.1,
+              "title": "Timeout Seconds",
+              "default": 2.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "SimulationSettings"
+        },
+        "SourceCommand": {
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "synthetic",
+                "camera",
+                "video"
+              ],
+              "title": "Mode"
+            },
+            "device": {
+              "type": "integer",
+              "maximum": 16.0,
+              "minimum": 0.0,
+              "title": "Device",
+              "default": 0
+            },
+            "video": {
+              "type": "string",
+              "maxLength": 4096,
+              "title": "Video",
+              "default": ""
+            }
+          },
+          "type": "object",
+          "required": [
+            "mode"
+          ],
+          "title": "SourceCommand"
+        },
+        "StopPolicy": {
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "title": "Enabled",
+              "default": false
+            },
+            "consecutive_frames": {
+              "type": "integer",
+              "maximum": 30.0,
+              "minimum": 1.0,
+              "title": "Consecutive Frames",
+              "default": 3
+            },
+            "rule_types": {
+              "items": {
+                "type": "string",
+                "enum": [
+                  "optical",
+                  "illumination",
+                  "mechanical",
+                  "product"
+                ]
+              },
+              "type": "array",
+              "maxItems": 4,
+              "minItems": 1,
+              "title": "Rule Types"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "StopPolicy"
+        },
+        "ValidationError": {
+          "properties": {
+            "loc": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "type": "array",
+              "title": "Location"
+            },
+            "msg": {
+              "type": "string",
+              "title": "Message"
+            },
+            "type": {
+              "type": "string",
+              "title": "Error Type"
+            },
+            "input": {
+              "title": "Input"
+            },
+            "ctx": {
+              "type": "object",
+              "title": "Context"
+            }
+          },
+          "type": "object",
+          "required": [
+            "loc",
+            "msg",
+            "type"
+          ],
+          "title": "ValidationError"
+        },
+        "VisionCommand": {
+          "properties": {
+            "path": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 4096,
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            },
+            "model_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model Id"
+            },
+            "timeout_seconds": {
+              "type": "number",
+              "maximum": 10.0,
+              "minimum": 0.1,
+              "title": "Timeout Seconds",
+              "default": 2.0
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "title": "VisionCommand"
+        },
+        "VisionImportCommand": {
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 4096,
+              "minLength": 1,
+              "title": "Path"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Name"
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "path",
+            "name"
+          ],
+          "title": "VisionImportCommand"
+        }
+      }
+    }
+  },
+  "remote_access_paths": {
+    "/api/access": {
+      "get": {
+        "summary": "Access",
+        "operationId": "access_api_access_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/access/login": {
+      "post": {
+        "summary": "Login",
+        "operationId": "login_api_access_login_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/access/logout": {
+      "post": {
+        "summary": "Logout",
+        "operationId": "logout_api_access_logout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

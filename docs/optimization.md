@@ -222,6 +222,12 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
 
 删除未使用的 `src/inspection/detector.py`，同步移除包初始化导入和 `__all__` 中七个旧 detector 符号；相机与扰动导出保留。`tests/test_api_routers.py` 覆盖实际领域挂载、完整静态／动态路由首匹配与前端兜底、middleware 顺序、Command 重导出及验证、并存本机／远程应用的状态／基线／路径／控制操作者隔离、各自关闭生命周期、控制器关闭认证和新进程下 inspection 导入清洁度。`tests/test_submission.py` 在隔离目录核验公共依赖、路由和新增测试的收集及 ZIP 字节，并拒绝包含已删除 detector。原 `API_ROUTES`、静态兼容字面量、封存视觉／复核 v1 及测量执行文件保持不变；验证不涉及真实摄像头、PLC 或模型效果。
 
+**Slice 8 已实施边界**：`src/api/routers/llm.py` 机械承接模型连接、配置、策略、取消、诊断、任务、日志与动态动作的 8 个端点；全部静态 `/api/model/*`（含任务和日志）先于 `/api/model/{action}` 注册，保留管理锁、202 `pending`、任务终态留存及远程 executable 的显式／已保存路径守卫。`vision.py` 承接视觉目录、传输、导入、封存协议导入、修复、卸载预览／卸载、回收恢复和实时连接／停用的 10 个端点；`maintenance.py` 承接路径浏览、存储、两类备份、保留预览、归档、压缩、归档列表／下载、工作站诊断和会话导出的 11 个端点。仍按 Slice 7 的扁平注册方式在前端兜底前挂载，每次请求读取各自应用的依赖；单工作站、锁范围、维护屏障、中间件与 lifespan 不变，余下采集数据／回放研究／事件路由留待 Slice 9。
+
+移出的八个领域请求模型继续在 `src.api.app` 重导出；视觉修复与数据导入共用的 `DatasetImportCommand` 移至 `src/api/commands.py`，同样保留原导入路径，避免路由反向导入工厂。兼容对象和删除条件沿用 Slice 7 的公共导入契约。`tests/test_api.py` 两处 `SparkXClient` monkeypatch 已同步指向实际依赖入口 `src.api.routers.llm`，失败替身仍核验连接证据清除，不保留无效替身。
+
+`tests/fixtures/api_openapi_slice7.json` 在迁移前 revision `0bb7e39703e07140b359fff2f44ceaee43d02b45` 捕获完整本机 OpenAPI 及远程模式仅有的 access 路径差异，期望不由当前路由重算。`tests/test_api_routers.py` 对本机／远程工厂生成的完整 Schema 逐字段全等比较，扩展至六组共 46 个端点的唯一挂载、静态／动态注册顺序、请求验证和模型重导出；并验证并存应用的模型配置／任务／日志、视觉目录／回收／实时停用、导出工位身份／事件与诊断隔离，202 接受到成功／失败／取消及重启终态留存，维护期间三组写请求屏障与成功／失败后的释放。路径、状态码、错误消息和下载响应头保留原值。新增源码与固定 OpenAPI 资源由源码包白名单及 `tests/test_submission.py` 在隔离 ZIP 核验字节，不覆盖历史交付物。既有 `API_ROUTES`、`compatibility_fixtures.py`、封存视觉／复核 v1 及 `EXECUTION_FILES` 测量源码未修改；这些验证不代表真实模型、摄像头、PLC 或效果验收。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

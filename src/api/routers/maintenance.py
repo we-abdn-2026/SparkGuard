@@ -1,0 +1,142 @@
+"""Maintenance, path browsing and evidence downloads; original barriers stay unchanged."""
+
+import json
+from pathlib import Path
+import re
+import tempfile
+import time
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
+
+from src.api.deps import path_access, station, station_id
+from src.diagnostics import workstation_diagnostics
+from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class RetentionCommand(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    before: float = Field(gt=0)
+    keep_latest: int = Field(default=5, ge=1, le=10000)
+    token: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+
+
+router = APIRouter()
+
+
+@router.get('/api/maintenance/storage')
+def storage_info(request: Request):
+    return station(request).monitor.store.storage_info()
+
+
+@router.get('/api/local/paths')
+def local_paths(request: Request, path: str = Query(default='', max_length=4096)):
+    return path_access(request).listing(path, ROOT)
+
+
+@router.post('/api/maintenance/backup')
+def backup(request: Request):
+    temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
+    try:
+        target = Path(temporary.name) / 'spark-evidence.sqlite'
+        station(request).monitor.store.backup(target)
+        return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
+                            background=BackgroundTask(temporary.cleanup))
+    except Exception:
+        temporary.cleanup()
+        raise
+
+
+@router.post('/api/maintenance/workspace-backup')
+def workspace_backup(request: Request):
+    s = station(request)
+    s.begin_maintenance()
+    temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
+    try:
+        target = Path(temporary.name) / 'spark-workspace.zip'
+        backup_workspace(s.monitor.store, target)
+        return FileResponse(target, media_type='application/zip', filename='spark-workspace.zip',
+                            background=BackgroundTask(temporary.cleanup))
+    except OSError as exc:
+        temporary.cleanup()
+        raise HTTPException(400, '工作空间备份无法完成，请检查磁盘空间和文件权限') from exc
+    except Exception:
+        temporary.cleanup()
+        raise
+    finally: s.end_maintenance()
+
+
+@router.post('/api/maintenance/retention-preview')
+def retention(command: RetentionCommand, request: Request):
+    s = station(request)
+    return retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
+
+
+@router.post('/api/maintenance/archive')
+def archive(command: RetentionCommand, request: Request):
+    s = station(request)
+    s.begin_maintenance()
+    try:
+        preview = retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
+        if not command.token or command.token != preview['token']: raise RuntimeError('保留范围已变化，请重新预览后确认归档')
+        return archive_sessions(s.monitor.store, preview)
+    except OSError as exc:
+        raise HTTPException(400, '归档未完成，请检查磁盘空间和权限；原证据或已验证归档仍保留') from exc
+    finally: s.end_maintenance()
+
+
+@router.post('/api/maintenance/compact')
+def compact(request: Request):
+    s = station(request)
+    s.begin_maintenance()
+    try: return compact_store(s.monitor.store)
+    finally: s.end_maintenance()
+
+
+@router.get('/api/maintenance/archives')
+def archives(request: Request):
+    root = station(request).monitor.store.path.parent / 'archives'
+    items = []
+    for path in sorted(root.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
+        if re.fullmatch(r'[a-f0-9]{32}', path.stem):
+            try:
+                info = json.loads(path.read_bytes())
+                items.append({'id': path.stem, 'created': info['created'], 'events': info['preview']['events'],
+                              'sessions': len(info['preview']['sessions']), 'bytes': path.with_suffix('.sqlite').stat().st_size})
+            except (OSError, ValueError, KeyError):
+                items.append({'id': path.stem, 'error': '归档记录或文件不可用，原文件保留'})
+    return items
+
+
+@router.get('/api/maintenance/archives/{archive_id}')
+def archive_download(archive_id: str, request: Request):
+    if not re.fullmatch(r'[a-f0-9]{32}', archive_id): raise HTTPException(404, '归档不存在')
+    root = station(request).monitor.store.path.parent / 'archives'
+    target = root / (archive_id + '.sqlite')
+    if target.is_symlink() or not target.is_file(): raise HTTPException(404, '归档文件不存在或不属于受管文件')
+    from src.datasets import file_digest
+    try: info = json.loads(target.with_suffix('.json').read_bytes())
+    except (OSError, ValueError) as exc: raise HTTPException(400, '归档清单不可用') from exc
+    if file_digest(target) != info['sha256']: raise HTTPException(400, '归档摘要不匹配，拒绝下载为有效备份')
+    return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
+
+
+@router.get('/api/diagnostics')
+def diagnostics(request: Request):
+    return JSONResponse(workstation_diagnostics(station(request)),
+                        headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
+
+
+@router.get("/api/export")
+def export(request: Request):
+    s = station(request)
+    with s.lock:
+        session, baseline = s.monitor.session, s.monitor.baseline
+    return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
+        'station_id': station_id(request),
+        'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
+        media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})

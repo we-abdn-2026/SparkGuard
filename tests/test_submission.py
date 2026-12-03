@@ -47,6 +47,8 @@ COMPATIBILITY_RESOURCES = {
     'src/api/deps.py', 'src/api/routers/__init__.py',
     'src/api/routers/monitoring.py', 'src/api/routers/baseline.py',
     'src/api/routers/line_control.py', 'tests/test_api_routers.py',
+    'src/api/commands.py', 'src/api/routers/llm.py', 'src/api/routers/vision.py',
+    'src/api/routers/maintenance.py', 'tests/fixtures/api_openapi_slice7.json',
 }
 
 

@@ -108,6 +108,7 @@ def submission_files() -> list[Path]:
         "models/Modelfile-4b", "models/runtime-macos.json", "models/runtime-platforms.json", "artifacts/ui-test.json",
         "artifacts/thinking-comparison.json", "artifacts/thinking-comparison-2048-failures.json",
         "artifacts/device-camera.json",
+        "tests/fixtures/api_openapi_slice7.json",
     ]
     names.extend(f"artifacts/{name}" for name in BENCHMARK_NAMES)
     names.extend(f"artifacts/screenshots/{name}.png" for name in ["desktop", "mobile", "model-review"])

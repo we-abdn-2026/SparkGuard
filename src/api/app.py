@@ -2,78 +2,38 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-import tempfile
 import os
 import sqlite3
-import time
-import json
-import re
 from typing import Literal
 from urllib.parse import urlsplit
 
 import cv2
 from fastapi import FastAPI, HTTPException, Request, Query
-from fastapi.responses import JSONResponse, Response, FileResponse, StreamingResponse
-from starlette.background import BackgroundTask
+from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationError
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
-from src.api.deps import path_access, remote_config, station, station_id
-from src.api.routers import baseline, line_control, monitoring
+from src.api.deps import path_access, station
+from src.api.routers import baseline, line_control, llm, maintenance, monitoring, vision
 # Preserve the existing public Command import paths while callers migrate.
+from src.api.commands import DatasetImportCommand
+from src.api.routers.llm import ModelCommand, ModelPolicy, ModelTarget
+from src.api.routers.maintenance import RetentionCommand
+from src.api.routers.vision import AssetRemovalCommand, ReleaseImportCommand, VisionCommand, VisionImportCommand
 from src.api.routers.baseline import BaselineCommand
 from src.api.routers.line_control import LineConfirmation, LineResetCommand
 from src.api.routers.monitoring import CaptureCommand, ScenarioCommand, SourceCommand
-from src.line_control import StopPolicy, SimulationSettings
 from src.evaluation import evaluate_replay, compare_replays
-from src.llm import SparkXClient
 from src.datasets import Label, Text
 from src.acquisition import acquisition_io
 from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
-from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
-from src.diagnostics import workstation_diagnostics
 from src.remote_access import RemoteAccess
 from src.path_access import PathAccess
-import asyncio
-import hashlib
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-class ModelPolicy(BaseModel):
-    model_config = ConfigDict(extra='forbid', strict=True)
-    profile: Literal['resource','balanced','responsive','custom']
-    keep_alive_minutes: int = Field(ge=0, le=60)
-    timeout_seconds: int = Field(ge=30, le=600)
-    autostart: bool
-    auto_restart: bool
-
-
-class RetentionCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
-    before: float = Field(gt=0)
-    keep_latest: int = Field(default=5, ge=1, le=10000)
-    token: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
-
-
-class ReleaseImportCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    protocol: str = Field(min_length=1, max_length=2000)
-    weights: str = Field(min_length=1, max_length=2000)
-    name: str = Field(min_length=1, max_length=100)
-
-
-class AssetRemovalCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    token: str = Field(pattern=r'^[a-f0-9]{64}$')
-
-
-class ModelTarget(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    name: Literal['spark-drift:1.7b-q4', 'spark-drift:4b-q4'] | None = None
 
 
 class ReviewStudyImport(BaseModel):
@@ -87,36 +47,8 @@ class AssessmentCommand(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
 
 
-class ModelCommand(BaseModel):
-    name: str = Field(default="spark-drift:1.7b-q4", max_length=100)
-    endpoint: str = Field(default="http://127.0.0.1:11435", max_length=200)
-    executable: str | None = Field(default=None, max_length=2000)
-
-
 class ReviewCommand(BaseModel):
     context: str = Field(default="", max_length=2000)
-
-
-class DatasetImportCommand(BaseModel):
-    path: str = Field(min_length=1, max_length=4096)
-
-
-class VisionCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    path: str | None = Field(default=None, min_length=1, max_length=4096)
-    model_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
-    timeout_seconds: float = Field(default=2., ge=.1, le=10, allow_inf_nan=False)
-
-    @model_validator(mode='after')
-    def single_target(self):
-        if (self.path is None) == (self.model_id is None): raise ValueError('请选择一个已登记模型或提供一个模型目录')
-        return self
-
-
-class VisionImportCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    path: str = Field(min_length=1, max_length=4096)
-    name: str = Field(min_length=1, max_length=100)
 
 
 class ReplayCommand(BaseModel):
@@ -216,244 +148,16 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     # Keep the public app.routes inventory flat and create app-owned APIRoutes.
     # These routers use unprefixed HTTP routes with default response metadata and
     # no router dependencies/lifespan; register before the frontend catch-all.
-    for router in (monitoring.router, baseline.router, line_control.router):
+    for router in (monitoring.router, baseline.router, line_control.router,
+                   llm.router, vision.router, maintenance.router):
         for route in router.routes:
             app.add_api_route(route.path, route.endpoint, methods=route.methods, name=route.name)
-
-    @app.get('/api/maintenance/storage')
-    def storage_info(request: Request):
-        return station(request).monitor.store.storage_info()
-
-    @app.get('/api/local/paths')
-    def local_paths(request: Request, path: str = Query(default='', max_length=4096)):
-        return path_access(request).listing(path, ROOT)
-
-    @app.post('/api/maintenance/backup')
-    def backup(request: Request):
-        temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
-        try:
-            target = Path(temporary.name) / 'spark-evidence.sqlite'
-            station(request).monitor.store.backup(target)
-            return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
-                                background=BackgroundTask(temporary.cleanup))
-        except Exception:
-            temporary.cleanup()
-            raise
-
-    @app.post('/api/maintenance/workspace-backup')
-    def workspace_backup(request: Request):
-        s = station(request)
-        s.begin_maintenance()
-        temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
-        try:
-            target = Path(temporary.name) / 'spark-workspace.zip'
-            backup_workspace(s.monitor.store, target)
-            return FileResponse(target, media_type='application/zip', filename='spark-workspace.zip',
-                                background=BackgroundTask(temporary.cleanup))
-        except OSError as exc:
-            temporary.cleanup()
-            raise HTTPException(400, '工作空间备份无法完成，请检查磁盘空间和文件权限') from exc
-        except Exception:
-            temporary.cleanup()
-            raise
-        finally: s.end_maintenance()
-
-    @app.post('/api/maintenance/retention-preview')
-    def retention(command: RetentionCommand, request: Request):
-        s = station(request)
-        return retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
-
-    @app.post('/api/maintenance/archive')
-    def archive(command: RetentionCommand, request: Request):
-        s = station(request)
-        s.begin_maintenance()
-        try:
-            preview = retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
-            if not command.token or command.token != preview['token']: raise RuntimeError('保留范围已变化，请重新预览后确认归档')
-            return archive_sessions(s.monitor.store, preview)
-        except OSError as exc:
-            raise HTTPException(400, '归档未完成，请检查磁盘空间和权限；原证据或已验证归档仍保留') from exc
-        finally: s.end_maintenance()
-
-    @app.post('/api/maintenance/compact')
-    def compact(request: Request):
-        s = station(request)
-        s.begin_maintenance()
-        try: return compact_store(s.monitor.store)
-        finally: s.end_maintenance()
-
-    @app.get('/api/maintenance/archives')
-    def archives(request: Request):
-        root = station(request).monitor.store.path.parent / 'archives'
-        items = []
-        for path in sorted(root.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
-            if re.fullmatch(r'[a-f0-9]{32}', path.stem):
-                try:
-                    info = json.loads(path.read_bytes())
-                    items.append({'id': path.stem, 'created': info['created'], 'events': info['preview']['events'],
-                                  'sessions': len(info['preview']['sessions']), 'bytes': path.with_suffix('.sqlite').stat().st_size})
-                except (OSError, ValueError, KeyError):
-                    items.append({'id': path.stem, 'error': '归档记录或文件不可用，原文件保留'})
-        return items
-
-    @app.get('/api/maintenance/archives/{archive_id}')
-    def archive_download(archive_id: str, request: Request):
-        if not re.fullmatch(r'[a-f0-9]{32}', archive_id): raise HTTPException(404, '归档不存在')
-        root = station(request).monitor.store.path.parent / 'archives'
-        target = root / (archive_id + '.sqlite')
-        if target.is_symlink() or not target.is_file(): raise HTTPException(404, '归档文件不存在或不属于受管文件')
-        from src.datasets import file_digest
-        try: info = json.loads(target.with_suffix('.json').read_bytes())
-        except (OSError, ValueError) as exc: raise HTTPException(400, '归档清单不可用') from exc
-        if file_digest(target) != info['sha256']: raise HTTPException(400, '归档摘要不匹配，拒绝下载为有效备份')
-        return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
 
     @app.post("/api/acquisition/preview")
     def acquisition_preview(request: Request):
         s = station(request)
         with s.lock:
             return s.preview_capture()
-
-    @app.get('/api/vision/models')
-    def visual_assets(request: Request):
-        return station(request).vision_catalog.snapshot()
-
-    @app.post('/api/vision/models/transfer')
-    async def transfer_visual_asset(request: Request, name: str = Query(min_length=1, max_length=100),
-                                    model_id: str = Query(pattern=r'^[a-f0-9]{64}$')):
-        from src.inspection.transfer import MAX_BYTES, unpack_bundle
-        s = station(request)
-        expected = request.headers.get('x-spark-bundle-sha256', '')
-        if len(expected) != 64 or any(c not in 'abcdef0123456789' for c in expected):
-            raise HTTPException(422, '缺少传输包摘要')
-        with tempfile.TemporaryDirectory(prefix='spark-vision-transfer-') as temporary:
-            root = Path(temporary)
-            bundle = root/'bundle.zip'
-            count, digest = 0, hashlib.sha256()
-            with bundle.open('wb') as writer:
-                async for chunk in request.stream():
-                    count += len(chunk)
-                    if count > MAX_BYTES + 128 * 1024:
-                        raise HTTPException(413, '视觉传输包过大')
-                    writer.write(chunk); digest.update(chunk)
-            if digest.hexdigest() != expected:
-                raise HTTPException(422, '视觉传输包摘要不一致')
-            target = root/'unpacked'; target.mkdir()
-            identity = await asyncio.to_thread(unpack_bundle, bundle, target)
-            if identity != model_id:
-                raise HTTPException(422, '视觉配方身份与发送任务不一致')
-            return await asyncio.to_thread(s.vision_catalog.register, target, name)
-
-    @app.post('/api/vision/models/import')
-    def import_visual_asset(command: VisionImportCommand, request: Request):
-        try:
-            return station(request).vision_catalog.register(path_access(request).checked(command.path, tree=True), command.name)
-        except ValidationError as exc:
-            raise ValueError('视觉配方格式不受支持或字段缺失，请选择导出的 PaDiM 部署配方目录。') from exc
-        except OSError as exc:
-            raise ValueError(f'视觉模型登记失败，请检查目录与读写权限：{exc}') from exc
-
-    @app.post('/api/vision/models/import-release')
-    def import_visual_release(command: ReleaseImportCommand, request: Request):
-        from src.inspection.release_deployment import export_release
-        s = station(request)
-        s.begin_maintenance()
-        try:
-            with tempfile.TemporaryDirectory(prefix='spark-release-deploy-') as temporary:
-                target = Path(temporary) / 'deployment'
-                export_release(path_access(request).checked(command.protocol, tree=True),
-                               path_access(request).checked(command.weights), target)
-                return s.vision_catalog.register(target, command.name)
-        except (OSError, KeyError, TypeError, ValidationError) as exc:
-            raise ValueError('封存协议不完整或文件不可读，请选择含 frozen、分区与封存回执的研发协议目录') from exc
-        finally: s.end_maintenance()
-
-    def require_asset_inactive(s, model_id):
-        with s.lock:
-            if s.monitor.vision is not None and s.monitor.vision.id == model_id:
-                raise RuntimeError('该视觉模型仍在使用，请先停用或切换后再修复／卸载')
-
-    @app.post('/api/vision/models/{model_id}/repair')
-    def repair_visual_asset(model_id: str, command: DatasetImportCommand, request: Request):
-        s = station(request); s.begin_maintenance()
-        try:
-            require_asset_inactive(s, model_id)
-            return s.vision_catalog.repair(model_id, path_access(request).checked(command.path, tree=True))
-        except OSError as exc: raise ValueError('修复失败，请检查原配方路径与磁盘权限；原资产保留') from exc
-        finally: s.end_maintenance()
-
-    @app.get('/api/vision/models/{model_id}/removal-preview')
-    def removal_preview(model_id: str, request: Request):
-        s = station(request)
-        require_asset_inactive(s, model_id)
-        result = s.vision_catalog.removal_preview(model_id)
-        with s.monitor.store.connect() as db:
-            result['historical_events'] = db.execute("SELECT COUNT(*) FROM events WHERE json_extract(payload,'$.inspection_source.producer.version')=? OR json_extract(payload,'$.detection.metadata.producer.version')=?", (model_id, model_id)).fetchone()[0]
-        return result
-
-    @app.post('/api/vision/models/{model_id}/remove')
-    def remove_visual_asset(model_id: str, command: AssetRemovalCommand, request: Request):
-        s = station(request); s.begin_maintenance()
-        try:
-            require_asset_inactive(s, model_id)
-            return s.vision_catalog.retire(model_id, command.token)
-        except OSError as exc: raise ValueError('卸载未完成，原资产或回收副本保留；请检查磁盘权限') from exc
-        finally: s.end_maintenance()
-
-    @app.post('/api/vision/models/retired/{retirement_id}/restore')
-    def restore_visual_asset(retirement_id: str, request: Request):
-        s = station(request); s.begin_maintenance()
-        try: return s.vision_catalog.restore(retirement_id)
-        except OSError as exc: raise ValueError('恢复失败，回收文件保留；请检查目录与权限') from exc
-        finally: s.end_maintenance()
-
-    @app.get('/api/diagnostics')
-    def diagnostics(request: Request):
-        return JSONResponse(workstation_diagnostics(station(request)),
-                            headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
-
-    @app.post('/api/vision/connect')
-    def connect_vision(command: VisionCommand, request: Request):
-        from src.inspection.runtime import VisionRuntime
-        s = station(request)
-        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else path_access(request).checked(command.path, tree=True)
-        with s.lock:
-            s.require_vision_idle()
-            if s.running or s.replay is not None or s.monitor.pending is not None:
-                raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
-            token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)
-            s.vision_loading = True
-            s.vision_management_error = ''
-        candidate = None
-        try:
-            candidate = VisionRuntime(root, command.timeout_seconds)
-            if command.model_id:
-                if candidate.id != command.model_id: raise ValueError('已登记模型内容变化，请重新登记正确版本')
-                s.vision_catalog.record_selection(command.model_id, command.timeout_seconds)
-            with s.lock:
-                if token != (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count):
-                    raise RuntimeError('工作站状态已变化，请重新连接视觉模型')
-                s.vision_loading = False
-                s.activate_vision(candidate)
-                candidate = None
-                return s.monitor.vision.state()
-        except (OSError, EOFError, ValueError) as exc:
-            with s.lock: s.vision_management_error = f'视觉模型连接失败：{exc}'
-            raise ValueError(f'视觉模型连接失败：{exc}') from exc
-        except Exception as exc:
-            with s.lock: s.vision_management_error = str(exc)
-            raise
-        finally:
-            if candidate is not None: candidate.close()
-            with s.lock: s.vision_loading = False
-
-    @app.delete('/api/vision')
-    def disconnect_vision(request: Request):
-        s = station(request)
-        with s.lock:
-            s.activate_vision(None)
-            s.vision_management_error = ''
-            return {'status': 'disabled'}
 
     @app.get("/api/acquisition/preview/image")
     def preview_image(request: Request, token: str = Query(pattern=r"^[a-f0-9]{32}$")):
@@ -696,57 +400,6 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with s.lock:
             return {"id": s.monitor.record_incident_assessment(session, event_id, command.outcome, command.note)}
 
-    def executable_path(request, value=None):
-        effective = station(request).models.executable if value is None else value
-        if effective and remote_config(request):
-            return str(path_access(request).checked(effective))
-        return value
-
-    @app.post("/api/model/connect")
-    def connect(command: ModelCommand, request: Request):
-        s = station(request)
-        s.models.connect(command.name, command.endpoint, SparkXClient, executable_path(request, command.executable))
-        return {"ok": True}
-
-    @app.post('/api/model/configure')
-    def configure_model(command: ModelCommand, request: Request):
-        station(request).models.configure(command.name, command.endpoint, executable_path(request, command.executable))
-        return {'ok': True}
-
-    @app.post('/api/model/policy')
-    def model_policy(command: ModelPolicy, request: Request):
-        if command.autostart or command.auto_restart:
-            executable_path(request)
-        station(request).models.set_policy(command.model_dump())
-        return {'ok':True}
-
-    @app.post('/api/model/cancel')
-    def cancel_model(request: Request):
-        station(request).models.cancel_operation()
-        return {'ok': True}
-
-    @app.get('/api/model/diagnostics')
-    def model_diagnostics(request: Request):
-        return Response(json.dumps(station(request).models.diagnostics(), ensure_ascii=False),
-                        media_type='application/json',
-                        headers={'Content-Disposition': 'attachment; filename="spark-model-diagnostics.json"'})
-
-    @app.post('/api/model/{action}')
-    def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
-        manager = station(request).models
-        with manager.lock:
-            if action != 'stop': executable_path(request)
-            manager.launch(action, command.name if command else None)
-            return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
-
-    @app.get('/api/model/tasks/{task_id}')
-    def model_task(task_id: str, request: Request):
-        return station(request).models.tasks.get(task_id)
-
-    @app.get('/api/model/logs')
-    def model_logs(request: Request):
-        return station(request).models.log_tail()
-
     @app.post("/api/sessions/{session}/incidents/{event_id}/review")
     def review(session: str, event_id: int, command: ReviewCommand, request: Request):
         s = station(request)
@@ -760,16 +413,6 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
                 raise RuntimeError("请先在本地模型页启动服务或核验连接")
             s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id, deployment=model['validation'], policy=model['policy'])
         return {"status": "pending"}
-
-    @app.get("/api/export")
-    def export(request: Request):
-        s = station(request)
-        with s.lock:
-            session, baseline = s.monitor.session, s.monitor.baseline
-        return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
-            'station_id': station_id(request),
-            'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
-            media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")
