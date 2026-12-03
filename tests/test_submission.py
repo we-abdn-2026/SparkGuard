@@ -44,6 +44,7 @@ COMPATIBILITY_RESOURCES = {
     'src/monitoring/consistency_tracker.py', 'src/monitoring/drift_detector.py',
     'src/monitoring/image_analyzer.py', 'src/dataset_checks.py',
     'src/sqlite_store.py', 'tests/test_sqlite_migrations.py',
+    'src/api/profiles.py', 'src/api/routers/lab_replay.py', 'tests/test_profiles.py',
     'src/api/deps.py', 'src/api/routers/__init__.py',
     'src/api/routers/monitoring.py', 'src/api/routers/baseline.py',
     'src/api/routers/line_control.py', 'tests/test_api_routers.py',

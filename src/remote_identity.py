@@ -127,7 +127,7 @@ def permitted(role, method, path):
         return True
     if role != 'operator':
         return False
-    return bool(route in ('/api/capture', '/api/baseline', '/api/replay', '/api/acquisition/preview')
+    return bool(route in ('/api/capture', '/api/baseline', '/api/replay', '/api/replay/step', '/api/acquisition/preview')
                 or re.fullmatch(r'/api/line-control/(stop|reset|confirm)', route)
                 or re.fullmatch(r'/api/sessions/[^/]+/incidents/\d+/(assessment|review)', route)
                 or re.fullmatch(r'/api/acquisition/batches(?:/[^/]+/(?:samples(?:/[^/]+)?|publish))?', route))

@@ -89,6 +89,7 @@ def test_remote_controller_retains_ownership_and_evidence(tmp_path, mode):
             start(receipt,port,database,api_only=True)
         assert stop(receipt,port)['status']=='offline'
         assert database.is_file() if mode=='edge' else (tmp_path/'fleet.sqlite').is_file()
+        assert (tmp_path/'.spark-profile.json').exists() is (mode == 'edge')
         second = start(receipt,port,database,api_only=True,remote_config=options)
         assert second['instance'] != first['instance']
     finally:

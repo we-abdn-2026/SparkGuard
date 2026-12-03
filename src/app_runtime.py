@@ -15,6 +15,8 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import build_opener, ProxyHandler, Request
 
+from src.api.profiles import claim_database, resolve_profile
+
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 'spark-app-controller-v1'
 OPENER = build_opener(ProxyHandler({}))
@@ -54,6 +56,9 @@ def command_lock(path):
 
 
 def controller_request(record, action='status'):
+    if action == 'stop':
+        # Verify immutable receipt identity before sending a mutating command.
+        controller_request(record, 'status')
     parsed = urlsplit(record.get('controller', ''))
     if (record.get('format') != FORMAT or parsed.scheme != 'http' or parsed.hostname != '127.0.0.1'
             or not parsed.port or parsed.path or parsed.query or parsed.fragment or parsed.username):
@@ -61,7 +66,11 @@ def controller_request(record, action='status'):
     request = Request(record['controller']+'/'+action, method='POST' if action == 'stop' else 'GET',
                       headers={'Authorization': 'Bearer '+record['token']})
     with OPENER.open(request, timeout=3) as response: result = json.load(response)
-    if result.get('instance') != record['instance']: raise ValueError('控制器身份不匹配。')
+    if (result.get('instance') != record['instance']
+            or result.get('profile', 'workstation') != record.get('profile', 'workstation')
+            or result.get('database') != record.get('database')
+            or result.get('port') != record.get('port')):
+        raise ValueError('控制器身份、profile 或数据库不匹配。')
     return result
 
 
@@ -76,12 +85,15 @@ def status(receipt, port):
     try:
         record = json.loads(receipt.read_text(encoding='utf-8'))
         if not isinstance(record, dict): raise ValueError('控制器记录格式无效。')
-        result = controller_request(record); result['managed'] = True
+        result = controller_request(record)
+        if result.get('port') != port: raise ValueError('控制器端口不匹配。')
+        result['managed'] = True
         return result
     except (OSError, ValueError, KeyError):
         occupied = port_open(port)
         terminal = record if isinstance(record, dict) and record.get('format') == FORMAT else {}
         return {'managed': False, 'status': 'unmanaged' if occupied else 'offline', 'url': f'http://127.0.0.1:{port}',
+                'profile': terminal.get('profile', 'workstation'),
                 'last_status': terminal.get('status'), 'last_error': terminal.get('error'), 'database': terminal.get('database'),
                 'message': '端口被未受此入口管理的服务占用；请从原启动入口停止。' if occupied else '控制器离线；历史进程记录不代表运行状态。'}
 
@@ -98,16 +110,23 @@ def wait_ready(receipt, port, process, timeout=60):
     raise RuntimeError('等待工作台启动超时；请查询 status，勿重复启动。')
 
 
-def start(receipt, port, database, root=ROOT, api_only=False, remote_config=None):
+def start(receipt, port, database, root=ROOT, api_only=False, remote_config=None, profile=None):
+    profile = resolve_profile(profile)
+    fleet = remote_config is not None and remote_config.get('mode') == 'fleet'
+    if fleet and profile != 'workstation':
+        raise ValueError('Fleet 使用独立应用，不接受 Edge/Lab profile')
     current = status(receipt, port)
     if current.get('managed') and current['status'] in ('running', 'starting', 'stopping'):
         if current.get('remote_config') != remote_config:
             raise ValueError('该端口已管理不同部署配置，请显式停止后再启动。')
+        if current.get('profile', 'workstation') != profile:
+            raise ValueError('该端口已管理不同 profile，请先显式停止原服务。')
         if Path(current['database']).resolve() != database.resolve(): raise ValueError('该端口已管理另一数据库，请选择独立端口。')
         return current
     if port_open(port): raise RuntimeError(current.get('message', '端口已被其他服务占用。'))
     if not api_only and not (root/'frontend/dist/index.html').is_file(): raise ValueError('前端未构建，请先执行 python scripts/prepare_workstation.py。')
-    record = {'format': FORMAT, 'instance': secrets.token_hex(16), 'token': secrets.token_urlsafe(32),
+    database = Path(database).expanduser().resolve() if fleet else claim_database(database, profile)
+    record = {'profile': profile, 'format': FORMAT, 'instance': secrets.token_hex(16), 'token': secrets.token_urlsafe(32),
               'port': port, 'url': f'http://127.0.0.1:{port}', 'database': str(database.resolve()),
               'root': str(root.resolve()), 'status': 'starting', 'created': time.time(),
               'remote_config': remote_config}
@@ -170,7 +189,7 @@ def supervise(receipt):
     for sig in (signal.SIGTERM, signal.SIGINT): signal.signal(sig, lambda *_: halted.set())
     try:
         if port_open(record['port']): raise RuntimeError('目标端口已被占用，未启动工作台。')
-        env = dict(os.environ); env['SPARK_DATABASE'] = record['database']; env['SPARK_APP_INSTANCE'] = record['instance']; env['SPARK_APP_TOKEN'] = record['token']
+        env = dict(os.environ); env['SPARK_PROFILE'] = resolve_profile(record.get('profile', 'workstation')); env['SPARK_DATABASE'] = record['database']; env['SPARK_APP_INSTANCE'] = record['instance']; env['SPARK_APP_TOKEN'] = record['token']
         remote = record.get('remote_config')
         if remote:
             command = [sys.executable, str(Path(record['root'])/'scripts/serve_remote.py'), remote['mode'],
@@ -180,7 +199,7 @@ def supervise(receipt):
                 if remote.get(name):
                     command += ['--' + name.replace('_', '-'), remote[name]]
             if remote['mode'] == 'edge':
-                command += ['--database', record['database']]
+                command += ['--database', record['database'], '--profile', record.get('profile', 'workstation')]
         else:
             command = [sys.executable, '-m', 'uvicorn', 'src.api.app:create_app', '--factory',
                        '--host', '127.0.0.1', '--port', str(record['port']), '--workers', '1', '--log-level', 'warning']
@@ -194,7 +213,8 @@ def supervise(receipt):
                 headers = {'Authorization': 'Bearer '+Path(remote['token_file']).read_text().strip()} if remote else {}
                 request = Request(record['url']+'/api/health', headers=headers)
                 with OPENER.open(request, timeout=2) as response: health = json.load(response)
-                if health.get('instance') == record['instance']: break
+                if (health.get('instance') == record['instance']
+                        and (remote and remote['mode'] == 'fleet' or health.get('profile') == record.get('profile', 'workstation'))): break
             except (OSError, ValueError): pass
             if time.monotonic() >= deadline: raise RuntimeError('工作台健康检查超时。')
             halted.wait(.2)

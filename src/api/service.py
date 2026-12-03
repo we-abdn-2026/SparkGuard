@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from src.pipeline import Monitor, ROOT
+from src.api.profiles import claim_database, resolve_profile
 from src.datasets import DatasetStore, digest
 from src.acquisition import AcquisitionStore
 from src.composition import Composition
@@ -30,8 +31,11 @@ from src.monitoring.measurement_identity import measurement_identity, orchestrat
 
 
 class Workstation:
-    def __init__(self, database: Path | None = None, station_id='local'):
-        self.monitor = Monitor(database)
+    def __init__(self, database: Path | None = None, station_id='local', profile='workstation'):
+        self.profile = resolve_profile(profile)
+        self.monitor = Monitor(claim_database(database, self.profile))
+        if self.profile == 'lab':
+            self.monitor.source = 'offline'
         self.lock = threading.RLock()
         self.stop = threading.Event()
         self.running = False
@@ -39,7 +43,8 @@ class Workstation:
         self.write_requests = 0
         self.scenario = "none"
         self.intensity = 0.8
-        self.line_control = LineControl(self.monitor.store, self.monitor.session, station_id=station_id)
+        self.line_control = (LineControl(self.monitor.store, self.monitor.session, station_id=station_id)
+                             if self.profile != 'lab' else None)
         self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
                                    self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
         self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
@@ -57,21 +62,23 @@ class Workstation:
         self.vision_loading = False
         self.vision_management_error = ''
         self.vision_catalog = VisionCatalog(self.monitor.store.path)
-        self.monitor.open_source("synthetic")
-        self.monitor.calibrate()
-        for _ in range(12):
-            self.sample()
+        if self.profile != 'lab':
+            self.monitor.open_source("synthetic")
+            self.monitor.calibrate()
+            for _ in range(12):
+                self.sample()
         self.thread = threading.Thread(target=self._loop, name="workstation", daemon=True)
 
     def start(self):
-        self.models.start_health()
-        self.thread.start()
+        if self.profile != 'lab':
+            self.models.start_health()
+            self.thread.start()
 
     def begin_maintenance(self):
         with self.lock:
             if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
                     self.vision_frame is not None or self.monitor.pending is not None or self.models.operation or
-                    self.line_control.snapshot()['state'] == 'pending'):
+                    (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
                 raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
             self.maintenance_busy = True
 
@@ -97,6 +104,8 @@ class Workstation:
                     next_capture = time.monotonic() + interval
 
     def sample(self):
+        if self.profile == 'lab' and self.replay is None:
+            raise RuntimeError('Lab 只允许显式固定回放，不允许实时采样')
         if self.vision_loading or self.vision_frame is not None:
             raise RuntimeError('视觉模型加载或上一帧推理进行中，请等待完成')
         self.clear_preview()
@@ -120,13 +129,14 @@ class Workstation:
                 replay["position"] += 1
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
-            if self.vision_frame is None:
+            if self.vision_frame is None and self.line_control is not None:
                 self.line_control.session = self.monitor.session
                 self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ""
         except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
-            self.line_control.interrupt('采集失败，连续触发计数已清除')
+            if self.line_control is not None:
+                self.line_control.interrupt('采集失败，连续触发计数已清除')
             self.monitor.alerts.interrupt()
             try:
                 if self.monitor.capture_error != str(exc):
@@ -298,6 +308,8 @@ class Workstation:
                        "position": 0, "config": config, "fingerprint": fingerprint, "inspection_results": package}
 
     def open_source(self, mode: str, device: int, path: Path | None):
+        if self.profile == 'lab':
+            raise RuntimeError('Lab 禁止打开实时采集源')
         self.require_vision_idle()
         if self.replay is not None:
             self.monitor.poll_review()
@@ -374,7 +386,7 @@ class Workstation:
         result = {
             "session": m.session, "running": self.running, "source": m.source,
             "maintenance_busy": self.maintenance_busy,
-            "line_control": self.line_control.snapshot(),
+            "line_control": self.line_control.snapshot() if self.line_control is not None else None,
             "scenario": self.scenario, "intensity": self.intensity,
             "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
             "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,
@@ -399,7 +411,8 @@ class Workstation:
         self.stop.set()
         try:
             try:
-                self.line_control.close()
+                if self.line_control is not None:
+                    self.line_control.close()
             finally:
                 self.models.close()
         finally:

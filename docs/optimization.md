@@ -234,6 +234,16 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
 
 `tests/test_api_routers.py` 增加工厂无内联业务函数／路由的结构断言，覆盖九组完整路由的唯一挂载、无重复与首匹配无遮蔽；本机／远程完整 OpenAPI 继续与原 `tests/fixtures/api_openapi_slice7.json` 逐字段全等比较，不更新期望。扩充请求模型重导出与非法输入校验、采集／回放／复核写请求的维护屏障，以及远程／本机并存应用的批次／预览、数据集／回放／评估、研究报告与事件判定隔离。检查现有 monkeypatch 后未发现依赖本次迁出符号的旧 `src.api.app` 替身，无需改写；既有替身仍指向实际调用模块。`tests/test_submission.py` 增加三个模块的独立资源清单，并在隔离源码 ZIP 检查收集与字节一致性。`API_ROUTES`、固定 OpenAPI、兼容静态字面量、封存视觉／复核 v1 与 `EXECUTION_FILES` 执行源码保持原样；验证不包含模型效果、真实摄像头或 PLC 验收。
 
+**Slice 10 已实施边界**：`src/api/profiles.py` 定义服务端 `workstation`／`edge`／`lab` 档案和按领域／动作解析的能力矩阵。显式工厂参数优先于 `SPARK_PROFILE`；未配置时保持 `workstation` 的原 82 端点及固定 OpenAPI 全等。`edge` 注册 69 个端点，物理移除整组编排／回放／评估／复核研究路由；`lab` 注册 36 个端点，仅保留离线数据读取／导入、编排、回放／导出／评估、复核研究、事件读取、诊断、健康及控制器关闭等基础入口，不注册相机／视频源切换、软件扰动、实时采样、基线写入、模拟停线与模型运行管理。相同路径仍有只读方法时，禁止写方法返回 405，其余不存在路径返回 404；远程请求仍须先通过认证与授权。Fleet 继续由独立 `create_fleet()` 提供，受管入口不登记 Edge/Lab 数据目录所有权。
+
+本机／远程 `/api/access` 和 `/api/state` 返回权威 `profile` 与 `capabilities`，`/api/health` 返回 `profile`；矩阵按 `capabilities.<router 模块名>.<endpoint 函数名>` 返回布尔值，capture 和 model 动态动作额外展开。值为“该档案物理挂载且当前角色获准”，不代表当前帧／模型已就绪。未登录者全部为 false；本机等同 admin；个人角色逐请求从当前账号解析。控制器专用 shutdown 始终不授予浏览器，仍由私有 token 核验。保留原 82 端点 `permitted()` 布尔值和 `compatibility_fixtures.py` 零改动，operator 可读诊断／引导及执行取景预检、既有日常操作，模型策略和维护写操作仍仅 admin；Lab 新增 `POST /api/replay/step` 授权给 operator／admin。Slice 11 直接消费此矩阵并按动作展示，不再硬编码整页禁用；浏览器 query/header 不参与 profile 选择。
+
+Lab 默认端口 8502、数据库 `data/lab/lab.db`，Workstation／Edge 仍默认 8501、`data/db/drift_monitor.db`。Lab 启动保留空 Monitor 作为独立回放测量容器，但没有采集源、基线、默认帧、模拟停线控制器或实时／模型健康后台线程；读取页面与重启不产生合成监测会话。先 `POST /api/replay` 固定清单，再显式逐次 `POST /api/replay/step` 执行一帧，原回放导出／历史／比较协议保持不变。未建立回放不能执行 step，且无实时 capture 替代入口。
+
+运行目录原子登记 `.spark-profile.json`，绑定 Lab 或产线 runtime 域；不同域禁止共用数据库及其相邻资产目录，核验真实路径并拒绝多硬链接数据库。默认生产目录禁止 Lab 使用，默认 Lab 目录禁止产线使用。旧生产目录可登记纳管；Lab 只接受新空目录或已有 Lab 标记的目录，不通过改名接管未标记的旧数据库。所有权标记保留在运行目录，不属于可移植实验数据或源码包；数据通过原显式导入流程进入 Lab。`app_runtime.py` receipt 与实时控制器核对 profile、数据库、端口及实例；同端口不同档案须先显式 stop，restart 不代替这一步。`workstation.py --profile`、`serve_remote.py --profile` 与 `run.py --profile` 共用档案；远程传输 mode 和产品 profile 分开，远程 Lab 使用 `--mode edge --profile lab`（直接入口为 `serve_remote.py edge --profile lab`）。
+
+`tests/test_profiles.py` 覆盖三档路由／OpenAPI 物理清单、越界请求、伪造浏览器输入、三角色及账号撤销能力变化、Lab 空启动／重启、固定回放／编排／评估／研究评分留存、目录竞态与路径别名、真实受管进程及 CLI profile 冲突。新增模块与专项测试在隔离源码 ZIP 核验收集和字节。固定兼容字面量、OpenAPI、封存视觉／复核 v1 和测量执行源码未修改；此切片不包含前端页面重排、检测／复核效果或真实硬件验收。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

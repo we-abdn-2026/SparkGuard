@@ -2,7 +2,6 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
-import os
 import sqlite3
 from urllib.parse import urlsplit
 
@@ -12,8 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
+from src.api.profiles import access_metadata, resolve_profile, resolve_database, route_available
 from src.api.deps import path_access
-from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision
+from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision, lab_replay
 # Preserve the existing public Command import paths while callers migrate.
 from src.api.commands import DatasetImportCommand
 from src.api.routers.llm import ModelCommand, ModelPolicy, ModelTarget
@@ -31,13 +31,14 @@ from src.path_access import PathAccess
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def create_app(database: Path | None = None, serve_frontend: bool = True, remote: RemoteAccess | None = None) -> FastAPI:
+def create_app(database: Path | None = None, serve_frontend: bool = True, remote: RemoteAccess | None = None,
+               profile: str | None = None) -> FastAPI:
     remote = remote or RemoteAccess.from_environment()
-    if database is None and os.environ.get('SPARK_DATABASE'):
-        database = Path(os.environ['SPARK_DATABASE']).expanduser().resolve()
+    profile = resolve_profile(profile)
+    database = resolve_database(database, profile)
     @asynccontextmanager
     async def lifespan(app):
-        station = Workstation(database, station_id=remote.station_id if remote else 'local')
+        station = Workstation(database, station_id=remote.station_id if remote else 'local', profile=profile)
         app.state.station = station
         app.state.path_access = PathAccess(remote is not None, station.monitor.store.path)
         if remote:
@@ -50,13 +51,14 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     app = FastAPI(title="Spark Guard Local API", version="0.3.0", lifespan=lifespan)
     app.state.remote = remote
+    app.state.profile = profile
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"]
                        + ([remote.hostname] if remote else []))
     if not remote:
         @app.get('/api/access')
         def local_access(request: Request):
             return {'mode': 'local', 'authenticated': True, 'station_id': 'local',
-                    'paths': path_access(request).capabilities()}
+                    'paths': path_access(request).capabilities(), **access_metadata(request, 'admin')}
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
@@ -99,11 +101,15 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     # Keep the public app.routes inventory flat and create app-owned APIRoutes.
     # These routers use unprefixed HTTP routes with default response metadata and
     # no router dependencies/lifespan; register before the frontend catch-all.
-    for router in (monitoring.router, baseline.router, line_control.router,
-                   llm.router, vision.router, maintenance.router, acquisition.router,
-                   datasets_eval.router, review.router):
-        for route in router.routes:
-            app.add_api_route(route.path, route.endpoint, methods=route.methods, name=route.name)
+    app.state.capability_routes = []
+    for module in (monitoring, baseline, line_control, llm, vision, maintenance,
+                   acquisition, datasets_eval, review, lab_replay):
+        name = module.__name__.rsplit('.', 1)[-1]
+        for route in module.router.routes:
+            app.state.capability_routes.append((name, route))
+            methods = {method for method in route.methods if route_available(profile, name, method, route.path)}
+            if methods:
+                app.add_api_route(route.path, route.endpoint, methods=methods, name=route.name)
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")

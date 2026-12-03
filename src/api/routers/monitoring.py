@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from src.api.deps import path_access, remote_config, station, station_id
+from src.api.profiles import access_metadata
 from src.protocol import PRODUCT_VERSION, PROTOCOL_VERSION
 from src.workflow import operating_workflow
 
@@ -38,7 +39,7 @@ router = APIRouter()
 @router.get("/api/health")
 def health(request: Request):
     return {"status": "ok", "version": PRODUCT_VERSION, "protocol": PROTOCOL_VERSION, "instance": os.environ.get('SPARK_APP_INSTANCE'),
-            'station_id': station_id(request)}
+            'station_id': station_id(request), 'profile': request.app.state.profile}
 
 
 @router.post('/api/runtime/shutdown')
@@ -58,8 +59,11 @@ def shutdown_owned_runtime(request: Request):
 @router.get("/api/state")
 def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
     s = station(request)
+    remote = remote_config(request)
+    actor = remote.actor(request) if remote else {'role': 'admin'}
+    metadata = access_metadata(request, actor['role'] if actor else None)
     with s.lock:
-        return {**s.state(history_token), 'station': {
+        return {**s.state(history_token), **metadata, 'station': {
             'id': station_id(request),
             'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
 
