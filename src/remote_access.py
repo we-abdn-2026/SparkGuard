@@ -112,7 +112,8 @@ class RemoteAccess:
         def access(request: Request):
             actor = self.actor(request)
             return {'mode': mode, 'authenticated': actor is not None, 'station_id': self.station_id,
-                    'account_login': self.identity is not None, 'user': actor}
+                    'account_login': self.identity is not None, 'user': actor,
+                    'paths': app.state.path_access.capabilities(actor['role'], browse=mode != 'fleet') if actor else None}
 
         @app.post('/api/access/login')
         async def login(request: Request):

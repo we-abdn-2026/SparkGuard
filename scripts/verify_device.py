@@ -14,7 +14,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.pipeline import CalibrationError, Monitor, ReviewFailure, review_snapshot
+from src.monitoring.measurement import CalibrationError
+from src.pipeline import Monitor, ReviewFailure, review_snapshot
 
 
 def main() -> int:

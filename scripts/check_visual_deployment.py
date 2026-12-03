@@ -7,7 +7,7 @@ import math
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
-from src.inspection.deployment_assets import load_asset
+from src.inspection.registry import load_visual_asset, visual_worker
 from src.inspection.runtime import VisionRuntime
 
 
@@ -17,9 +17,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     frame = cv2.imread(str(args.model / 'reference.png'))
-    model = load_asset(args.model)
+    model = load_visual_asset(args.model)
     direct = model.predict(frame)
-    runtime = VisionRuntime(args.model, 5.)
+    runtime = VisionRuntime(args.model, 5., worker=visual_worker)
     try:
         result = runtime.infer(frame)
         prediction = result.metadata['result']

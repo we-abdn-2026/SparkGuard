@@ -40,7 +40,7 @@ def main():
     inputs.extend(ROOT/name for name in ('frontend/package.json','frontend/package-lock.json','frontend/index.html','frontend/tsconfig.json','frontend/vite.config.ts'))
     source_files = {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(inputs)}
     with tempfile.TemporaryDirectory(prefix='spark-fleet-http-') as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         urls = {name: f'http://127.0.0.1:{port()}' for name in ('a', 'b', 'gateway')}
         keys = {name: secrets.token_urlsafe(48) for name in urls}
         for name, key in keys.items(): (root/f'{name}.key').write_text(key)
@@ -75,6 +75,10 @@ def main():
 
         try:
             for name in urls: launch(name)
+            imports = root/'a/imports'; imports.mkdir()
+            filename = '受管视频路径换行检查_' + '工位边界' * 8 + '.mp4'
+            (imports/filename).write_bytes(b'Path browser fixture; never opened as video')
+            (imports/'outside-link').symlink_to(root, target_is_directory=True)
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(channel='chrome', headless=True)
                 page = browser.new_page(viewport={'width':1440,'height':1000})
@@ -91,6 +95,40 @@ def main():
                 page.get_by_role('button',name='登录工作空间',exact=True).click()
                 expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
                 expect(page.get_by_text('边缘已连接',exact=True)).to_have_count(2)
+                def check_path_browser(target, base, mode):
+                    target.goto(base+'/#settings/capture')
+                    target.get_by_label('采集源',exact=True).select_option('video')
+                    field = target.locator('.path-input').filter(has=target.get_by_label('本地视频路径',exact=True))
+                    expect(field.locator('.path-boundary')).to_contain_text(str(imports))
+                    target.get_by_label('本地视频路径',exact=True).fill('/etc/outside.mp4')
+                    expect(field.get_by_role('alert')).to_contain_text('超出受管')
+                    for width,label in ((1440,'desktop'),(390,'mobile')):
+                        target.set_viewport_size({'width':width,'height':1000})
+                        assert target.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        capture(target,path=str(args.output/f'paths-{mode}-error-{label}.png'),full_page=True)
+                    field.get_by_role('button',name='浏览受管文件',exact=True).click()
+                    expect(field.locator('.path-location')).to_have_text(str(imports))
+                    expect(field.get_by_role('button',name='上一级',exact=True)).to_be_disabled()
+                    expect(field.get_by_role('button',name='▸ outside-link',exact=True)).to_have_count(0)
+                    for width,label in ((1440,'desktop'),(390,'mobile')):
+                        target.set_viewport_size({'width':width,'height':1000})
+                        assert target.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        capture(target,path=str(args.output/f'paths-{mode}-browser-{label}.png'),full_page=True)
+                    field.get_by_role('button',name=filename,exact=True).click()
+                    expect(target.get_by_label('本地视频路径',exact=True)).to_have_value(str(imports/filename))
+                    expect(field.get_by_role('alert')).to_have_count(0)
+                    target.get_by_label('采集源',exact=True).select_option('synthetic')
+                    target.set_viewport_size({'width':1440,'height':1000})
+
+                check_path_browser(page,url+'/stations/a','fleet')
+                direct_context = browser.new_context()
+                direct = direct_context.new_page()
+                direct.on('pageerror',lambda error:errors.append(str(error)))
+                assert direct.request.post(urls['a']+'/api/access/login',data={'key':keys['a']}).ok
+                check_path_browser(direct,urls['a'],'edge')
+                direct_context.close()
+                checks.append('Edge and Fleet path boundaries, escape feedback, root navigation lock and hidden symlinks at desktop/mobile widths; no video capture')
+                page.goto(url)
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     page.set_viewport_size({'width':width,'height':1000})
                     page.wait_for_timeout(300)
@@ -248,7 +286,7 @@ def main():
                 page.set_viewport_size({'width':1440,'height':1000})
                 checks.append('Central model action creates independent durable job; stop on edge without owned service fails visibly and does not touch external runtime')
                 page.get_by_role('button',name='账号与操作记录',exact=True).click()
-                expect(page.get_by_role('heading',name='账号与操作记录',exact=True)).to_be_visible()
+                expect(page.get_by_role('heading',name='账号与操作记录',exact=True,level=1)).to_be_visible()
                 expect(page.locator('.remote-audit-list article').first).to_be_visible()
                 page.get_by_role('button',name='新增账号',exact=True).click()
                 page.get_by_label('账号名称',exact=True).fill('new-viewer')
@@ -267,15 +305,39 @@ def main():
                 expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
                 expect(page.get_by_role('button',name='登记工位',exact=True)).not_to_be_visible()
                 assert page.request.post(url+'/stations/b/api/capture',data={'action':'sample'}).status==403
+                assert page.request.get(url+'/stations/b/api/local/paths').status==403
                 page.goto(url+'/stations/b/#monitor')
                 expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_disabled()
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     page.set_viewport_size({'width':width,'height':1000})
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     capture(page,path=str(args.output/f'viewer-{label}.png'),full_page=True)
+                page.goto(url+'/stations/b/#settings/data')
+                expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
+                expect(page.locator('.path-boundary').first).to_contain_text('当前账号无权浏览目录或导入主机文件')
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page,path=str(args.output/f'paths-viewer-disabled-{label}.png'),full_page=True)
                 page.goto(url)
                 page.get_by_role('button',name='退出登录',exact=True).click()
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
+                page.get_by_label('账号名称',exact=True).fill('operator')
+                page.get_by_label('登录密码',exact=True).fill(password)
+                page.get_by_role('button',name='登录工作空间',exact=True).click()
+                expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
+                assert page.request.get(url+'/stations/b/api/local/paths').status==403
+                page.goto(url+'/stations/b/#settings/data')
+                expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
+                expect(page.locator('.path-boundary').first).to_contain_text('当前账号无权浏览目录或导入主机文件')
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page,path=str(args.output/f'paths-operator-disabled-{label}.png'),full_page=True)
+                page.goto(url)
+                page.get_by_role('button',name='退出登录',exact=True).click()
                 checks.append('Personal admin login, account creation and paginated audit UI; viewer has no management actions and HTTP mutations are denied')
                 assert page.request.get(url+'/stations/b/api/state').status==401
                 checks.append('Edge offline preserves unknown state, other edge remains available; export belongs to selected edge; logout revokes browser session')

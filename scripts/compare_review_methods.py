@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 from src.acquisition import write_json
 from src.datasets import DatasetStore, digest
 from src.llm.prompt_builder import build_review_prompt, prompt_recipe_sha256
+from src.llm.recipes import review_recipe_identity
 from src.llm.research_client import ResearchClient, BASELINE
 from src.llm.response_parser import ResponseParser
 from src.pipeline import Monitor, ReviewFailure, review_snapshot
@@ -29,6 +30,7 @@ from src.review_study import POLICY, CANDIDATES, RESEARCH_CANDIDATES, RESEARCH_S
 from scripts.prepare_visa import REVISION, CSV_SHA256, URL, ETAG
 
 SOURCE_FILES = ('src/llm/prompt_builder.py', 'src/llm/schema.py', 'src/llm/response_parser.py',
+                'src/llm/recipes.py', 'src/llm/review_v1.py', 'src/review_study_v1.py',
                 'src/llm/evidence_guard.py', 'src/pipeline.py', 'src/review_study.py',
                 'scripts/compare_review_methods.py', 'src/llm/spark_client.py', 'src/llm/research_client.py',
                 'src/llm/policy.py', 'models/research-qwen3-4b.json')
@@ -98,6 +100,7 @@ def prepare(manifest, output, roots=4, observed_studies=(), source_details=None,
                                    'observed_studies': observed, 'single_use': bool(observed_studies),
                                    'official_source': source_details},
                         'source_sha256': sources, 'prompt_recipe_sha256': prompt_recipe_sha256(),
+                        'review_recipe': review_recipe_identity(),
                         'policy': POLICY, 'candidates': RESEARCH_CANDIDATES if independent else CANDIDATES, 'cases': cases,
                         **({'inference_settings': RESEARCH_SETTINGS} if independent else {})})
     output.parent.mkdir(parents=True, exist_ok=True); write_json(output, suite)

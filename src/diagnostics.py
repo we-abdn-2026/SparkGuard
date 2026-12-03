@@ -5,6 +5,7 @@ import sys
 import time
 
 from src.llm.deployment import runtime_plan
+from src.inspection.registry import VISUAL_METHODS, visual_method_digest
 
 
 def environment_diagnostics():
@@ -14,6 +15,11 @@ def environment_diagnostics():
         except PackageNotFoundError: packages[name] = {'installed': False, 'version': None}
     return {'system': platform.system(), 'architecture': platform.machine(), 'python': sys.version.split()[0],
             'interpreter': sys.executable, 'packages': packages, 'runtime_plan': runtime_plan(),
+            'visual_methods': [
+                {'method': spec.method, 'schema_version': spec.schema_version,
+                 'method_sha256': visual_method_digest(spec.method)}
+                for spec in VISUAL_METHODS.values()
+            ],
             'visual_dependencies': {'available': all(packages[name]['installed'] for name in ('torch', 'torchvision')),
                 'command': f'"{sys.executable}" -m pip install -r requirements-vision.txt',
                 'guidance': '先安装可选视觉依赖，再重新加载模型。封存研发配方还要求各包版本与配方一致；此检查仅确认安装记录，真实加载才能确认可用。'}}

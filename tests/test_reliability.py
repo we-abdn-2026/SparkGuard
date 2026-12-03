@@ -9,7 +9,8 @@ import yaml
 
 from src.config import load_settings
 from src.monitoring import DetectionRecord
-from src.pipeline import CalibrationError, Monitor
+from src.monitoring.measurement import CalibrationError
+from src.pipeline import Monitor
 
 
 @pytest.fixture

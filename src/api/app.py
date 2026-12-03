@@ -33,6 +33,7 @@ from src.workspace import backup_workspace, retention_preview, archive_sessions,
 from src.diagnostics import workstation_diagnostics
 from src.workflow import operating_workflow
 from src.remote_access import RemoteAccess
+from src.path_access import PathAccess
 import asyncio
 import hashlib
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
@@ -186,6 +187,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     async def lifespan(app):
         station = Workstation(database, station_id=remote.station_id if remote else 'local')
         app.state.station = station
+        app.state.path_access = PathAccess(remote is not None, station.monitor.store.path)
+        if remote:
+            station.models.executable_guard = app.state.path_access.executable
         station.start()
         try:
             yield
@@ -197,8 +201,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
                        + ([remote.hostname] if remote else []))
     if not remote:
         @app.get('/api/access')
-        def local_access():
-            return {'mode': 'local', 'authenticated': True, 'station_id': 'local'}
+        def local_access(request: Request):
+            return {'mode': 'local', 'authenticated': True, 'station_id': 'local',
+                    'paths': request.app.state.path_access.capabilities()}
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
@@ -315,17 +320,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         return station(request).line_control.confirm(command.note, command.state, control_actor(request))
 
     @app.get('/api/local/paths')
-    def local_paths(path: str = Query(default='', max_length=4096)):
-        root = Path(path).expanduser().resolve() if path else ROOT
-        if not root.is_dir(): raise HTTPException(400, '目录不存在，请输入可访问的本机目录')
-        try:
-            entries = sorted(root.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
-            return {'path': str(root), 'parent': str(root.parent),
-                    'entries': [{'name': item.name, 'path': str(item), 'directory': item.is_dir()}
-                                for item in entries[:500] if not item.name.startswith('.')],
-                    'truncated': len(entries) > 500}
-        except OSError as exc:
-            raise HTTPException(400, '目录无法读取，请检查权限或手动输入路径') from exc
+    def local_paths(request: Request, path: str = Query(default='', max_length=4096)):
+        return request.app.state.path_access.listing(path, ROOT)
 
     @app.post('/api/maintenance/backup')
     def backup(request: Request):
@@ -446,7 +442,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def source(command: SourceCommand, request: Request):
         s = station(request)
         with s.lock:
-            path = Path(command.video).expanduser() if command.video else None
+            path = request.app.state.path_access.checked(command.video) if command.video else None
             if command.mode == "video" and (path is None or not path.is_file()):
                 raise ValueError("请选择存在的本地视频文件")
             s.open_source(command.mode, command.device, path)
@@ -515,7 +511,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.post('/api/vision/models/import')
     def import_visual_asset(command: VisionImportCommand, request: Request):
         try:
-            return station(request).vision_catalog.register(Path(command.path).expanduser(), command.name)
+            return station(request).vision_catalog.register(request.app.state.path_access.checked(command.path, tree=True), command.name)
         except ValidationError as exc:
             raise ValueError('视觉配方格式不受支持或字段缺失，请选择导出的 PaDiM 部署配方目录。') from exc
         except OSError as exc:
@@ -529,7 +525,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         try:
             with tempfile.TemporaryDirectory(prefix='spark-release-deploy-') as temporary:
                 target = Path(temporary) / 'deployment'
-                export_release(command.protocol, command.weights, target)
+                export_release(request.app.state.path_access.checked(command.protocol, tree=True),
+                               request.app.state.path_access.checked(command.weights), target)
                 return s.vision_catalog.register(target, command.name)
         except (OSError, KeyError, TypeError, ValidationError) as exc:
             raise ValueError('封存协议不完整或文件不可读，请选择含 frozen、分区与封存回执的研发协议目录') from exc
@@ -545,7 +542,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         s = station(request); s.begin_maintenance()
         try:
             require_asset_inactive(s, model_id)
-            return s.vision_catalog.repair(model_id, Path(command.path).expanduser())
+            return s.vision_catalog.repair(model_id, request.app.state.path_access.checked(command.path, tree=True))
         except OSError as exc: raise ValueError('修复失败，请检查原配方路径与磁盘权限；原资产保留') from exc
         finally: s.end_maintenance()
 
@@ -587,7 +584,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def connect_vision(command: VisionCommand, request: Request):
         from src.inspection.runtime import VisionRuntime
         s = station(request)
-        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else Path(command.path).expanduser()
+        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else request.app.state.path_access.checked(command.path, tree=True)
         with s.lock:
             s.require_vision_idle()
             if s.running or s.replay is not None or s.monitor.pending is not None:
@@ -703,7 +700,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.post("/api/datasets/import")
     def import_dataset(command: DatasetImportCommand, request: Request):
         # Import is isolated from capture; it never changes the active session.
-        return station(request).datasets.import_manifest(Path(command.path))
+        return station(request).datasets.import_manifest(request.app.state.path_access.dataset(command.path))
 
     @app.get("/api/datasets/{dataset_id}")
     def dataset(dataset_id: str, request: Request):
@@ -730,7 +727,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     @app.post("/api/inspection-results/import")
     def import_results(command: DatasetImportCommand, request: Request):
-        return station(request).results.import_file(Path(command.path))
+        return station(request).results.import_file(request.app.state.path_access.checked(command.path))
 
     @app.get("/api/datasets/{dataset_id}/inspection-results")
     def result_catalog(dataset_id: str, request: Request):
@@ -773,7 +770,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.post('/api/review-studies/import')
     def review_study_import(command: ReviewStudyImport, request: Request):
         with acquisition_io():
-            return station(request).review_studies.import_study(command.path, command.ratings_path)
+            return station(request).review_studies.import_study(
+                request.app.state.path_access.checked(command.path),
+                request.app.state.path_access.checked(command.ratings_path) if command.ratings_path else None)
 
     @app.get('/api/review-studies/{report_id}')
     def review_study(report_id: str, request: Request):
@@ -883,19 +882,27 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with s.lock:
             return {"id": s.monitor.record_incident_assessment(session, event_id, command.outcome, command.note)}
 
+    def executable_path(request, value=None):
+        effective = station(request).models.executable if value is None else value
+        if effective and remote:
+            return str(request.app.state.path_access.checked(effective))
+        return value
+
     @app.post("/api/model/connect")
     def connect(command: ModelCommand, request: Request):
         s = station(request)
-        s.models.connect(command.name, command.endpoint, SparkXClient, command.executable)
+        s.models.connect(command.name, command.endpoint, SparkXClient, executable_path(request, command.executable))
         return {"ok": True}
 
     @app.post('/api/model/configure')
     def configure_model(command: ModelCommand, request: Request):
-        station(request).models.configure(command.name, command.endpoint, command.executable)
+        station(request).models.configure(command.name, command.endpoint, executable_path(request, command.executable))
         return {'ok': True}
 
     @app.post('/api/model/policy')
     def model_policy(command: ModelPolicy, request: Request):
+        if command.autostart or command.auto_restart:
+            executable_path(request)
         station(request).models.set_policy(command.model_dump())
         return {'ok':True}
 
@@ -914,6 +921,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def model_operation(action: Literal['check', 'start', 'stop', 'restart', 'prepare', 'validate', 'switch', 'rollback'], request: Request, command: ModelTarget | None = None):
         manager = station(request).models
         with manager.lock:
+            if action != 'stop': executable_path(request)
             manager.launch(action, command.name if command else None)
             return JSONResponse({'status': 'pending', 'operation': action, 'task_id': manager.task_id}, status_code=202)
 

@@ -2,10 +2,10 @@
 
 import copy
 import json
-import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+
+from src.sqlite_store import connect, initialize_database
 
 ACTIVE = {'running', 'cancelling'}
 
@@ -13,8 +13,8 @@ ACTIVE = {'running', 'cancelling'}
 class ModelTasks:
     def __init__(self, database):
         self.database = database
+        initialize_database(database)
         with self.connect() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS model_tasks (id TEXT PRIMARY KEY, created REAL NOT NULL, record TEXT NOT NULL)')
             rows = db.execute('SELECT record FROM model_tasks ORDER BY created DESC LIMIT 20').fetchall()
             self.records = [json.loads(row[0]) for row in rows]
             for record in self.records:
@@ -23,12 +23,8 @@ class ModelTasks:
                                   stage='工作台已重启', error='上次操作中断；检查当前状态后可重新执行，不自动重发。')
                     self._write(db, record)
 
-    @contextmanager
     def connect(self):
-        db = sqlite3.connect(self.database, timeout=2)
-        try:
-            with db: yield db
-        finally: db.close()
+        return connect(self.database)
 
     @staticmethod
     def _write(db, record):

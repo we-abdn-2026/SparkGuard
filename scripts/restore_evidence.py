@@ -1,4 +1,4 @@
-"""Restore a validated session backup into a new database, without overwriting evidence."""
+"""Read-only validate a backup, then copy and migrate into a new database."""
 
 import argparse
 import json

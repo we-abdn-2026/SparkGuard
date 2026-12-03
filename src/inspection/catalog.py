@@ -7,18 +7,18 @@ import shutil
 import threading
 import time
 import uuid
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.acquisition import write_json
 from src.datasets import digest
-from src.inspection.deployment_assets import checked_asset, asset_files, asset_method_digest
+from src.inspection.registry import (
+    VISUAL_METHODS, checked_visual_asset, checked_visual_file_names, get_visual_method,
+    visual_asset_files, visual_method_digest,
+)
 
-FILES = ('recipe.json', 'weights.pth', 'statistics.npz', 'reference.png')
 
-
-def stamps(root, files=FILES):
+def stamps(root, files):
     result = {}
     for name in files:
         path = (root / name).resolve()
@@ -39,17 +39,47 @@ class Asset(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     id: str = Field(pattern=r'^[a-f0-9]{64}$')
     name: str = Field(min_length=1, max_length=100)
-    mode: Literal['raw', 'aligned']
-    method: Literal['padim-resnet18-v1', 'frozen-padim-v1']
+    mode: str
+    method: str
     method_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     created: float
     stamps: dict[str, list[int]]
-    files: list[str] = Field(default_factory=lambda: list(FILES), max_length=32)
+    files: list[str] = Field(max_length=32)
     repaired: float | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def legacy_files(cls, value, info):
+        if isinstance(value, dict) and 'files' not in value:
+            registry = (info.context or {}).get('registry', VISUAL_METHODS)
+            spec = get_visual_method(value.get('method'), registry=registry)
+            # v1 omitted the fixed inventory; v2 stored the variable inventory
+            # in stamps as well. Never apply a PaDiM default to a future method.
+            files = spec.catalog_default_files
+            if files is None and spec.catalog_files_from_stamps:
+                saved_stamps = value.get('stamps')
+                if not isinstance(saved_stamps, dict):
+                    raise ValueError('视觉资产文件记录无效')
+                files = tuple(saved_stamps)
+            if files is not None:
+                return {**value, 'files': list(files)}
+        return value
+
+    @model_validator(mode='after')
+    def registered_identity(self, info):
+        registry = (info.context or {}).get('registry', VISUAL_METHODS)
+        spec = get_visual_method(self.method, registry=registry)
+        if self.mode not in spec.modes:
+            raise ValueError('视觉资产模式与注册方法不匹配')
+        checked_visual_file_names(self.files)
+        if set(self.stamps) != set(self.files):
+            raise ValueError('视觉资产文件清单与记录不匹配')
+        return self
 
 
 class VisionCatalog:
-    def __init__(self, database):
+    def __init__(self, database, *, registry=VISUAL_METHODS):
+        self.registry = registry
         self.root = database.with_name(database.name + '-vision-models').resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / 'catalog.json'
@@ -59,23 +89,21 @@ class VisionCatalog:
             try:
                 if self.path.stat().st_size > 1024 ** 2: raise ValueError('视觉资产目录记录过大')
                 data = json.loads(self.path.read_bytes())
-                if data['schema_version'] not in (1, 2): raise ValueError('视觉资产目录版本不支持')
+                if type(data['schema_version']) is not int or data['schema_version'] not in (1, 2): raise ValueError('视觉资产目录版本不支持')
                 assets = data['assets']
                 if not isinstance(assets, dict) or len(assets) > 50: raise ValueError('视觉资产记录无效')
                 for model_id, asset in assets.items():
                     if len(model_id) != 64 or any(c not in 'abcdef0123456789' for c in model_id):
                         raise ValueError('视觉资产身份无效')
-                    assets[model_id] = Asset.model_validate(asset).model_dump()
-                    if asset['id'] != model_id or set(asset['stamps']) != set(assets[model_id]['files']): raise ValueError('视觉资产格式无效')
-                    for name in assets[model_id]['files']:
-                        if Path(name).is_absolute() or '..' in Path(name).parts or '\\' in name: raise ValueError('视觉资产文件路径无效')
+                    assets[model_id] = Asset.model_validate(asset, context={'registry': self.registry}).model_dump()
+                    if asset['id'] != model_id: raise ValueError('视觉资产格式无效')
                 selections = [Selection.model_validate(item).model_dump() for item in data.get('selections', [])]
                 if any(item['model_id'] not in assets for item in selections): raise ValueError('视觉配置引用未知资产')
                 retired = data.get('retired', {})
                 if not isinstance(retired, dict) or len(retired) > 500: raise ValueError('视觉回收区记录无效')
                 for retirement_id, record in retired.items():
                     if len(retirement_id) != 32 or any(c not in 'abcdef0123456789' for c in retirement_id): raise ValueError('视觉回收身份无效')
-                    record['asset'] = Asset.model_validate(record['asset']).model_dump()
+                    record['asset'] = Asset.model_validate(record['asset'], context={'registry': self.registry}).model_dump()
                     if not isinstance(record['removed'], (int, float)): raise ValueError('视觉回收时间无效')
                 self.assets, self.selections, self.retired = assets, selections[-20:], retired
             except (ValueError, OSError, KeyError, TypeError) as exc:
@@ -90,10 +118,10 @@ class VisionCatalog:
             raise ValueError('视觉模型名称须为 1..100 字符')
         with self.lock:
             if self.error: raise RuntimeError(self.error)
-            root, recipe = checked_asset(source)
+            root, recipe = checked_visual_asset(source, registry=self.registry)
             model_id = digest(recipe)
             if model_id in self.assets:
-                checked_asset(self.root / model_id)
+                checked_visual_asset(self.root / model_id, registry=self.registry)
                 return copy.deepcopy(self.assets[model_id])
             if len(self.assets) >= 50: raise ValueError('视觉模型目录最多登记 50 个版本')
             target = self.root / model_id
@@ -101,17 +129,17 @@ class VisionCatalog:
             temporary.mkdir()
             published = False
             try:
-                files = asset_files(recipe)
+                files = visual_asset_files(recipe, registry=self.registry)
                 for filename in files:
                     path = (root / filename).resolve()
                     if not path.is_relative_to(root): raise ValueError('视觉模型文件越界')
                     target_file = temporary / filename
                     target_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, target_file)
-                _, copied = checked_asset(temporary)
+                _, copied = checked_visual_asset(temporary, registry=self.registry)
                 if digest(copied) != model_id: raise ValueError('视觉模型导入期间发生变化')
                 if target.exists():
-                    _, existing = checked_asset(target)
+                    _, existing = checked_visual_asset(target, registry=self.registry)
                     if digest(existing) != model_id: raise ValueError('已有视觉资产身份冲突')
                 else:
                     temporary.rename(target)
@@ -138,7 +166,7 @@ class VisionCatalog:
     def repair(self, model_id, source):
         with self.lock:
             target = self.asset_path(model_id)
-            root, recipe = checked_asset(source)
+            root, recipe = checked_visual_asset(source, registry=self.registry)
             if digest(recipe) != model_id: raise ValueError('修复来源与登记版本不同，不能改变阈值、文件或模型身份')
             temporary = self.root / ('.repair-' + uuid.uuid4().hex)
             backup = self.root / 'repair-backups' / uuid.uuid4().hex
@@ -146,13 +174,13 @@ class VisionCatalog:
             temporary.mkdir(); backup.parent.mkdir(exist_ok=True)
             moved = False
             try:
-                files = asset_files(recipe)
+                files = visual_asset_files(recipe, registry=self.registry)
                 for filename in files:
                     source_file = (root / filename).resolve()
                     if not source_file.is_relative_to(root): raise ValueError('修复来源文件越界')
                     destination = temporary / filename; destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source_file, destination)
-                _, copied = checked_asset(temporary)
+                _, copied = checked_visual_asset(temporary, registry=self.registry)
                 if digest(copied) != model_id: raise ValueError('修复来源在复制期间变化')
                 if target.is_symlink(): raise ValueError('受管资产目录不能是符号链接')
                 if target.exists(): target.rename(backup); moved = True
@@ -210,7 +238,7 @@ class VisionCatalog:
             if len(self.assets) >= 50: raise ValueError('视觉目录已达到 50 个版本上限')
             source = self.root / 'retired' / retirement_id
             if source.is_symlink() or source.parent.is_symlink(): raise ValueError('回收资产目录不能是符号链接')
-            _, recipe = checked_asset(source)
+            _, recipe = checked_visual_asset(source, registry=self.registry)
             if digest(recipe) != asset['id']: raise ValueError('回收资产身份不匹配，原文件保留')
             target = self.root / asset['id']
             if target.exists(): raise ValueError('恢复目标已存在，原文件保留')
@@ -236,8 +264,8 @@ class VisionCatalog:
             result = []
             for asset in self.assets.values():
                 try:
-                    current = stamps(self.root / asset['id'], asset.get('files', FILES))
-                    status = 'missing' if current is None else 'changed' if current != asset['stamps'] else 'compatible' if asset_method_digest(asset['method']) == asset['method_sha256'] else 'incompatible'
+                    current = stamps(self.root / asset['id'], asset['files'])
+                    status = 'missing' if current is None else 'changed' if current != asset['stamps'] else 'compatible' if visual_method_digest(asset['method'], registry=self.registry) == asset['method_sha256'] else 'incompatible'
                 except OSError: status = 'missing'
                 result.append({**asset, 'file_status': status})
             return {'assets': result, 'selections': copy.deepcopy(self.selections),

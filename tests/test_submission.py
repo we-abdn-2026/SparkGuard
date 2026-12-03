@@ -17,6 +17,40 @@ from scripts import build_submission as builder
 
 PROJECT = Path(__file__).resolve().parents[1]
 
+# Independent inventory: do not derive expected resources from the builder's
+# allowlist, which is precisely the contract under test.
+FORMAL_DOCUMENTS = {
+    'docs/acquisition.md', 'docs/composition.md', 'docs/datasets.md',
+    'docs/deployment.md', 'docs/evaluation.md', 'docs/inspection-results.md',
+    'docs/line-control.md', 'docs/operations.md', 'docs/optimization.md',
+    'docs/originality.md', 'docs/presentation.md', 'docs/public-data.md',
+    'docs/quickstart.md', 'docs/reliability.md', 'docs/remote-workstations.md',
+    'docs/repository.md', 'docs/review-evaluation.md', 'docs/soak.md',
+    'docs/submission.md', 'docs/third_party.md', 'docs/ui-design.md',
+    'docs/verification.md', 'docs/vision-acceptance.md',
+    'docs/vision-validation.md', 'docs/visual-detector.md', 'docs/workflow.md',
+    'docs/team_profile.yaml', 'docs/sources/spark-official-readme.md',
+    'docs/sources/spark-gguf-files.json', 'docs/sources/spark-4b-gguf-files.json',
+}
+COMPATIBILITY_RESOURCES = {
+    'tests/compatibility_fixtures.py', 'tests/test_compatibility_baseline.py',
+    'src/llm/recipes.py', 'src/llm/review_v1.py', 'src/review_study_v1.py',
+    'tests/test_review_recipes.py',
+    'src/inspection/registry.py', 'tests/test_visual_registry.py',
+    'src/monitoring/measurement.py', 'src/monitoring/measurement_identity.py',
+    'src/monitoring/measurement_v1.py', 'src/evaluation_v1.py', 'tests/test_measurement_identity.py',
+    'src/config.py', 'src/datasets.py', 'src/inspection/quality_gate.py', 'src/inspection/results.py',
+    'src/monitoring/__init__.py', 'src/monitoring/alert_tracker.py',
+    'src/monitoring/consistency_tracker.py', 'src/monitoring/drift_detector.py',
+    'src/monitoring/image_analyzer.py', 'src/dataset_checks.py',
+    'src/sqlite_store.py', 'tests/test_sqlite_migrations.py',
+}
+
+
+def test_source_inventory_includes_formal_docs_and_static_compatibility_resources():
+    selected = {p.relative_to(PROJECT).as_posix() for p in builder.submission_files()}
+    assert FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES <= selected
+
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
@@ -34,6 +68,10 @@ def workspace(tmp_path, monkeypatch):
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text("# source fixture\n", encoding="utf-8")
+    for name in FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES:
+        destination = tmp_path / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PROJECT / name, destination)
     monkeypatch.setattr(builder, "ROOT", tmp_path)
     monkeypatch.setattr(builder, "OUTPUT", tmp_path / "artifacts/submission")
     return tmp_path
@@ -88,6 +126,9 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     assert benchmark_path.read_bytes() == before
     assert (workspace / "requirements-lock.txt").read_bytes() == lock_before
     with zipfile.ZipFile(bundle) as archive:
+        assert FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES <= set(archive.namelist())
+        for name in FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES:
+            assert archive.read(name) == (workspace / name).read_bytes()
         assert "docs/datasets.md" in archive.namelist()
         assert "docs/inspection-results.md" in archive.namelist()
         assert "docs/evaluation.md" in archive.namelist()
@@ -266,6 +307,9 @@ def test_project_snapshot_with_optional_screenshot_and_early_records(tmp_path, m
                    ["geometry_errors", "text_bounds_errors", "text_overlap_errors"])
     with zipfile.ZipFile(bundle) as archive:
         assert archive.testzip() is None
+        assert FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES <= set(archive.namelist())
+        for name in FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES:
+            assert archive.read(name) == (PROJECT / name).read_bytes()
         for name in builder.BENCHMARK_NAMES:
             source = tmp_path / "artifacts" / name
             if source.exists():

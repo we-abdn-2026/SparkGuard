@@ -6,10 +6,13 @@ import { FleetGuide } from "./FleetGuide";
 import { FleetInbox } from "./FleetInbox";
 import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
-import { stationScope } from "./api";
+import { api, stationScope } from "./api";
 import "./styles.css";
 
+import { PathAccessContext, type PathCapabilities } from "./PathAccessContext";
+
 type Access = {
+  paths?: PathCapabilities;
   mode: "local" | "edge" | "fleet";
   authenticated: boolean;
   station_id: string | null;
@@ -27,6 +30,15 @@ export default function WorkspaceEntry() {
   const [observed, setObserved] = useState("");
   const refresh = async () => {
     const next = await control<Access>("access");
+    if (stationScope && next.authenticated && next.mode === "fleet") {
+      next.paths = undefined;
+      try {
+        const stationAccess = await api<Access>("/access");
+        next.paths = stationAccess.paths;
+      } catch {
+        // Keep path inputs closed when this station's boundary is unavailable.
+      }
+    }
     setAccess(next);
     if (next.authenticated && next.mode === "fleet") {
       const result = await control<{ stations: Station[] }>("fleet");
@@ -56,7 +68,7 @@ export default function WorkspaceEntry() {
   const selectedId = stationScope.split("/")[2];
   const selected = stations.find((station) => station.id === selectedId);
   if (access?.authenticated && (access.mode !== "fleet" || selectedId)) {
-    return (
+    const content = (
       <App
         stationName={selected?.name}
         role={access.user?.role ?? "admin"}
@@ -69,8 +81,22 @@ export default function WorkspaceEntry() {
         }}
       />
     );
+    return (
+      <PathAccessContext.Provider value={access.paths}>
+        {content}
+      </PathAccessContext.Provider>
+    );
   }
-  return (
+
+  const isAdmin = !access?.user || access.user.role === "admin";
+  const activeTab =
+    (tab === "models" && !isAdmin) ||
+    (tab === "accounts" &&
+      !(access?.account_login && access.user?.role === "admin"))
+      ? "stations"
+      : tab;
+
+  const content = (
     <main className="fleet-shell">
       <div className="page-heading">
         <div>
@@ -83,7 +109,7 @@ export default function WorkspaceEntry() {
                   accounts: "账号与操作记录",
                   guide: "部署与操作引导",
                   inbox: "集中异常与待办",
-                }[tab] ?? "工位总览")
+                }[activeTab] ?? "工位总览")
               : "连接工作空间"}
           </h1>
           <p>
@@ -99,6 +125,7 @@ export default function WorkspaceEntry() {
             onClick={async () => {
               try {
                 await control("access/logout", {});
+                setTab("stations");
                 setAccess(null);
                 setStations([]);
               } catch (e) {
@@ -210,7 +237,7 @@ export default function WorkspaceEntry() {
                 <div className="fleet-actions">
                   <button
                     onClick={() => setTab("stations")}
-                    aria-pressed={tab === "stations"}
+                    aria-pressed={activeTab === "stations"}
                   >
                     工位总览
                   </button>
@@ -276,5 +303,10 @@ export default function WorkspaceEntry() {
         </>
       )}
     </main>
+  );
+  return (
+    <PathAccessContext.Provider value={access?.paths}>
+      {content}
+    </PathAccessContext.Provider>
   );
 }

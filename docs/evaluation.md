@@ -59,7 +59,19 @@ v2 异常分数结果与判定置信度分别展示，逐图保留对齐状态�
 
 ## 同条件版本对比
 
-数据集 ID、基线样本、评估顺序、窗口、阈值、归一化策略、软件版本和测量源码摘要必须一致。检测器与结果版本允许不同；缺少测量源码摘要或配置不一致时返回不可比较原因，不生成差异计数。
+数据集 ID、基线样本、评估顺序、窗口、阈值、归一化策略、软件版本及版本化测量身份必须一致。检测器与结果版本允许不同；缺少测量身份、身份清单／摘要／配置指纹校验失败或配置不一致时返回不可比较原因，不生成差异计数。
+
+### 测量身份版本（Wave 1 / Slice 5）
+
+旧回放缺省为 v1，其已持久化来源身份由 `LEGACY_MEASUREMENT_SOURCE_SHA256` 保留，固定为 `5db572483a56e393f5e8116475d1797fb68e8b163f6e1b72588b772651cfe63c`。不按当前源码重新计算、不补写新字段、不重签配置或结果。`src/monitoring/measurement_v1.py` 保留旧帧导出投影，`src/evaluation_v1.py` 保留旧评估与 v1 同版比较语义，报告中的原评估源码身份及报告摘要保持不变；缺少旧源码摘要仍不可比较。
+
+新回放的 `config.measurement_version=2`，`measurement_identity` 完整记录 `measurement_version`、`contract`、`source_files`（项目相对路径 → 文件字节 SHA-256）及 `measurement_source_sha256`。聚合摘要沿用 `src.datasets.digest` 的规范 JSON 协议，对完整 `source_files` 计算；外层同名摘要必须一致，整个配置再进入回放 `fingerprint`。
+
+`src/monitoring/measurement_identity.py` 真实读取并哈希 `src/datasets.py`（导入归一化与固定像素读取）、`src/config.py`、`src/inspection/quality_gate.py`、`src/inspection/results.py`（外部结果对齐）及全部 `src/monitoring/*.py`。其中 `measurement.py` 是管线实际调用的基线图像校验、灰度转换、参考残差、逐帧分析与结果投影执行代码；规则、图像质量、一致性和告警实现也全部覆盖。必需源码缺失时拒绝建立身份；新增 monitoring 源码自动加入新身份。回放只读取固定像素或外部结果，不运行视觉模型；视觉模型仍由独立封存配方身份约束。
+
+`service.py`、`pipeline.py` 和视觉进程通信 `runtime.py` 的逐文件／聚合摘要单独保存在基线 replay 留证与导出的 `provenance.orchestration` 中，不进入配置指纹或可比性判定。拆锁、生命周期或服务代码搬迁只改变这份审计信息；实际算法源码变化必然改变测量摘要。
+
+v1 与 v2 默认不可比较，并明确返回测量身份／版本不一致。v2 比较先核验版本、算法契约、必需执行文件清单、摘要格式及聚合一致性、配置指纹，再核对两侧完整配置；两侧同时缺字段或携带同一份破损摘要也不能绕过。校验使用封存身份，不能以当前源码重新签署旧回放；将来新增 monitoring 模块不会单独使两份相同历史清单失效。内容摘要用于完整性与同条件比较，不构成外部真实性签名；图像、结果包、源码与原始导出仍须共同留存。
 
 只配对两侧都已运行的样本，按样本 ID 和图像摘要关联。状态变化与规则变化分别计数；OK／NG 变化仅在两侧均为外部结果且检测成功时统计。检测失败后的恢复计入状态变化，不当作判定翻转。含代理时仍可比较规则观测，禁用缺陷判定变化计数。
 
@@ -72,10 +84,10 @@ GET /api/sessions/{session}/evaluation
 GET /api/evaluation/compare?left={sessionA}&right={sessionB}
 ```
 
-单会话报告包括来源、配置指纹、测量结果摘要、全部计划样本、分组统计及重复检查；对比报告包含两侧报告和共同样本差异。内容摘要排除自身 `report_sha256` 字段。报告按当前评估实现重新计算，并以 `evaluation_source_sha256` 标识评估代码；原始回放、数据集和结果包应一并保留以便追溯。
+单会话报告包括来源、配置指纹、测量结果摘要、全部计划样本、分组统计及重复检查；对比报告包含两侧报告和共同样本差异。内容摘要排除自身 `report_sha256` 字段。v1 报告使用冻结的历史评估实现与原 `evaluation_source_sha256`；v2 报告另列测量身份与身份校验错误，以当前版本分派／统计实现的 `evaluation_source_sha256` 标识评估代码。原始回放、数据集和结果包应一并保留以便追溯。
 
 ```sh
-python -m pytest tests/test_evaluation.py -q
+python -m pytest tests/test_evaluation.py tests/test_measurement_identity.py tests/test_compatibility_baseline.py tests/test_submission.py -q
 python scripts/test_evaluation_ui.py --url http://127.0.0.1:8501 --channel chrome
 ```
 

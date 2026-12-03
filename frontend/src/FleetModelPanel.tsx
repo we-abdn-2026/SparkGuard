@@ -1,3 +1,4 @@
+import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { control, type Station } from "./FleetPage";
 
@@ -229,6 +230,7 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
             });
           }}
         >
+          <PathBoundaryNote />
           <div className="fleet-form-grid">
             <label>
               集中入口上的配方目录

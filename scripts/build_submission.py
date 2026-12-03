@@ -104,6 +104,7 @@ def submission_files() -> list[Path]:
         "docs/sources/spark-4b-gguf-files.json",
         "models/manifest.json", "models/manifest-4b.json", "models/research-qwen3-4b.json", "models/Modelfile",
         "docs/soak.md", "docs/operations.md", "docs/quickstart.md", "docs/workflow.md",
+        "docs/line-control.md", "docs/remote-workstations.md", "docs/presentation.md", "docs/optimization.md",
         "models/Modelfile-4b", "models/runtime-macos.json", "models/runtime-platforms.json", "artifacts/ui-test.json",
         "artifacts/thinking-comparison.json", "artifacts/thinking-comparison-2048-failures.json",
         "artifacts/device-camera.json",
