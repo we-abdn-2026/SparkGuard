@@ -214,6 +214,14 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
 
 `tests/test_sqlite_migrations.py` 覆盖连接配置／关闭／线程归属、外部事务回滚、版本 0 纳管及回填幂等、未知高版本原文件保护、逐步失败原子回滚／重试、并发初始化、只读源、活动 WAL 快照、CLI／工作空间恢复、归档反馈保留和失败清理；`tests/test_submission.py` 核验新模块与专项测试进入隔离 ZIP 且字节一致。封存视觉、复核 v1、测量执行源码与静态身份期望保持原样；不包含检测／复核效果、真实断电或硬件验收。
 
+**Slice 7 已实施边界**：`src/api/deps.py` 集中提供 `station`、`path_access`、`remote_config`、`station_id` 和 `control_actor`；均逐请求读取 `request.app.state`，远程配置由 `create_app()` 写入各自应用，工作站与路径访问对象仍由原 lifespan 创建及关闭。模块不保存跨应用的可变依赖，不改变单 `Workstation`、锁、存储或模型执行链路。
+
+`src/api/routers/monitoring.py` 承接健康、受管关闭、运行状态、操作引导、采样、扰动、采集源与图像的 8 个端点；`baseline.py` 承接基线建立／清除／历史的 3 个端点；`line_control.py` 承接模拟停线的 6 个端点。`create_app()` 在前端静态兜底挂载之前注册这些互不重叠的路由，其余领域留待 Slice 8–9。所有路径、方法、请求模型约束、响应与错误语义保留，TrustedHost／本机来源／远程认证的安装顺序、异常处理器与 lifespan 不变。移出的六个 Command 模型在 `src.api.app` 保留原导入路径；只在显式迁移该公共导入契约及其调用方后才删除重导出。
+
+锁定的 FastAPI 0.142.4 使用 `include_router()` 时会在 `app.routes` 保存无 `path`／`methods` 的分组对象。为保持既有扁平路由清单契约，工厂通过公开 `add_api_route()` 逐条注册领域 `APIRouter` 的路径、方法、端点与名称，每个应用生成独立路由对象；本切片路由均无前缀、自定义响应元数据、router dependencies 或生命周期。后续若引入这些配置，须同步扩展注册契约与测试，不能默默丢失配置。
+
+删除未使用的 `src/inspection/detector.py`，同步移除包初始化导入和 `__all__` 中七个旧 detector 符号；相机与扰动导出保留。`tests/test_api_routers.py` 覆盖实际领域挂载、完整静态／动态路由首匹配与前端兜底、middleware 顺序、Command 重导出及验证、并存本机／远程应用的状态／基线／路径／控制操作者隔离、各自关闭生命周期、控制器关闭认证和新进程下 inspection 导入清洁度。`tests/test_submission.py` 在隔离目录核验公共依赖、路由和新增测试的收集及 ZIP 字节，并拒绝包含已删除 detector。原 `API_ROUTES`、静态兼容字面量、封存视觉／复核 v1 及测量执行文件保持不变；验证不涉及真实摄像头、PLC 或模型效果。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

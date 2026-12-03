@@ -8,9 +8,6 @@ import sqlite3
 import time
 import json
 import re
-import secrets
-import signal
-import threading
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -23,6 +20,13 @@ from pydantic import BaseModel, Field, ConfigDict, model_validator, ValidationEr
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.api.service import Workstation
+from src.api.deps import path_access, remote_config, station, station_id
+from src.api.routers import baseline, line_control, monitoring
+# Preserve the existing public Command import paths while callers migrate.
+from src.api.routers.baseline import BaselineCommand
+from src.api.routers.line_control import LineConfirmation, LineResetCommand
+from src.api.routers.monitoring import CaptureCommand, ScenarioCommand, SourceCommand
+from src.line_control import StopPolicy, SimulationSettings
 from src.evaluation import evaluate_replay, compare_replays
 from src.llm import SparkXClient
 from src.datasets import Label, Text
@@ -31,13 +35,10 @@ from src.composition import CompositionCommand, PublishCompositionCommand
 from src.review_study import Ratings
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 from src.diagnostics import workstation_diagnostics
-from src.workflow import operating_workflow
 from src.remote_access import RemoteAccess
 from src.path_access import PathAccess
 import asyncio
 import hashlib
-from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
-from src.line_control import StopPolicy, SimulationSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -79,38 +80,6 @@ class ReviewStudyImport(BaseModel):
     model_config = ConfigDict(extra='forbid')
     path: str = Field(min_length=1, max_length=2000)
     ratings_path: str | None = Field(default=None, min_length=1, max_length=2000)
-
-
-class CaptureCommand(BaseModel):
-    action: Literal["sample", "start", "pause", "bookmark"]
-
-
-class LineConfirmation(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    note: str = Field(min_length=3, max_length=2000)
-    state: Literal['running', 'stopped']
-
-
-class LineResetCommand(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    note: str = Field(min_length=1, max_length=2000)
-
-
-class ScenarioCommand(BaseModel):
-    scenario: Literal["none", "focus_change", "light_fade", "position_shift", "camera_dirty",
-                      "angle_change", "ambient_change", "product_defect"]
-    intensity: float = Field(default=0.8, ge=0, le=1)
-
-
-class SourceCommand(BaseModel):
-    mode: Literal["synthetic", "camera", "video"]
-    device: int = Field(default=0, ge=0, le=16)
-    video: str = Field(default="", max_length=4096)
-
-
-class BaselineCommand(BaseModel):
-    count: int = Field(default=20, ge=10, le=100)
-    note: str = Field(default="", max_length=2000)
 
 
 class AssessmentCommand(BaseModel):
@@ -197,13 +166,14 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
             station.close()
 
     app = FastAPI(title="Spark Guard Local API", version="0.3.0", lifespan=lifespan)
+    app.state.remote = remote
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]", "testserver"]
                        + ([remote.hostname] if remote else []))
     if not remote:
         @app.get('/api/access')
         def local_access(request: Request):
             return {'mode': 'local', 'authenticated': True, 'station_id': 'local',
-                    'paths': request.app.state.path_access.capabilities()}
+                    'paths': path_access(request).capabilities()}
 
     @app.middleware("http")
     async def local_origin(request: Request, call_next):
@@ -242,86 +212,21 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     async def unavailable_storage(request, exc):
         return JSONResponse({'detail': '本地存储暂不可用，请检查磁盘空间与权限；操作结果请以当前状态和证据记录为准。'}, status_code=503)
 
-    def station(request: Request) -> Workstation:
-        return request.app.state.station
-
-    @app.get("/api/health")
-    def health():
-        return {"status": "ok", "version": PRODUCT_VERSION, "protocol": PROTOCOL_VERSION, "instance": os.environ.get('SPARK_APP_INSTANCE'),
-                'station_id': remote.station_id if remote else 'local'}
-
-    @app.post('/api/runtime/shutdown')
-    def shutdown_owned_runtime(request: Request):
-        token = os.environ.get('SPARK_APP_TOKEN', '')
-        if not token or request.headers.get('origin') or not secrets.compare_digest(
-                request.headers.get('x-spark-controller-token', '') if remote else request.headers.get('authorization', ''),
-                token if remote else 'Bearer '+token):
-            raise HTTPException(403, '此操作只允许创建工作台的本机控制器执行。')
-        # Python delivers the signal to the main thread on Windows too; lifespan
-        # closes the owned model and evidence before uvicorn exits.
-        timer = threading.Timer(.2, lambda: signal.raise_signal(signal.SIGTERM))
-        timer.daemon = True; timer.start()
-        return {'status': 'stopping'}
-
-    @app.get("/api/state")
-    def state(request: Request, history_token: str | None = Query(default=None, max_length=200)):
-        s = station(request)
-        with s.lock:
-            return {**s.state(history_token), 'station': {
-                'id': remote.station_id if remote else 'local',
-                'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
+    # FastAPI 0.142 include_router stores grouped entries without .path/.methods.
+    # Keep the public app.routes inventory flat and create app-owned APIRoutes.
+    # These routers use unprefixed HTTP routes with default response metadata and
+    # no router dependencies/lifespan; register before the frontend catch-all.
+    for router in (monitoring.router, baseline.router, line_control.router):
+        for route in router.routes:
+            app.add_api_route(route.path, route.endpoint, methods=route.methods, name=route.name)
 
     @app.get('/api/maintenance/storage')
     def storage_info(request: Request):
         return station(request).monitor.store.storage_info()
 
-    @app.post('/api/line-control/policy')
-    def line_policy(command: StopPolicy, request: Request):
-        s = station(request)
-        with s.lock:
-            s.line_control.session = s.monitor.session
-            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
-            return s.line_control.configure(command.model_dump(), latest)
-
-    @app.post('/api/line-control/stop')
-    def line_stop(request: Request):
-        s = station(request)
-        with s.lock:
-            s.line_control.session = s.monitor.session
-            latest = {**s.monitor.latest, 'session':s.monitor.session} if s.monitor.latest else None
-            return s.line_control.manual_stop(latest, control_actor(request))
-
-    @app.post('/api/line-control/reset')
-    def line_reset(command: LineResetCommand, request: Request):
-        s = station(request)
-        with s.lock:
-            s.line_control.session = s.monitor.session
-            return s.line_control.reset(command.note, control_actor(request))
-
-    def control_actor(request):
-        actor = remote.actor(request) if remote else {'username':'local-operator'}
-        # Only authenticated machine credentials may carry the gateway's verified actor.
-        forwarded = request.headers.get('x-spark-actor', '')
-        if actor and actor['username']=='service' and forwarded and len(forwarded)<=100 and forwarded.isascii():
-            return 'gateway:'+forwarded
-        return actor['username'] if actor else 'unknown'
-
-    @app.get('/api/line-control/history')
-    def line_history(request: Request, before: int | None = Query(default=None, ge=1),
-                     limit: int = Query(default=20, ge=1, le=100)):
-        return station(request).line_control.history(before, limit)
-
-    @app.post('/api/line-control/simulation')
-    def line_simulation(command: SimulationSettings, request: Request):
-        return station(request).line_control.configure_simulation(command.model_dump())
-
-    @app.post('/api/line-control/confirm')
-    def line_confirm(request: Request, command: LineConfirmation):
-        return station(request).line_control.confirm(command.note, command.state, control_actor(request))
-
     @app.get('/api/local/paths')
     def local_paths(request: Request, path: str = Query(default='', max_length=4096)):
-        return request.app.state.path_access.listing(path, ROOT)
+        return path_access(request).listing(path, ROOT)
 
     @app.post('/api/maintenance/backup')
     def backup(request: Request):
@@ -403,75 +308,6 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         if file_digest(target) != info['sha256']: raise HTTPException(400, '归档摘要不匹配，拒绝下载为有效备份')
         return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
 
-    @app.post("/api/capture")
-    def capture(command: CaptureCommand, request: Request):
-        s = station(request)
-        with s.lock:
-            if command.action == "pause":
-                s.running = False
-            else:
-                s.require_vision_idle()
-                if s.monitor.baseline is None:
-                    raise RuntimeError("请先采集正常基线")
-                if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:
-                    raise RuntimeError("回放已完成，请在样本管理中重新建立回放")
-                if command.action == "start":
-                    s.clear_preview()
-                    s.running = True
-                elif command.action == "sample":
-                    if s.running:
-                        raise RuntimeError("请暂停连续监测后再单帧采样")
-                    s.sample()
-                else:
-                    return {"id": s.monitor.capture_incident()}
-            return {"running": s.running}
-
-    @app.post("/api/scenario")
-    def scenario(command: ScenarioCommand, request: Request):
-        s = station(request)
-        with s.lock:
-            s.require_vision_idle()
-            if s.monitor.vision is not None:
-                raise RuntimeError('实时视觉模式不允许叠加演示扰动；请使用显式标记的视频输入')
-            if s.replay is not None:
-                raise RuntimeError("固定回放不允许叠加软件扰动；请切换采集源后操作")
-            s.scenario, s.intensity = command.scenario, command.intensity
-        return {"ok": True}
-
-    @app.post("/api/source")
-    def source(command: SourceCommand, request: Request):
-        s = station(request)
-        with s.lock:
-            path = request.app.state.path_access.checked(command.video) if command.video else None
-            if command.mode == "video" and (path is None or not path.is_file()):
-                raise ValueError("请选择存在的本地视频文件")
-            s.open_source(command.mode, command.device, path)
-        return {"ok": True}
-
-    @app.post("/api/baseline")
-    def baseline(command: BaselineCommand, request: Request):
-        s = station(request)
-        with s.lock:
-            s.require_vision_idle()
-            if s.replay is not None:
-                raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
-            s.running = False
-            s.clear_preview()
-            s.monitor.calibrate(command.count, command.note)
-        return {"ok": True}
-
-    @app.delete("/api/baseline")
-    def reset(request: Request):
-        s = station(request)
-        with s.lock:
-            s.require_vision_idle()
-            if s.replay is not None:
-                raise RuntimeError("回放基线由清单固定，请切换采集源后操作")
-            s.running = False
-            s.clear_preview()
-            s.monitor.reset_baseline()
-        return {"ok": True}
-
     @app.post("/api/acquisition/preview")
     def acquisition_preview(request: Request):
         s = station(request)
@@ -511,7 +347,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.post('/api/vision/models/import')
     def import_visual_asset(command: VisionImportCommand, request: Request):
         try:
-            return station(request).vision_catalog.register(request.app.state.path_access.checked(command.path, tree=True), command.name)
+            return station(request).vision_catalog.register(path_access(request).checked(command.path, tree=True), command.name)
         except ValidationError as exc:
             raise ValueError('视觉配方格式不受支持或字段缺失，请选择导出的 PaDiM 部署配方目录。') from exc
         except OSError as exc:
@@ -525,8 +361,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         try:
             with tempfile.TemporaryDirectory(prefix='spark-release-deploy-') as temporary:
                 target = Path(temporary) / 'deployment'
-                export_release(request.app.state.path_access.checked(command.protocol, tree=True),
-                               request.app.state.path_access.checked(command.weights), target)
+                export_release(path_access(request).checked(command.protocol, tree=True),
+                               path_access(request).checked(command.weights), target)
                 return s.vision_catalog.register(target, command.name)
         except (OSError, KeyError, TypeError, ValidationError) as exc:
             raise ValueError('封存协议不完整或文件不可读，请选择含 frozen、分区与封存回执的研发协议目录') from exc
@@ -542,7 +378,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         s = station(request); s.begin_maintenance()
         try:
             require_asset_inactive(s, model_id)
-            return s.vision_catalog.repair(model_id, request.app.state.path_access.checked(command.path, tree=True))
+            return s.vision_catalog.repair(model_id, path_access(request).checked(command.path, tree=True))
         except OSError as exc: raise ValueError('修复失败，请检查原配方路径与磁盘权限；原资产保留') from exc
         finally: s.end_maintenance()
 
@@ -576,15 +412,11 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         return JSONResponse(workstation_diagnostics(station(request)),
                             headers={'Content-Disposition': 'attachment; filename="spark-workstation-diagnostics.json"'})
 
-    @app.get('/api/workflow')
-    def workflow(request: Request):
-        return operating_workflow(station(request))
-
     @app.post('/api/vision/connect')
     def connect_vision(command: VisionCommand, request: Request):
         from src.inspection.runtime import VisionRuntime
         s = station(request)
-        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else request.app.state.path_access.checked(command.path, tree=True)
+        root = s.vision_catalog.asset_path(command.model_id) if command.model_id else path_access(request).checked(command.path, tree=True)
         with s.lock:
             s.require_vision_idle()
             if s.running or s.replay is not None or s.monitor.pending is not None:
@@ -700,7 +532,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     @app.post("/api/datasets/import")
     def import_dataset(command: DatasetImportCommand, request: Request):
         # Import is isolated from capture; it never changes the active session.
-        return station(request).datasets.import_manifest(request.app.state.path_access.dataset(command.path))
+        return station(request).datasets.import_manifest(path_access(request).dataset(command.path))
 
     @app.get("/api/datasets/{dataset_id}")
     def dataset(dataset_id: str, request: Request):
@@ -727,7 +559,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     @app.post("/api/inspection-results/import")
     def import_results(command: DatasetImportCommand, request: Request):
-        return station(request).results.import_file(request.app.state.path_access.checked(command.path))
+        return station(request).results.import_file(path_access(request).checked(command.path))
 
     @app.get("/api/datasets/{dataset_id}/inspection-results")
     def result_catalog(dataset_id: str, request: Request):
@@ -771,8 +603,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     def review_study_import(command: ReviewStudyImport, request: Request):
         with acquisition_io():
             return station(request).review_studies.import_study(
-                request.app.state.path_access.checked(command.path),
-                request.app.state.path_access.checked(command.ratings_path) if command.ratings_path else None)
+                path_access(request).checked(command.path),
+                path_access(request).checked(command.ratings_path) if command.ratings_path else None)
 
     @app.get('/api/review-studies/{report_id}')
     def review_study(report_id: str, request: Request):
@@ -794,24 +626,6 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         s = station(request)
         with s.lock:
             return compare_replays(s.export_replay(left), s.export_replay(right))
-
-    @app.get("/api/baselines")
-    def baselines(request: Request):
-        s = station(request)
-        with s.lock:
-            return s.monitor.store.events(s.monitor.session, kind="baseline")
-
-    @app.get("/api/images/{kind}")
-    def image(kind: Literal["current", "baseline"], request: Request):
-        s = station(request)
-        with s.lock:
-            frame = s.monitor.last_frame if kind == "current" else s.monitor.baseline_frame
-            if frame is None:
-                raise HTTPException(404, "暂无图像")
-            ok, encoded = cv2.imencode(".png", frame)
-            if not ok:
-                raise RuntimeError("Unable to encode frame")
-            return Response(encoded.tobytes(), media_type="image/png")
 
     @app.get("/api/sessions")
     def sessions(request: Request, limit: int = Query(default=30, ge=1, le=100), offset: int = Query(default=0, ge=0)):
@@ -884,8 +698,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     def executable_path(request, value=None):
         effective = station(request).models.executable if value is None else value
-        if effective and remote:
-            return str(request.app.state.path_access.checked(effective))
+        if effective and remote_config(request):
+            return str(path_access(request).checked(effective))
         return value
 
     @app.post("/api/model/connect")
@@ -953,7 +767,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         with s.lock:
             session, baseline = s.monitor.session, s.monitor.baseline
         return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
-            'station_id': remote.station_id if remote else 'local',
+            'station_id': station_id(request),
             'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
             media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
 
