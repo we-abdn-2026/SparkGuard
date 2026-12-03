@@ -288,7 +288,8 @@ def test_historical_recipe_keeps_original_prompts_and_report_versions(pack, tmp_
     assert all('数值核对' not in c['snapshot'] for c in blind_cards(pack)['cards'])
     assert pack['results'][1]['prompt'] != build_review_prompt(case['snapshot'], '')
     pack['sealed_suite']['suite']['prompt_recipe_sha256'] = '0'*64
-    pack['sealed_suite'] = seal_suite(pack['sealed_suite']['suite'])
+    with pytest.raises(ValueError, match='未知复核提示词版本'):
+        seal_suite(pack['sealed_suite']['suite'])
     with pytest.raises(ValueError, match='未知复核提示词版本'): validate_pack(pack)
 
 

@@ -192,6 +192,8 @@ Slice 1 的静态兼容基线固定于重构前 revision `d1270e66d0ae9e661231ca
 
 Slice 2 在独立 `src/path_access.py` 建立 HTTP 路径边界，工位与 Fleet 入口调用；本机任意路径行为保留，远程仅允许数据库旁的 `imports/` 非链接路径。目录浏览仅 admin，导入同时核验祖先链／目录内容或清单媒体；已登记 ID 操作保持可用。`/api/access.paths` 与前端共享边界，Fleet 转发前拒绝缺少受管能力的旧边缘；集中导入和各边缘 imports 相互独立。角色兼容夹具仅将 `/api/local/paths` 的 viewer/operator 期望改为拒绝，其余授权与 `SOURCE_SHA256`、测量／视觉／提示词摘要保持 Slice 1 原值。具体部署目录、错误语义与账号边界见 [远程部署](remote-workstations.md#远程路径边界wave-1--slice-2)，专项回归见 `tests/test_path_access.py`。
 
+Slice 3 由 `src/llm/recipes.py` 显式绑定四个既有提示词身份及测量格式、Schema、解析、警告与评分版本，`src/llm/review_v1.py` 冻结其执行路径。原 `prompt_recipe_sha256()` 及四版输出字节保持不变，新题库另封存 `review_recipe` 完整身份与摘要。`src/review_study.py` 按封存 Schema／评分政策分派至冻结的 `src/review_study_v1.py`，旧输入缺省身份仅按登记的历史摘要解析，不补字段、不重签；未知配方、Schema、组件或评分政策在封存／加载／评估时拒绝，空结果包也不能绕过。研究推理保留原源码清单完整相等检查，新冻结实现加入新题库的源码摘要。空间语义／趋势／CBR 后续增加新配方和实现，不改旧路径。专项测试 `tests/test_review_recipes.py` 覆盖未来格式化／解析／警告／评分变化隔离、旧报告完整字段与摘要、多版本分派及未知版本拒绝；源码包在隔离目录核验新增 Python 文件。详见[复核版本契约](review-evaluation.md#配方与评分版本wave-1--slice-3)。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

@@ -34,6 +34,8 @@ FORMAL_DOCUMENTS = {
 }
 COMPATIBILITY_RESOURCES = {
     'tests/compatibility_fixtures.py', 'tests/test_compatibility_baseline.py',
+    'src/llm/recipes.py', 'src/llm/review_v1.py', 'src/review_study_v1.py',
+    'tests/test_review_recipes.py',
 }
 
 
