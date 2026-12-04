@@ -26,6 +26,7 @@ from src.api.routers.monitoring import CaptureCommand, ScenarioCommand, SourceCo
 from src.api.routers.acquisition import CaptureAnnotation, CaptureBatchCommand, SavePreviewCommand
 from src.api.routers.datasets_eval import CompositionCommand, PublishCompositionCommand, Ratings, ReplayCommand, ReviewStudyImport
 from src.api.routers.review import AssessmentCommand, ReviewCommand
+from src.evidence_attachments import EvidenceAttachmentError
 from src.remote_access import RemoteAccess
 from src.path_access import PathAccess
 
@@ -115,6 +116,8 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     @app.exception_handler(sqlite3.Error)
     async def unavailable_storage(request, exc):
+        if isinstance(exc, EvidenceAttachmentError):
+            return JSONResponse({'detail': str(exc)}, status_code=503)
         return JSONResponse({'detail': '本地存储暂不可用，请检查磁盘空间与权限；操作结果请以当前状态和证据记录为准。'}, status_code=503)
 
     # FastAPI 0.142 include_router stores grouped entries without .path/.methods.

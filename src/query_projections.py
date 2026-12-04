@@ -174,7 +174,8 @@ def _parse_attachments(event_id: int, images: Any) -> tuple[tuple[ProjectedAttac
         byte_count = item.get('bytes')
         media_type = item.get('media_type')
         if (
-            item.get('storage') == 'sha256'
+            set(item.keys()) == {'storage', 'version', 'sha256', 'bytes', 'media_type'}
+            and item.get('storage') == 'sha256'
             and type(version) is int
             and version == 1
             and isinstance(sha256, str)
@@ -258,7 +259,11 @@ def parse_projected_event(
     frame = _exact_int(parsed.get('frame'))
     inspection_version, insp_ok = _nested_str(parsed, 'inspection_source', 'producer', 'version')
     detection_version, det_ok = _nested_str(parsed, 'detection', 'metadata', 'producer', 'version')
-    attachments, attach_ok = _parse_attachments(event_id, parsed.get('images'))
+    attachments, attach_ok = (
+        _parse_attachments(event_id, parsed.get('images'))
+        if kind == 'incident'
+        else ((), True)
+    )
 
     incident: ProjectedIncident | None = None
     if kind == 'incident':

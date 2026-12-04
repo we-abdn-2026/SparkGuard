@@ -146,6 +146,19 @@ def diagnostics(request: Request):
 
 @router.get("/api/export")
 def export(request: Request):
-    return StreamingResponse(
-        HistoryQueries(capture_history(station(request))).export_session(station_id(request)),
-        media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})
+    temporary = tempfile.TemporaryDirectory(prefix='spark-session-export-')
+    try:
+        target = Path(temporary.name) / 'spark-evidence.json'
+        stream = HistoryQueries(capture_history(station(request))).export_session(station_id(request))
+        with target.open('wb') as output:
+            for chunk in stream:
+                output.write(chunk)
+        return FileResponse(
+            target,
+            media_type="application/json",
+            filename="spark-evidence.json",
+            background=BackgroundTask(temporary.cleanup),
+        )
+    except Exception:
+        temporary.cleanup()
+        raise

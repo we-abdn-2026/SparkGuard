@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from src.evidence_attachments import AttachmentStore
 from src.query_projections import project_appended_event, rebuild_projections_in_transaction
 from src.sqlite_store import connect, initialize_database
 
@@ -14,7 +15,16 @@ from src.sqlite_store import connect, initialize_database
 class EvidenceStore:
     def __init__(self, path: Path):
         self.path = Path(path)
+        self.attachments = AttachmentStore(self.path)
         initialize_database(self.path)
+
+    def _hydrate_row(self, row: tuple[Any, ...]) -> dict[str, Any]:
+        return self.attachments.hydrate_event({
+            "id": row[0],
+            "kind": row[1],
+            "created": row[2],
+            "payload": json.loads(row[3]),
+        })
 
     def connect(self):
         return connect(self.path)
@@ -109,8 +119,7 @@ class EvidenceStore:
                 "SELECT id,kind,created,payload FROM events WHERE session=?" + filter_sql + " ORDER BY id DESC LIMIT ?",
                 (*parameters, max(1, min(limit, 10000))),
             ).fetchall()
-        return [{"id": row[0], "kind": row[1], "created": row[2],
-                 "payload": json.loads(row[3])} for row in reversed(rows)]
+        return [self._hydrate_row(row) for row in reversed(rows)]
 
     def count(self, session: str) -> int:
         with self.connect() as db:
@@ -141,11 +150,11 @@ class EvidenceStore:
                     'SELECT id,kind,created,payload FROM events WHERE ' + ' AND '.join(conditions) + ' ORDER BY id',
                     parameters,
                 ).fetchall()
-        return [{'id': r[0], 'kind': r[1], 'created': r[2], 'payload': json.loads(r[3])} for r in rows]
+        return [self._hydrate_row(r) for r in rows]
 
     def export_session(self, session, metadata):
         """Stream one read snapshot without holding capture's lock or buffering images."""
-        with self.connect() as db:
+        with self.attachments.lifecycle.shared(), self.connect() as db:
             db.execute('BEGIN')
             count = db.execute('SELECT COUNT(*) FROM events WHERE session=?', (session,)).fetchone()[0]
             header = {**metadata, 'schema_version': 1, 'session': session, 'total_events': count,
@@ -153,7 +162,7 @@ class EvidenceStore:
             yield (json.dumps(header, ensure_ascii=False, allow_nan=False)[:-1] + ',"events":[').encode()
             first = True
             for row in db.execute('SELECT id,kind,created,payload FROM events WHERE session=? ORDER BY id', (session,)):
-                event = {'id': row[0], 'kind': row[1], 'created': row[2], 'payload': json.loads(row[3])}
+                event = self._hydrate_row(row)
                 yield (('' if first else ',') + json.dumps(event, ensure_ascii=False, allow_nan=False)).encode()
                 first = False
             yield b']}'
@@ -290,7 +299,7 @@ class EvidenceStore:
                              (session, event_id)).fetchone()
         if row is None:
             raise ValueError("Evidence event does not exist in this session")
-        return {"id": row[0], "kind": row[1], "created": row[2], "payload": json.loads(row[3])}
+        return self._hydrate_row(row)
 
     def sessions(self, limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:
         with self.connect() as db:
