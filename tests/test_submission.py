@@ -59,6 +59,7 @@ COMPATIBILITY_RESOURCES = {
     'src/query_projections.py', 'tests/test_evidence_projections.py',
     'src/evidence_attachments.py', 'tests/test_evidence_attachments.py',
     'tests/test_attachment_lifecycle.py',
+    'tests/test_externalized_incident_writes.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

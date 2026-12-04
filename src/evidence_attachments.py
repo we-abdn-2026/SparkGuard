@@ -386,41 +386,44 @@ class AttachmentStore:
         ref = AttachmentReference(sha256=digest, byte_count=len(raw))
 
         with self.lifecycle.shared():
-            bucket = self._ensure_bucket_directory(digest)
-            target = bucket / f'{digest}.png'
-            if _is_link(target):
-                raise EvidenceAttachmentError(f'目标附件路径包含符号链接：{digest}')
-            if target.exists():
-                # Never overwrite an existing content-addressed file; re-verify its bytes.
-                self.read_png_bytes(ref)
-                return ref
-
-            temp_path = bucket / f'.tmp-{uuid.uuid4().hex}.part'
-            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
-            fd = os.open(temp_path, flags, 0o600)
             try:
-                with os.fdopen(fd, 'wb') as writer:
-                    writer.write(raw)
-                    writer.flush()
-                    os.fsync(writer.fileno())
+                bucket = self._ensure_bucket_directory(digest)
+                target = bucket / f'{digest}.png'
+                if _is_link(target):
+                    raise EvidenceAttachmentError(f'目标附件路径包含符号链接：{digest}')
+                if target.exists():
+                    # Never overwrite an existing content-addressed file; re-verify its bytes.
+                    self.read_png_bytes(ref)
+                    return ref
+
+                temp_path = bucket / f'.tmp-{uuid.uuid4().hex}.part'
+                flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+                fd = os.open(temp_path, flags, 0o600)
                 try:
-                    os.link(temp_path, target)
-                except FileExistsError:
-                    # Another writer published the same digest concurrently; verify before reuse.
-                    pass
-                except (AttributeError, NotImplementedError, OSError) as exc:
-                    if isinstance(exc, OSError) and exc.errno not in (errno.ENOSYS, errno.EPERM, errno.EXDEV):
-                        raise EvidenceAttachmentError(f'发布证据图像附件失败：{exc}') from exc
-                    if target.exists():
+                    with os.fdopen(fd, 'wb') as writer:
+                        writer.write(raw)
+                        writer.flush()
+                        os.fsync(writer.fileno())
+                    try:
+                        os.link(temp_path, target)
+                    except FileExistsError:
+                        # Another writer published the same digest concurrently; verify before reuse.
                         pass
-                    else:
-                        os.replace(temp_path, target)
-                _fsync_directory(bucket)
-            finally:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                    except (AttributeError, NotImplementedError, OSError) as exc:
+                        if isinstance(exc, OSError) and exc.errno not in (errno.ENOSYS, errno.EPERM, errno.EXDEV):
+                            raise EvidenceAttachmentError(f'发布证据图像附件失败：{exc}') from exc
+                        if not target.exists():
+                            os.replace(temp_path, target)
+                    _fsync_directory(bucket)
+                finally:
+                    try:
+                        temp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+            except EvidenceAttachmentError:
+                raise
+            except OSError as exc:
+                raise EvidenceAttachmentError(f'写入证据图像附件失败：{exc}') from exc
 
             self.read_png_bytes(ref)
             return ref

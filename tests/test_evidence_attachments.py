@@ -239,21 +239,27 @@ def test_png_verifier_rejects_broken_crc_and_trailing_bytes():
         verify_png_bytes(valid + b'\x00')
 
 
-def test_slice19_live_capture_still_writes_inline_until_slice21(tmp_path):
-    db_path = tmp_path / 'inline_default.db'
+def test_inline_fallback_helper_and_live_externalized_capture_coexist(tmp_path):
+    from src.frame_evidence import incident_payload
+    db_path = tmp_path / 'coexist.db'
     monitor = Monitor(db_path)
     try:
         monitor.open_source('synthetic')
         monitor.calibrate()
-        monitor.process(monitor.read(), 'focus_change', 0.8)
+        monitor.process(monitor.read())
+        inline = incident_payload(monitor, externalize=False)
+        assert isinstance(inline['images']['current'], str)
         assert not attachment_root_for(db_path).exists()
+
+        monitor.process(monitor.read(), 'focus_change', 0.8)
+        assert attachment_root_for(db_path).is_dir()
         with monitor.store.connect() as db:
             raw_incident = json.loads(
                 db.execute("SELECT payload FROM events WHERE kind='incident'").fetchone()[0]
             )
             ref_count = db.execute('SELECT COUNT(*) FROM attachment_references').fetchone()[0]
-        assert isinstance(raw_incident['images']['current'], str)
-        assert isinstance(raw_incident['images']['baseline'], str)
-        assert ref_count == 0
+        assert raw_incident['images']['current']['storage'] == 'sha256'
+        assert raw_incident['images']['baseline']['storage'] == 'sha256'
+        assert ref_count >= 2
     finally:
         monitor.close()
