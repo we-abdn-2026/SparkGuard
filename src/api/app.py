@@ -50,7 +50,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
                 resources.callback(lab.close)
             app.state.lab = lab
             app.state.path_access = PathAccess(remote is not None, station.monitor.store.path)
-            if remote:
+            if remote and station.models is not None:
                 station.models.executable_guard = app.state.path_access.executable
             station.start()
             if lab is not station:

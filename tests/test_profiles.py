@@ -76,7 +76,9 @@ def test_same_port_routes_and_lab_have_no_live_mutations(tmp_path):
             assert client.get(path, params={'profile': 'workstation'}).status_code == 200
         lab = app.state.lab
         assert lab.profile == 'lab' and lab.thread.is_alive()
-        assert not lab.models.health_thread.is_alive()
+        assert lab.models is None and lab.vision_catalog is None
+        assert not (lab.monitor.store.path.parent / 'lab.db-vision-models').exists()
+        assert not (lab.monitor.store.path.parent / 'lab.db-model.json').exists()
         assert lab.monitor.camera is None and lab.monitor.baseline is None
         assert lab.monitor.source == 'offline' and lab.monitor.frame_count == 0
         assert lab.line_control is None and lab.monitor.store.sessions() == []

@@ -1,6 +1,7 @@
 """One local workstation per process, with serialized capture and explicit lifecycle."""
 
 from pathlib import Path
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import copy
 import math
@@ -24,6 +25,7 @@ from src.inspection.results import detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
+from src.llm.policy import DEFAULT_POLICY
 from src.inspection.catalog import VisionCatalog
 from src.line_control import LineControl
 
@@ -46,8 +48,9 @@ class Workstation:
         self.intensity = 0.8
         self.line_control = (LineControl(self.monitor.store, self.monitor.session, station_id=station_id)
                              if self.profile != 'lab' else None)
-        self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
-                                   self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
+        self.models = (ModelManager(self.monitor.store.path, self.monitor.settings['model'],
+                                    threading.RLock(), self._model_busy)
+                       if self.profile != 'lab' else None)
         self.shared_assets = (shared_assets if isinstance(shared_assets, SharedAssets) else
                               shared_assets.shared_assets if shared_assets is not None else
                               SharedAssets(self.monitor.store.path.parent))
@@ -65,7 +68,7 @@ class Workstation:
         self.vision_frame = None
         self.vision_loading = False
         self.vision_management_error = ''
-        self.vision_catalog = VisionCatalog(self.monitor.store.path)
+        self.vision_catalog = VisionCatalog(self.monitor.store.path) if self.profile != 'lab' else None
         if self.profile != 'lab':
             self.monitor.open_source("synthetic")
             self.monitor.calibrate()
@@ -73,8 +76,50 @@ class Workstation:
                 self.sample()
         self.thread = threading.Thread(target=self._loop, name=self.profile, daemon=True)
 
+    def _model_busy(self) -> bool:
+        with self.lock:
+            return self.stop.is_set() or self.monitor.pending is not None or self.maintenance_busy
+
+    @staticmethod
+    def inactive_model_state() -> dict:
+        return {
+            'status': 'disabled',
+            'name': '',
+            'endpoint': '',
+            'connected': False,
+            'details': {},
+            'checked_at': None,
+            'stale': False,
+            'error': '',
+            'log_error': '',
+            'fault': None,
+            'progress': None,
+            'health_error': '',
+            'operation': None,
+            'tasks': [],
+            'task_error': '',
+            'catalog': [],
+            'owned': False,
+            'pid': None,
+            'loaded': [],
+            'resident_checked_at': None,
+            'resources': {},
+            'resources_checked_at': None,
+            'deployment': None,
+            'executable': '',
+            'runtime_plan': None,
+            'policy': {**DEFAULT_POLICY, 'autostart': False, 'auto_restart': False},
+            'policy_presets': {},
+            'recovery': {'attempts_in_window': 0, 'message': ''},
+            'validation': None,
+            'previous_name': None,
+            'validations': [],
+            'config_path': '',
+            'health_interval_seconds': None,
+        }
+
     def start(self):
-        if self.profile != 'lab':
+        if self.models is not None:
             self.models.start_health()
         self.thread.start()
 
@@ -87,13 +132,35 @@ class Workstation:
             raise RuntimeError('预览样本留存进行中，请等待完成后操作')
 
     def begin_maintenance(self):
-        with self.lock:
-            if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                    self.vision_frame is not None or self.preview_saving > 0 or
-                    self.monitor.pending is not None or self.models.operation or
-                    (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
-                raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
-            self.maintenance_busy = True
+        model_guard = self.models.lock if self.models is not None else nullcontext()
+        with model_guard:
+            with self.lock:
+                if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
+                        self.vision_frame is not None or self.preview_saving > 0 or
+                        self.monitor.pending is not None or
+                        (self.models is not None and self.models.operation is not None) or
+                        (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
+                    raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
+                self.maintenance_busy = True
+
+    def request_review(self, session: str, event_id: int, context: str) -> None:
+        if self.models is None:
+            raise RuntimeError('Lab 不启用实时语言模型复核')
+        with self.models.lock:
+            model = self.models.review_gate()
+            with self.lock:
+                if self.maintenance_busy:
+                    raise RuntimeError('存储维护进行中，请等待完成后再操作')
+                if session != self.monitor.session:
+                    raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
+                if model['operation'] is not None:
+                    raise RuntimeError('模型管理操作进行中，请等待完成')
+                if not model['connected']:
+                    raise RuntimeError("请先在本地模型页启动服务或核验连接")
+                self.monitor.request_review(
+                    context, model['name'], model['endpoint'],
+                    incident_id=event_id, deployment=model['validation'], policy=model['policy'],
+                )
 
     def end_maintenance(self):
         with self.lock: self.maintenance_busy = False
@@ -380,30 +447,37 @@ class Workstation:
         return HistoryQueries(capture_history(self)).export_replay(session)
 
     def state(self, history_token=None):
-        m = self.monitor
-        token = f'{m.session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
-        result = {
-            "session": m.session, "running": self.running, "source": m.source,
-            "maintenance_busy": self.maintenance_busy,
-            "line_control": self.line_control.snapshot() if self.line_control is not None else None,
-            "scenario": self.scenario, "intensity": self.intensity,
-            "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
-            "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,
-            "replay": self.replay_state(),
-            "inspection_source": m.inspection_source,
-            "vision_management_error": self.vision_management_error,
-            "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
-                              m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
-            "acquisition": {"preview": None if self.preview is None else {
-                                **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
-                            "error": self.preview_error,
-                            "revision": self.acquisition_revision},
-            "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
-            "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
-            "model": {**self.models.snapshot(), "pending": m.pending is not None,
-                      "review_error": m.review_error},
-        }
-        if history_token != token: result['history'] = list(m.history)
+        with self.lock:
+            m = self.monitor
+            store = m.store
+            session = m.session
+            token = f'{session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
+            pending_review = m.pending is not None
+            review_error = m.review_error
+            result = {
+                "session": session, "running": self.running, "source": m.source,
+                "maintenance_busy": self.maintenance_busy,
+                "line_control": self.line_control.snapshot() if self.line_control is not None else None,
+                "scenario": self.scenario, "intensity": self.intensity,
+                "frame_count": m.frame_count, "baseline": copy.deepcopy(m.baseline), "latest": copy.deepcopy(m.latest),
+                "history_token": token, "capture_error": m.capture_error,
+                "replay": self.replay_state(),
+                "inspection_source": copy.deepcopy(m.inspection_source),
+                "vision_management_error": self.vision_management_error,
+                "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
+                                  m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
+                "acquisition": {"preview": None if self.preview is None else {
+                                    **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
+                                "error": self.preview_error,
+                                "revision": self.acquisition_revision},
+                "alert": m.alerts.snapshot(), "baseline_attempt": copy.deepcopy(m.baseline_attempt),
+                "thresholds": copy.deepcopy(m.detector.thresholds), "baseline_generation": m.baseline_generation,
+            }
+            if history_token != token:
+                result['history'] = list(m.history)
+        model_snapshot = self.models.snapshot() if self.models is not None else self.inactive_model_state()
+        result["event_revision"] = store.revision(session)
+        result["model"] = {**model_snapshot, "pending": pending_review, "review_error": review_error}
         return result
 
     def close(self):
@@ -413,7 +487,8 @@ class Workstation:
                 if self.line_control is not None:
                     self.line_control.close()
             finally:
-                self.models.close()
+                if self.models is not None:
+                    self.models.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)

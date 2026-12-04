@@ -62,10 +62,9 @@ def state(request: Request, history_token: str | None = Query(default=None, max_
     remote = remote_config(request)
     actor = remote.actor(request) if remote else {'role': 'admin'}
     metadata = access_metadata(request, actor['role'] if actor else None)
-    with s.lock:
-        return {**s.state(history_token), **metadata, 'station': {
-            'id': station_id(request),
-            'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
+    return {**s.state(history_token), **metadata, 'station': {
+        'id': station_id(request),
+        'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
 
 
 @router.post("/api/capture")

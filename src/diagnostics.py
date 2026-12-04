@@ -33,7 +33,13 @@ def workstation_diagnostics(station=None):
     else:
         with station.lock:
             runtime = station.monitor.vision.state() if station.monitor.vision else {'status': 'disabled'}
+            store = station.monitor.store
             result.update(online=True, visual_runtime=runtime, maintenance_busy=station.maintenance_busy)
-        result.update(review_model=station.models.diagnostics(), visual_assets=station.vision_catalog.snapshot(),
-                      storage=station.monitor.store.storage_info())
+        review_model = (station.models.diagnostics() if station.models is not None
+                        else {'format': 'spark-model-diagnostics-v1', 'created': time.time(),
+                              'status': 'disabled', 'model': station.inactive_model_state(),
+                              'logs': {'text': '', 'path': '', 'limit_bytes': 16384, 'write_error': ''}})
+        visual_assets = (station.vision_catalog.snapshot() if station.vision_catalog is not None
+                         else {'assets': [], 'selections': [], 'retired': [], 'error': '', 'status': 'disabled'})
+        result.update(review_model=review_model, visual_assets=visual_assets, storage=store.storage_info())
     return result

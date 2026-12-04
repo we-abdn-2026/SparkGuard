@@ -73,14 +73,5 @@ def assessment(session: str, event_id: int, command: AssessmentCommand, request:
 
 @router.post("/api/sessions/{session}/incidents/{event_id}/review")
 def review(session: str, event_id: int, command: ReviewCommand, request: Request):
-    s = station(request)
-    with s.lock:
-        if session != s.monitor.session:
-            raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
-        model = s.models.snapshot()
-        if model['operation'] is not None:
-            raise RuntimeError('模型管理操作进行中，请等待完成')
-        if not model['connected']:
-            raise RuntimeError("请先在本地模型页启动服务或核验连接")
-        s.monitor.request_review(command.context, model['name'], model['endpoint'], incident_id=event_id, deployment=model['validation'], policy=model['policy'])
+    station(request).request_review(session, event_id, command.context)
     return {"status": "pending"}
