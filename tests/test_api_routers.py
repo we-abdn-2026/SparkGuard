@@ -19,13 +19,20 @@ from starlette.routing import Match
 
 from compatibility_fixtures import API_ROUTES
 from src.api import app as entry
-from src.api import commands, deps
-from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision
+from src.api import commands, deps, route_catalog
+from src.api.routers import acquisition, baseline, datasets_eval, hard_cases, line_control, llm, maintenance, monitoring, review, vision
 from src.llm import management
 from src.remote_access import RemoteAccess
 from test_datasets import dataset_manifest
 from test_model_assets import fixture_recipe
 from test_review_study import pack
+from wave5_contracts import (
+    WAVE5_ADDITIVE_ROUTES,
+    WAVE5_COMPONENT_SCHEMAS,
+    WAVE5_LAB_ADDITIVE_ROUTES,
+    WAVE5_OPTIONAL_REQUEST_FIELDS,
+    WAVE5_ROUTER_PATHS,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -107,17 +114,39 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
                       for method in route.methods)
     assert len(grouped) == 81 and set(grouped.values()) == {1}
     assert grouped == Counter(pair for pair in API_ROUTES if pair[1] != '/api/access')
+    wave5_modules = {
+        module.__name__.rsplit('.', 1)[-1]: module
+        for module in route_catalog.DOMAIN_ROUTERS
+        if module.__name__.rsplit('.', 1)[-1] in WAVE5_ROUTER_PATHS
+    }
+    assert set(wave5_modules) == set(WAVE5_ROUTER_PATHS)
+    for mod_name, module in wave5_modules.items():
+        assert {route.path for route in module.router.routes} == WAVE5_ROUTER_PATHS[mod_name]
+        for route in module.router.routes:
+            mounted_w5 = [r for r in app.routes if getattr(r, 'methods', None) == route.methods and r.path == route.path]
+            assert len(mounted_w5) == 1
+            assert mounted_w5[0] is not route
+            assert mounted_w5[0].endpoint is route.endpoint
+            assert mounted_w5[0].endpoint.__module__ == module.__name__
+    grouped_wave5 = Counter(
+        (method, route.path)
+        for module in wave5_modules.values()
+        for route in module.router.routes
+        for method in route.methods
+    )
+    assert grouped_wave5 == Counter(WAVE5_ADDITIVE_ROUTES)
     mounted = Counter((method, route.path) for route in app.routes for method in getattr(route, 'methods', ())
                       if route.path.startswith('/api/'))
     assert set(mounted.values()) == {1}
     assert all(mounted[pair] == 1 for pair in grouped)
+    assert all(mounted[pair] == 1 for pair in grouped_wave5)
     model_routes = [route.path for route in app.routes if getattr(route, 'path', '').startswith('/api/model/')]
     assert model_routes[-1] == '/api/model/{action}'
     assert llm.router.routes[-1].path == '/api/model/{action}'
     assert app.routes[-1].name == 'frontend'
-    # Check first-match resolution across the entire frozen inventory, including
+    # Check first-match resolution across the entire frozen + Wave 5 inventory, including
     # static model actions ahead of /api/model/{action} and frontend's catch-all.
-    for method, template in API_ROUTES:
+    for method, template in list(API_ROUTES) + list(WAVE5_ADDITIVE_ROUTES):
         path = re.sub(r'\{[^}]+\}', 'fixture', template)
         scope = {'type': 'http', 'method': method, 'path': path}
         first = next(route for route in app.routes if route.matches(scope)[0] == Match.FULL)
@@ -156,10 +185,35 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
     app_b = entry.create_app(tmp_path / 'beta.db', False, access)
     def root_contract(app):
         schema = json.loads(json.dumps(app.openapi()))
+        lab_ops = {
+            (method.upper(), path)
+            for path, methods in schema['paths'].items()
+            if path.startswith('/api/lab/')
+            for method in methods
+        }
+        assert {pair for pair in WAVE5_LAB_ADDITIVE_ROUTES} <= lab_ops
         schema['paths'] = {path: value for path, value in schema['paths'].items()
                            if not path.startswith('/api/lab/')}
-        # New Lab-only commands are outside the frozen root API schema.
-        schema['components']['schemas'].pop('LabCaptureCommand')
+        for method, path in WAVE5_ADDITIVE_ROUTES:
+            assert path in schema['paths'], f'missing Wave 5 OpenAPI path: {path}'
+            lower = method.lower()
+            assert lower in schema['paths'][path], f'missing Wave 5 OpenAPI method: {method} {path}'
+            schema['paths'][path].pop(lower)
+            if not schema['paths'][path]:
+                schema['paths'].pop(path)
+        components = schema['components']['schemas']
+        for model_name, field_names in WAVE5_OPTIONAL_REQUEST_FIELDS.items():
+            assert model_name in components, f'missing request schema: {model_name}'
+            props = components[model_name]['properties']
+            required = set(components[model_name].get('required', ()))
+            for field_name in field_names:
+                assert field_name in props, f'missing Wave 5 optional field: {model_name}.{field_name}'
+                assert field_name not in required, f'optional field became required: {model_name}.{field_name}'
+                props.pop(field_name)
+        # Remove ONLY explicitly registered Lab and Wave 5 schemas; unreviewed schemas fail equality.
+        for schema_name in ('LabCaptureCommand', *WAVE5_COMPONENT_SCHEMAS):
+            assert schema_name in components, f'missing declared component schema: {schema_name}'
+            components.pop(schema_name)
         return schema
     assert root_contract(app_a) == expected
     assert root_contract(app_b) == expected

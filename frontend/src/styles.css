@@ -508,6 +508,7 @@ main {
 .panel > .registration,
 .panel > .model-status,
 .panel > .saved-assessment,
+.panel > .hard-case-bar,
 .panel > .model-empty,
 .panel > ul,
 .panel > h3 {
@@ -3143,6 +3144,33 @@ input[type="range"] {
 .lab-workspace .sidebar nav button[aria-current="page"] {
   background: #332b43;
   color: #e2cefa;
+}
+.field-grid.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.hard-case-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.hard-case-bar > div {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.notice.warn {
+  border-color: var(--yellow);
+}
+@media (max-width: 740px) {
+  .field-grid.two-col {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 600px) {
   .workspace-switch button {

@@ -63,6 +63,8 @@ class Composition:
                 content = self.acquisition._verified_image(self.acquisition.directory(selection.source_id), source)
                 conditions = {**source['conditions'], 'capture_source': source['source'],
                               'capture_batch_id': selection.source_id, 'capture_session': source['source_session']}
+                if source.get('record_type') == 'incident_hard_case':
+                    conditions['incident_id'] = str(source['incident_id'])
             else:
                 if selection.source_id not in manifests:
                     manifests[selection.source_id] = self.datasets.load(selection.source_id)
@@ -79,9 +81,16 @@ class Composition:
             sample.update(id=sample_id, path=f'{sample_id}.png', frame_index=None, split=selection.split,
                           conditions=conditions)
             # Original evidence is retained in a versioned lineage file, never injected into model input.
-            lineage = source.get('lineage') or {'kind': 'capture' if conditions.get('capture_batch_id') else selection.kind,
-                                               'source_id': conditions.get('capture_batch_id') or selection.source_id,
-                                               'sample_id': selection.sample_id, 'batch_key': self._batch_key(source, selection)}
+            lineage = (
+                source.get('lineage')
+                or source.get('root_lineage')
+                or {
+                    'kind': 'capture' if conditions.get('capture_batch_id') else selection.kind,
+                    'source_id': conditions.get('capture_batch_id') or selection.source_id,
+                    'sample_id': selection.sample_id,
+                    'batch_key': self._batch_key(source, selection),
+                }
+            )
             frame = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
             if frame is None or frame.shape != (480, 640, 3):
                 raise ValueError('选中的样本图像格式无效')

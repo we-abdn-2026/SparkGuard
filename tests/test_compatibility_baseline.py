@@ -20,6 +20,11 @@ from compatibility_fixtures import (
     SNAPSHOTS, SOURCE_SHA256, VISUAL_RECIPES, VISUAL_RECIPE_SHA256,
     VERSIONED_ORCHESTRATION_FILES, V2_MEASUREMENT_IDENTITY, FROZEN_EVALUATION_SOURCE_SHA256,
 )
+from wave5_contracts import (
+    WAVE5_ADDITIVE_AUTHORIZATION,
+    WAVE5_ADDITIVE_ROUTES,
+    WAVE5_LAB_ADDITIVE_ROUTES,
+)
 from src.api.app import create_app
 from src.api.service import Workstation
 from src.monitoring.measurement_identity import LEGACY_MEASUREMENT_SOURCE_SHA256, measurement_identity
@@ -178,7 +183,7 @@ def test_api_route_inventory(tmp_path, monkeypatch, remote_accounts):
     remote = None if remote_accounts is None else RemoteAccess(
         's' * 48, 'http://testserver', 'fixture', tmp_path / 'accounts.db' if remote_accounts else None)
     app = create_app(tmp_path / 'unused.db', serve_frontend=False, remote=remote)
-    expected = list(API_ROUTES)
+    expected = list(API_ROUTES) + list(WAVE5_ADDITIVE_ROUTES)
     if remote_accounts is not None:
         expected += [('POST', '/api/access/login'), ('POST', '/api/access/logout')]
     if remote_accounts:
@@ -189,7 +194,10 @@ def test_api_route_inventory(tmp_path, monkeypatch, remote_accounts):
     assert not hasattr(app.state, 'station')  # Inventory never starts acquisition.
 
 
-@pytest.mark.parametrize('method,path,viewer,operator,admin', API_AUTHORIZATION)
+@pytest.mark.parametrize(
+    'method,path,viewer,operator,admin',
+    list(API_AUTHORIZATION) + list(WAVE5_ADDITIVE_AUTHORIZATION),
+)
 @pytest.mark.parametrize('prefix', ['', '/stations/fixture'])
 def test_route_role_authorization_matrix(method, path, viewer, operator, admin, prefix):
     for role, expected in [('viewer', viewer), ('operator', operator), ('admin', admin)]:
@@ -224,6 +232,13 @@ def test_authorization_matrix_covers_every_registered_route():
         assert method == actual_method
         pattern = re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(template))
         assert re.fullmatch(pattern, path), (template, path)
+    assert len(WAVE5_ADDITIVE_AUTHORIZATION) == len(WAVE5_ADDITIVE_ROUTES)
+    for (method, template), (actual_method, path, *_) in zip(
+        WAVE5_ADDITIVE_ROUTES, WAVE5_ADDITIVE_AUTHORIZATION
+    ):
+        assert method == actual_method
+        pattern = re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(template))
+        assert re.fullmatch(pattern, path), (template, path)
 
 
 @pytest.mark.parametrize('prefix', ['', '/stations/fixture'])
@@ -231,7 +246,7 @@ def test_authorization_matrix_covers_every_registered_route():
 def test_lab_routes_are_admin_only(tmp_path, prefix, role):
     app = create_app(tmp_path / 'unused.db', False)
     lab = [(method, r.path) for r in app.routes if r.path.startswith('/api/lab/') for method in r.methods]
-    assert len(lab) == 33
+    assert len(lab) == 33 + len(WAVE5_LAB_ADDITIVE_ROUTES)
     for method, path in lab:
         assert permitted(role, method, prefix + path) is (role == 'admin')
     for method in ('GET', 'HEAD', 'OPTIONS', 'POST', 'PATCH', 'DELETE'):

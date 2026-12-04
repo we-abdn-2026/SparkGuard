@@ -340,7 +340,7 @@ export interface CapturePreview {
   usable_for_baseline: boolean;
   source_properties: Record<string, number | null>;
 }
-export interface CapturedSample extends DatasetSample {
+export interface PreviewCapturedSample extends DatasetSample {
   sha256: string;
   capture_token: string;
   source: string;
@@ -348,6 +348,24 @@ export interface CapturedSample extends DatasetSample {
   image_quality: Quality;
   quality_reasons: string[];
 }
+export interface IncidentCapturedSample extends DatasetSample {
+  record_type: "incident_hard_case";
+  record_version: 1;
+  sha256: string;
+  image_sha256: string;
+  source: string;
+  source_session: string;
+  incident_id: number;
+  source_frame: number;
+  source_generation: number;
+  assessment_id: number;
+  enrolled_by: string;
+  enrolled_at: string;
+  source_properties: Record<string, number | null>;
+  image_quality: Quality;
+  quality_reasons: string[];
+}
+export type CapturedSample = PreviewCapturedSample | IncidentCapturedSample;
 export interface CaptureBatch {
   id: string;
   name: string;
@@ -370,12 +388,115 @@ export const qualityReasons: Record<string, string> = {
   no_texture: "缺少纹理",
   non_finite_metrics: "指标无效",
 };
-export interface Assessment {
+export type ProductVerdict =
+  | "ok"
+  | "ng"
+  | "insufficient_evidence"
+  | "not_assessed";
+export type DriftVerdict =
+  | "drift"
+  | "no_drift"
+  | "insufficient_evidence"
+  | "not_assessed";
+export type DispositionActionKind =
+  | "none"
+  | "inspect"
+  | "clean_optics"
+  | "adjust_lighting"
+  | "adjust_fixture"
+  | "change_recipe"
+  | "recalibrate"
+  | "other";
+export type RecoveryStatus =
+  | "not_observed"
+  | "observing"
+  | "recovered"
+  | "not_recovered"
+  | "insufficient_evidence";
+export interface DispositionAction {
+  action: DispositionActionKind;
+  note: string;
+  performed_at: string | null;
+}
+export interface RecoveryEvidenceRef {
+  session: string;
+  baseline_generation: number;
+  frame: number | null;
+  event_id: number | null;
+}
+export interface RecoveryObservation {
+  status: RecoveryStatus;
+  note: string;
+  observed_at: string | null;
+  evidence: RecoveryEvidenceRef[];
+}
+export interface AssessmentV1 {
+  assessment_version?: 1;
   outcome: string;
   note: string;
   incident_id: number;
   created?: number;
+  actor?: string | null;
+  product_verdict?: "not_assessed";
+  drift_verdict?: "not_assessed";
+  disposition_action?: null;
+  recovery_observation?: null;
 }
+export interface AssessmentV2 {
+  assessment_version: 2;
+  outcome: string;
+  note: string;
+  incident_id: number;
+  created?: number;
+  actor: string | null;
+  product_verdict: ProductVerdict;
+  drift_verdict: DriftVerdict;
+  disposition_action: DispositionAction | null;
+  recovery_observation: RecoveryObservation | null;
+}
+export type Assessment = AssessmentV1 | AssessmentV2;
+export interface HardCaseStatus {
+  status: "not_enrolled" | "enrolled" | "verification_required";
+  batch_id: string | null;
+  sample_id: string | null;
+  assessment_id: number | null;
+  image_sha256: string | null;
+  enrolled_by: string | null;
+  enrolled_at: string | null;
+  matches_latest_assessment: boolean | null;
+  origin_status: "ok" | "insufficient_origin";
+  origin_detail: string;
+  error: string;
+}
+export const productVerdictLabels: Record<ProductVerdict, string> = {
+  not_assessed: "未评",
+  ok: "产品 OK",
+  ng: "产品 NG",
+  insufficient_evidence: "证据不足",
+};
+export const driftVerdictLabels: Record<DriftVerdict, string> = {
+  not_assessed: "未评",
+  drift: "确认漂移",
+  no_drift: "无工况漂移",
+  insufficient_evidence: "证据不足",
+};
+export const dispositionLabels: Record<DispositionActionKind, string> = {
+  none: "无需处置",
+  inspect: "人工点检",
+  clean_optics: "清洁镜头",
+  adjust_lighting: "调整光源",
+  adjust_fixture: "调整治具",
+  change_recipe: "切换配方",
+  recalibrate: "重新标定",
+  other: "其他处置",
+};
+export const recoveryStatusLabels: Record<RecoveryStatus, string> = {
+  not_observed: "尚未观察",
+  observing: "观察中",
+  recovered: "人工观察已恢复",
+  not_recovered: "人工观察未恢复",
+  insufficient_evidence: "恢复证据不足",
+};
 export interface Incident {
   trigger: string;
   lifecycle: IncidentLifecycle;
@@ -441,6 +562,8 @@ export interface Bundle {
   assessments: EvidenceEvent<Assessment>[];
   reviews: EvidenceEvent<Review>[];
   errors: EvidenceEvent<{ error: string }>[];
+  current_image_sha256?: string | null;
+  hard_case?: HardCaseStatus;
 }
 export interface Alert {
   state:

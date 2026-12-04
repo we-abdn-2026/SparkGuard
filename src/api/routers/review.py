@@ -5,14 +5,19 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from src.api.deps import station
+from src.api.deps import control_actor, station
 from src.api.history import HistoryQueries, IncidentNotFoundError, capture_history
 from src.api.service import Workstation
+from src.human_facts import DispositionAction, DriftVerdict, ProductVerdict, RecoveryObservation
 
 
 class AssessmentCommand(BaseModel):
     outcome: Literal["confirmed_change", "false_alarm", "insufficient_evidence"]
     note: str = Field(min_length=1, max_length=2000)
+    product_verdict: ProductVerdict | None = None
+    drift_verdict: DriftVerdict | None = None
+    disposition_action: DispositionAction | None = None
+    recovery_observation: RecoveryObservation | None = None
 
 
 class ReviewCommand(BaseModel):
@@ -67,8 +72,21 @@ def incident(session: str, event_id: int, request: Request):
 @router.post("/api/sessions/{session}/incidents/{event_id}/assessment")
 def assessment(session: str, event_id: int, command: AssessmentCommand, request: Request):
     s = station(request)
+    actor = control_actor(request)
     with s.lock:
-        return {"id": s.monitor.record_incident_assessment(session, event_id, command.outcome, command.note)}
+        return {
+            "id": s.monitor.record_incident_assessment(
+                session,
+                event_id,
+                command.outcome,
+                command.note,
+                actor=actor,
+                product_verdict=command.product_verdict,
+                drift_verdict=command.drift_verdict,
+                disposition_action=command.disposition_action,
+                recovery_observation=command.recovery_observation,
+            )
+        }
 
 
 @router.post("/api/sessions/{session}/incidents/{event_id}/review")

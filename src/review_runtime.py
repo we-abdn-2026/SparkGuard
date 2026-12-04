@@ -2,12 +2,20 @@
 
 from copy import deepcopy
 import hashlib
+import json
 import sqlite3
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
 import uuid
 
+from src.human_facts import (
+    DispositionAction,
+    DriftVerdict,
+    ProductVerdict,
+    RecoveryObservation,
+    build_assessment_payload,
+)
 from src.llm import ResponseParser
 from src.llm.evidence_guard import evidence_warnings
 from src.llm.prompt_builder import build_review_prompt
@@ -144,26 +152,44 @@ def record_incident_assessment(
     incident_id: int,
     outcome: str,
     note: str,
+    *,
+    actor: str | None = None,
+    product_verdict: ProductVerdict | None = None,
+    drift_verdict: DriftVerdict | None = None,
+    disposition_action: DispositionAction | None = None,
+    recovery_observation: RecoveryObservation | None = None,
 ) -> int:
-    incident = monitor.store.event(session, incident_id)
-    if incident["kind"] != "incident":
+    with monitor.store.connect() as db:
+        row = db.execute(
+            "SELECT kind, payload FROM events WHERE session=? AND id=?",
+            (session, incident_id),
+        ).fetchone()
+    if row is None:
+        raise ValueError("Evidence event does not exist in this session")
+    if row[0] != "incident":
         raise ValueError("Assessment must reference an incident")
+    incident_payload = json.loads(row[1])
     if outcome not in ("confirmed_change", "false_alarm", "insufficient_evidence"):
         raise ValueError("Unknown incident outcome")
     if not note.strip():
         raise ValueError("请填写核验依据，不能只保存状态。")
+    payload = build_assessment_payload(
+        store=monitor.store,
+        incident_id=incident_id,
+        incident_payload=incident_payload,
+        outcome=outcome,
+        note=note,
+        actor=actor,
+        product_verdict=product_verdict,
+        drift_verdict=drift_verdict,
+        disposition_action=disposition_action,
+        recovery_observation=recovery_observation,
+    )
     return monitor.store.append(
         session,
         "incident_assessment",
         time.time(),
-        {
-            "incident_id": incident_id,
-            "outcome": outcome,
-            "note": note.strip()[:2000],
-            "frame": incident["payload"]["frame"],
-            "baseline_generation": incident["payload"]["baseline_generation"],
-            "provenance": "operator_supplied_not_independently_verified",
-        },
+        payload,
     )
 
 

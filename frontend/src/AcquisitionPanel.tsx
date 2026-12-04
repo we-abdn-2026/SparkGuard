@@ -80,7 +80,8 @@ export function AcquisitionPanel({
   const preview = s.acquisition.preview;
   const expired = !preview || preview.remaining_seconds <= 0;
   const saved = batch?.samples.some(
-    (sample) => sample.capture_token === preview?.token,
+    (sample) =>
+      "capture_token" in sample && sample.capture_token === preview?.token,
   );
   const summary = batches.find((item) => item.id === selected);
   const sample =

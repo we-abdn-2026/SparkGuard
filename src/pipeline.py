@@ -223,8 +223,15 @@ class Monitor:
     ) -> int:
         return persist_incident(self, trigger, connection=connection)
 
-    def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
-        return save_incident_assessment(self, session, incident_id, outcome, note)
+    def record_incident_assessment(
+        self,
+        session: str,
+        incident_id: int,
+        outcome: str,
+        note: str,
+        **structured: Any,
+    ) -> int:
+        return save_incident_assessment(self, session, incident_id, outcome, note, **structured)
 
     def snapshot(self) -> dict[str, Any]:
         return build_model_snapshot(self)

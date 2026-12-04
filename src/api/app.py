@@ -12,9 +12,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from src.api.service import Workstation
-from src.api.profiles import access_metadata, resolve_profile, resolve_database, route_available, lab_database, lab_route_available
+from src.api.profiles import access_metadata, resolve_profile, resolve_database, lab_database
+from src.api.route_catalog import register_domain_routes
 from src.api.deps import path_access
-from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision, lab_replay
 # Preserve the existing public Command import paths while callers migrate.
 from src.api.commands import DatasetImportCommand
 from src.api.routers.llm import ModelCommand, ModelPolicy, ModelTarget
@@ -80,8 +80,9 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         write = request.method not in ('GET', 'HEAD', 'OPTIONS') and request.url.path.startswith('/api/')
         if write and s:
             def begin_write():
-                if (request.url.path in ('/api/lab/datasets/import', '/api/lab/inspection-results/import',
-                                         '/api/lab/composition/publish')
+                if ((request.url.path in ('/api/lab/datasets/import', '/api/lab/inspection-results/import',
+                                          '/api/lab/composition/publish')
+                     or request.url.path.endswith('/hard-case'))
                         and s.shared_assets.is_frozen()):
                     return False
                 with s.lock:
@@ -122,21 +123,7 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
 
     # FastAPI 0.142 include_router stores grouped entries without .path/.methods.
     # Keep the public app.routes inventory flat and create app-owned APIRoutes.
-    # These routers use unprefixed HTTP routes with default response metadata and
-    # no router dependencies/lifespan; register before the frontend catch-all.
-    app.state.capability_routes = []
-    for module in (monitoring, baseline, line_control, llm, vision, maintenance,
-                   acquisition, datasets_eval, review, lab_replay):
-        name = module.__name__.rsplit('.', 1)[-1]
-        for route in module.router.routes:
-            app.state.capability_routes.append((name, route))
-            methods = {method for method in route.methods if route_available(profile, name, method, route.path)}
-            if methods:
-                app.add_api_route(route.path, route.endpoint, methods=methods, name=route.name)
-            lab_methods = {method for method in route.methods if lab_route_available(name, method, route.path)}
-            if lab_methods:
-                app.add_api_route('/api/lab/' + route.path.removeprefix('/api/'), route.endpoint,
-                                  methods=lab_methods, name='lab_' + route.name)
+    register_domain_routes(app, profile)
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")

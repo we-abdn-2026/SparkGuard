@@ -14,6 +14,8 @@ KNOWN_EVENT_KINDS = frozenset({
     'incident_recovered',
     'incident_closed',
     'incident_assessment',
+    'hard_case_intent',
+    'hard_case_enrolled',
     'model_review',
     'model_error',
     'human_review',
@@ -321,7 +323,7 @@ def parse_projected_event(
         elif kind in ('incident_recovered', 'incident_closed'):
             if incident_id is None or frame is None or _exact_str(parsed.get('reason')) is None:
                 partial = True
-        elif kind == 'incident_assessment':
+        elif kind in ('incident_assessment', 'hard_case_intent', 'hard_case_enrolled'):
             if incident_id is None:
                 partial = True
         status = 'partial' if partial else 'ok'

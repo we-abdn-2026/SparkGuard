@@ -61,6 +61,8 @@ COMPATIBILITY_RESOURCES = {
     'tests/test_attachment_lifecycle.py',
     'tests/test_externalized_incident_writes.py',
     'src/evidence_migration.py', 'scripts/migrate_evidence.py', 'tests/test_evidence_migration.py',
+    'src/api/route_catalog.py', 'src/human_facts.py', 'src/hard_cases.py',
+    'src/api/routers/hard_cases.py', 'tests/wave5_contracts.py', 'tests/test_human_facts_and_hard_cases.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 
