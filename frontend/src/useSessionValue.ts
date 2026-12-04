@@ -1,9 +1,12 @@
-import { useState } from "react";
 import type { SetStateAction } from "react";
+import { useContext, useState } from "react";
 import { stationScope } from "./api";
+import { ApiScope } from "./ApiScope";
 
 // Tab-scoped drafts: never mix sessions/events or overwrite them during polling.
 export function useSessionValue<T>(key: string, fallback: T) {
+  const scope = useContext(ApiScope);
+  key = scope ? `lab:${key}` : key;
   key = stationScope ? `${stationScope}:${key}` : key;
   const read = (): T => {
     try {

@@ -183,7 +183,7 @@ def test_api_route_inventory(tmp_path, monkeypatch, remote_accounts):
         expected += [('POST', '/api/access/login'), ('POST', '/api/access/logout')]
     if remote_accounts:
         expected += [('GET', '/api/access/users'), ('POST', '/api/access/users'), ('GET', '/api/access/audit')]
-    actual = [(method, route.path) for route in app.routes if route.path.startswith('/api/')
+    actual = [(method, route.path) for route in app.routes if route.path.startswith('/api/') and not route.path.startswith('/api/lab/')
               for method in route.methods]
     assert Counter(actual) == Counter(expected)  # Also catches duplicate registrations.
     assert not hasattr(app.state, 'station')  # Inventory never starts acquisition.
@@ -224,3 +224,15 @@ def test_authorization_matrix_covers_every_registered_route():
         assert method == actual_method
         pattern = re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(template))
         assert re.fullmatch(pattern, path), (template, path)
+
+
+@pytest.mark.parametrize('prefix', ['', '/stations/fixture'])
+@pytest.mark.parametrize('role', ['viewer', 'operator', 'admin'])
+def test_lab_routes_are_admin_only(tmp_path, prefix, role):
+    app = create_app(tmp_path / 'unused.db', False)
+    lab = [(method, r.path) for r in app.routes if r.path.startswith('/api/lab/') for method in r.methods]
+    assert len(lab) == 33
+    for method, path in lab:
+        assert permitted(role, method, prefix + path) is (role == 'admin')
+    for method in ('GET', 'HEAD', 'OPTIONS', 'POST', 'PATCH', 'DELETE'):
+        assert permitted(role, method, prefix + '/api/lab/unknown') is (role == 'admin')

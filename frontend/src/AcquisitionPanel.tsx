@@ -1,14 +1,10 @@
-import { useAccess } from "./AccessContext";
+import { Camera, Database, RefreshCw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Camera, Save, Database, RefreshCw } from "lucide-react";
-import { api } from "./api";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+
 import { Badge, ImageView, Panel } from "./components";
-import {
-  defectLabels,
-  driftLabels,
-  qualityReasons,
-  sourceLabels,
-} from "./types";
+import type { Act } from "./MonitorPage";
 import type {
   CaptureBatch,
   CaptureBatchSummary,
@@ -16,7 +12,12 @@ import type {
   DatasetSummary,
   State,
 } from "./types";
-import type { Act } from "./MonitorPage";
+import {
+  defectLabels,
+  driftLabels,
+  qualityReasons,
+  sourceLabels,
+} from "./types";
 
 export function AcquisitionPanel({
   state: s,
@@ -25,6 +26,8 @@ export function AcquisitionPanel({
   state: State;
   act: Act;
 }) {
+  const { api } = useApi();
+
   const { can } = useAccess();
   const [batches, setBatches] = useState<CaptureBatchSummary[]>([]);
   const [selected, setSelected] = useState("");
@@ -101,9 +104,6 @@ export function AcquisitionPanel({
     <div className="acquisition-panel">
       <Panel title="采集预检与样本留存" action={<Camera size={19} />}>
         <div className="acquisition-body">
-          <p className="muted small">
-            暂停监测后预览原始采集画面，无需基线或模型。预检不应用软件扰动，也不计入监测帧和恢复计数；留存会在本机保存像素，标签由你独立核验。
-          </p>
           {(error || s.acquisition.error) && (
             <div className="notice danger" role="alert">
               {error || s.acquisition.error}
@@ -178,22 +178,13 @@ export function AcquisitionPanel({
                         <dd>{preview.image_quality.sharpness.toFixed(1)}</dd>
                       </div>
                     </dl>
-                    <p className="muted small">
-                      {preview.quality_reasons
-                        .map((reason) => qualityReasons[reason] ?? reason)
-                        .join(" / ") ||
-                        "仅通过取景可用性检查，不证明参考稳定或产品正常。"}
-                    </p>
-                    <p className="muted small">
-                      源报告尺寸：
-                      {preview.source_properties.width &&
-                      preview.source_properties.height
-                        ? `${preview.source_properties.width} × ${preview.source_properties.height}`
-                        : "未提供"}{" "}
-                      · 预览归一化：640 × 480。
-                      {s.source === "camera" &&
-                        "曝光等读数取决于设备后端，本页面不自动修改设备参数。"}
-                    </p>
+                    {preview.quality_reasons.length > 0 && (
+                      <p className="notice" role="alert">
+                        {preview.quality_reasons
+                          .map((reason) => qualityReasons[reason] ?? reason)
+                          .join(" / ")}
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -333,14 +324,7 @@ export function AcquisitionPanel({
                     placeholder="光源、曝光、固定工装、物理变化；不要把推测当成独立标签"
                   />
                 </label>
-                <p className="muted small">
-                  {s.source === "synthetic"
-                    ? "合成源强制标为 synthetic。"
-                    : s.source === "camera"
-                      ? "摄像头标为真实采集，不能据此认定真实缺陷。"
-                      : "视频来源按你的声明记录。"}{" "}
-                  本步骤保存原始预览，不叠加演示扰动。
-                </p>
+
                 <button
                   type="submit"
                   disabled={
@@ -356,8 +340,8 @@ export function AcquisitionPanel({
                   <Save size={15} />
                   留存预览样本
                 </button>
-                {preview && (
-                  <p className="muted small">
+                {preview && (saved || expired) && (
+                  <p className="notice">
                     {saved
                       ? "此帧已留存，请重新采集。"
                       : expired
@@ -464,10 +448,6 @@ export function AcquisitionPanel({
                   发布为回放数据集
                 </button>
               </div>
-              <p className="muted small">
-                发布需要 10–100 个参考样本和至少 1
-                个评估样本。发布不切换采集源；修改草稿后再次发布生成对应版本，原版本保留。
-              </p>
             </>
           )}
           {published && (
@@ -568,9 +548,6 @@ function Annotation({
       >
         保存样本标注
       </button>
-      <p className="muted small">
-        标注属于操作员声明，不进入模型快照，也不自动等同于真实缺陷或已验证根因。
-      </p>
     </form>
   );
 }

@@ -1,26 +1,27 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useApi } from "./ApiScope";
+
 import {
-  Play,
-  Pause,
-  ScanLine,
-  BookmarkPlus,
-  ArrowRight,
-  Layers,
-  ShieldCheck,
   Activity,
+  ArrowRight,
+  BookmarkPlus,
+  Layers,
+  Pause,
+  Play,
+  ScanLine,
+  ShieldCheck,
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
-import { driftLabels, metrics, metricDetails, scenarios, stamp } from "./types";
-import type { State, Incident, Bundle, Frame } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
-import { RuntimeBoundary } from "./RuntimeBoundary";
+import type { Bundle, Frame, Incident, State } from "./types";
+import { driftLabels, metricDetails, metrics, scenarios, stamp } from "./types";
+
 import { AlertEvidence } from "./AlertEvidence";
 import { ImageCompare } from "./ImageCompare";
 import { useSessionValue } from "./useSessionValue";
 
-import { LineControlPanel } from "./LineControlPanel";
 import { useAccess } from "./AccessContext";
+import { LineControlPanel } from "./LineControlPanel";
 
 export type Act = (
   path: string,
@@ -39,6 +40,8 @@ export function MonitorPage({
   act: Act;
   openReview: (id?: number) => void;
 }) {
+  const { api } = useApi();
+
   const { can } = useAccess();
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
@@ -157,11 +160,7 @@ export function MonitorPage({
     <>
       <div className="page-heading">
         <div>
-          <h1>
-            监测工作台
-            <span className="heading-dot" />
-          </h1>
-          <p>对照参考图像与测量趋势，留存变化并进入人工复核。</p>
+          <h1>监测工作台</h1>
         </div>
         <div className="actions">
           <button
@@ -254,16 +253,11 @@ export function MonitorPage({
           <strong>
             {observing ? `历史测量 · 帧 ${selectedFrame}` : "当前采样"}
           </strong>
-          <span>
-            {displayed ? stamp(displayed.created) : "等待采样"} ·
-            指标、观测结论与质检结果同步
-          </span>
+          <span>{displayed ? stamp(displayed.created) : "等待采样"}</span>
         </div>
         {observing ? (
           <button onClick={() => selectFrame(null)}>返回当前采样</button>
-        ) : (
-          <span className="muted small">点击趋势中的采样点查看历史</span>
-        )}
+        ) : null}
       </div>
       <div className="metrics-grid">
         {Object.entries(metrics).map(([key, label]) => (
@@ -312,7 +306,6 @@ export function MonitorPage({
             {observing ? (
               <>
                 <div className="frame-inspector">
-                  <p>选中帧的测量已定位；只有事件明确留存的像素可在此查看。</p>
                   <div className="actions">
                     {linked.map((event) => (
                       <button
@@ -485,17 +478,6 @@ export function MonitorPage({
               selectFrame={selectFrame}
               selectedFrame={selectedFrame}
             />
-            <div className="chart-footer">
-              {selected
-                ? `帧 ${selected.frame} · ${metrics[metric]} ${selected.rule_report.metrics.image_quality[metric].toFixed(2)} · ${driftLabels[selected.rule_report.drift_type]}`
-                : "点击趋势定位测量及已留存的事件图像；红点表示该帧触发规则。"}
-              <span>
-                {observing &&
-                !trendHistory.some((frame) => frame.frame === selectedFrame)
-                  ? "选中帧已离开趋势窗口，测量快照仍保留"
-                  : "采样帧 →"}
-              </span>
-            </div>
           </Panel>
           {!observing && <LineControlPanel state={s} act={act} />}
         </div>
@@ -510,15 +492,7 @@ export function MonitorPage({
               <span className="status-dot" />
               {report ? driftLabels[report.drift_type] : "等待测量"}
             </div>
-            <p className="rail-description">
-              {!report
-                ? "尚无有效测量，请先建立基线并采样。"
-                : report.drift_detected
-                  ? "指标相对基线出现变化，请结合图像和现场记录进一步核验。"
-                  : displayed?.detection_availability?.unavailable
-                    ? "图像观测继续，但检测结果不完整，当前无法判断检测一致性。"
-                    : "当前规则未发现显著变化。持续观测不等于确认产品质量合格。"}
-            </p>
+
             <div className="rule-evidence">
               {report?.evidence.map((text, i) => (
                 <div key={i}>
@@ -589,7 +563,6 @@ export function MonitorPage({
                 <div className="empty-inline">
                   <ShieldCheck size={28} />
                   <span>暂无事件</span>
-                  <small>规则变化或人工标记后在此呈现</small>
                 </div>
               )}
             </div>
@@ -602,7 +575,6 @@ export function MonitorPage({
           </Panel>
         </aside>
       </div>
-      <RuntimeBoundary state={s} />
     </>
   );
 }

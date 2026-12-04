@@ -372,3 +372,12 @@ Before submission, follow `docs/submission.md` and `ROADMAP.md`. Do not present 
 双工位 Chrome 验证集中维护失败提示、资产登记表单、模拟断连／延迟、独立线程期间采样、人工状态确认和历史原反馈及操作者；六个工作台页面和各模型／采集分区检查桌面及 390px、文字内边距与无横向溢出，页面无脚本错误。历史展开改为跨列以避免挤在操作列；非监测截图仅临时审阅后清理。无真实模型切换、跨设备文件分发、PLC 或效果指标新增验收。
 
 PR #21 跨平台 CI 首轮：Linux、macOS 及前端通过；Windows 为登记库 POSIX 权限位断言失败，其余 451 项通过。已将权限位检查限定为 POSIX，并明确 Windows NTFS ACL 的部署边界；修订后 Linux、macOS、Windows 后端及前端 CI 全部通过。
+
+
+## 单端口 Production / Lab 与极简界面
+
+当前分支本轮后端全量 **1080 passed**，根 API 的 82 项清单与冻结 OpenAPI 切片兼容；前端 build、format:check 与 git diff --check 通过。测试验证同进程独立证据库、锁与维护屏障、共享样本／结果／留存资产、生产采集和 Lab 回放并行、研究记录隔离、非管理员直接与 Fleet 代理 Lab 请求拒绝，以及占用端口不自动分流。
+
+macOS arm64／Python 3.12／真实无头 Chrome 158 下，六套隔离工作站浏览器流程、全站 delivery、双工作区 profile、真实认证 Fleet 与 operations 检查全部通过（`page_errors: []`）；1440px 和 390px 均无文档横向溢出、面板文字内边距至少 12px，实际审阅各页面／分区及动态状态截图并修正侧栏工位卡片图标左对齐。当前两张监测图及构建输入／采集来源见 artifacts/delivery-ui/report.json；其余检查图未加入源码包。
+
+使用临时数据库、合成像素与明确标识的显示夹具；不调用日常模型、不打开摄像头或真实 PLC，不新增检测／复核效果结论，PPT 与提交包保持原样。

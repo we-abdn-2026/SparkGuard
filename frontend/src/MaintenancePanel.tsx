@@ -1,7 +1,8 @@
-import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { downloadBackup } from "./api";
+import { useApi } from "./ApiScope";
 import { Panel } from "./components";
-import { api, downloadBackup, apiUrl } from "./api";
 
 interface StorageInfo {
   database_bytes: number;
@@ -11,6 +12,8 @@ interface StorageInfo {
   scope: string;
 }
 export function MaintenancePanel() {
+  const { api, apiUrl } = useApi();
+
   const { can } = useAccess();
   const [info, setInfo] = useState<StorageInfo>();
   const [error, setError] = useState("");
@@ -81,12 +84,8 @@ export function MaintenancePanel() {
             </dd>
           </div>
         </dl>
-      ) : (
-        <p className="muted small">正在读取存储概况…</p>
-      )}
-      <p className="muted small">
-        {info?.scope || "备份会话证据数据库。"}。不会自动删除历史证据。
-      </p>
+      ) : null}
+
       <div className="model-actions">
         <button
           disabled={!can("maintenance", "workspace_backup") || busy}
@@ -124,14 +123,10 @@ export function MaintenancePanel() {
           {busy ? "正在生成备份…" : "下载会话证据备份"}
         </button>
       </div>
-      <p className="muted small">
-        工作空间备份含受管样本、留存、结果、视觉资产及配置；请暂停采集并等待模型任务结束。语言模型缓存、运行时、外部原始文件和浏览器草稿另行保留。
-      </p>
+
       <details>
         <summary>旧会话归档与空间管理</summary>
-        <p className="muted small">
-          当前会话始终保留，旧会话先完整归档并核验，再从活动数据库释放。图像、人工记录和失败证据一同保留。样本和模型目录不删除。
-        </p>
+
         <label>
           仅归档此日期前结束的会话
           <input
@@ -249,9 +244,7 @@ export function MaintenancePanel() {
         >
           回收数据库未使用空间
         </button>
-        <p className="muted small">
-          归档保存在本机，仍占磁盘。下载并验证后可由你转存到其他介质；本页不删除归档。恢复到新数据库即可查询归档事件。
-        </p>
+
         {archives.map((item) => (
           <p key={item.id}>
             {item.error ? (
@@ -274,29 +267,6 @@ export function MaintenancePanel() {
           {error}
         </p>
       )}
-      <details>
-        <summary>如何恢复备份</summary>
-        <p className="muted small">
-          恢复为新的数据库，保留现有工作台。退出需要切换的工作台后，在终端执行；新工作台可查看历史事件，当前基线须重新建立。
-        </p>
-        <pre className="model-log">
-          {
-            "python scripts/restore_evidence.py --source <备份文件> --destination <新数据库>\npython run.py --database <新数据库>"
-          }
-        </pre>
-        <p className="muted small">
-          模型部署配置与外部数据目录需另外保留。此备份不是整个项目或设备备份。
-        </p>
-        <p className="muted small">
-          工作空间 ZIP
-          则恢复到不存在的新目录，模型保持未启动；目标设备的运行时和缓存需要重新检查。
-        </p>
-        <pre className="model-log">
-          {
-            "python scripts/restore_workspace.py --source <工作空间ZIP> --destination <新目录>\npython run.py --database <输出的数据库路径>"
-          }
-        </pre>
-      </details>
     </Panel>
   );
 }

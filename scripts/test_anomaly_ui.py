@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='http://127.0.0.1:8501')
-    parser.add_argument('--channel', default='chrome')
+    parser.add_argument('--channel', choices=BROWSERS, default='chrome')
     parser.add_argument('--manifest', type=Path, required=True)
     parser.add_argument('--experiment', type=Path, required=True)
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-anomaly')
@@ -23,44 +25,43 @@ def main():
     experiment = json.loads((args.experiment / 'experiment.json').read_bytes())
     total = experiment['variants']['raw']['metrics']['planned']
     with tempfile.TemporaryDirectory(prefix='spark-anomaly-ui-') as temporary, sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=None if args.channel == 'chromium' else args.channel, headless=True)
+        browser = launch_browser(pw, args.channel)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(args.url + '/#settings')
-        page.get_by_role('tab', name='样本与回放', exact=True).click()
+        page.goto(args.url + '/#lab/datasets')
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         assert page.request.post(args.url + '/api/capture', data={'action': 'pause'}).ok
         page.get_by_label('数据集清单路径', exact=True).fill(str(args.manifest.resolve()))
-        with page.expect_response('**/api/datasets/import') as imported:
+        with page.expect_response('**/api/lab/datasets/import') as imported:
             page.get_by_role('button', name='导入数据集', exact=True).click()
         assert imported.value.ok and imported.value.json()['id'] == experiment['dataset_id']
         reports = {}
         sessions = {}
         for mode in ('raw', 'aligned'):
             page.get_by_label('检测结果文件路径', exact=True).fill(str((args.experiment / mode / 'inspection-results.json').resolve()))
-            with page.expect_response('**/api/inspection-results/import') as imported:
+            with page.expect_response('**/api/lab/inspection-results/import') as imported:
                 page.get_by_role('button', name='导入检测结果', exact=True).click()
             assert imported.value.ok
             result_id = imported.value.json()['id']
             expect(page.get_by_label('检测结果来源', exact=True)).to_have_value(result_id)
-            expect(page.get_by_text('异常分数不是置信度，高于阈值判 NG。', exact=False)).to_be_visible()
+            expect(page.locator('.inspection-input').get_by_text('异常分数', exact=False).first).to_be_visible()
             page.get_by_role('button', name='建立回放', exact=True).click()
             expect(page.get_by_test_id('replay-progress')).to_contain_text(f'0/{total}')
             for _ in range(total):
-                response = page.request.post(args.url + '/api/capture', data={'action': 'sample'})
+                response = page.request.post(args.url + '/api/lab/capture', data={'action': 'sample'})
                 assert response.ok, response.text()
-            replay = page.request.get(args.url + '/api/replay/export').json()
+            replay = page.request.get(args.url + '/api/lab/replay/export').json()
             assert replay['replay']['completed']
             assert all(r['detection']['confidence'] is None for r in replay['results'])
             sessions[mode] = replay['session']
-            reports[mode] = page.request.get(args.url + '/api/sessions/' + replay['session'] + '/evaluation').json()
+            reports[mode] = page.request.get(args.url + '/api/lab/sessions/' + replay['session'] + '/evaluation').json()
             expected = experiment['variants'][mode]['metrics']
             measured = reports[mode]['summary']['inspection']
             for key in ('tp', 'tn', 'fp', 'fn', 'recall', 'false_positive_rate'):
                 assert measured[key] == expected[key], (mode, key, measured[key], expected[key])
             (args.output / f'{mode}-evaluation.json').write_text(json.dumps(reports[mode], ensure_ascii=False, indent=2))
-        page.goto(args.url + '/#evaluation')
+        page.goto(args.url + '/#lab/evaluation')
         page.get_by_label('评估会话', exact=True).select_option(sessions['aligned'])
         page.get_by_label('对比会话', exact=True).select_option(sessions['raw'])
         expect(page.get_by_text(f'已配对 {total} 个', exact=True)).to_be_visible()
@@ -85,18 +86,17 @@ def main():
         injected['results'][injected['results'].index(row)] = {'sample_id': row['sample_id'], 'image_sha256': row['image_sha256'],
             'status': 'error', 'error': 'Injected alignment rejection', 'alignment': {'status': 'rejected', 'error': 'Injected alignment rejection'}}
         path = Path(temporary) / 'failure.json'; path.write_text(json.dumps(injected))
-        response = page.request.post(args.url + '/api/inspection-results/import', data={'path': str(path)})
+        response = page.request.post(args.url + '/api/lab/inspection-results/import', data={'path': str(path)})
         assert response.ok
-        assert page.request.post(args.url + '/api/replay', data={'dataset_id': experiment['dataset_id'], 'result_id': response.json()['id']}).ok
-        assert page.request.post(args.url + '/api/capture', data={'action': 'sample'}).ok
-        page.goto(args.url + '/#monitor')
+        assert page.request.post(args.url + '/api/lab/replay', data={'dataset_id': experiment['dataset_id'], 'result_id': response.json()['id']}).ok
+        assert page.request.post(args.url + '/api/lab/capture', data={'action': 'sample'}).ok
+        page.goto(args.url + '/#lab/review')
         expect(page.get_by_text('Injected alignment rejection', exact=True).first).to_be_visible()
         expect(page.get_by_text('姿态对齐：拒绝', exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output / 'mobile-rejection.png'), full_page=True)
         assert not errors, errors
-        assert page.request.post(args.url + '/api/source', data={'mode': 'synthetic'}).ok
-        assert page.request.post(args.url + '/api/baseline', data={'count': 20}).ok
+        assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic'
         report = {'observed': time.time(), 'dataset_id': experiment['dataset_id'],
                   'scope': 'Real VisA images and real ResNet18/PaDiM output; separate synthetic rejection injection; no camera or Spark inference',
                   'checks': ['raw/aligned result import', 'complete replay matches offline metrics', 'null confidence',

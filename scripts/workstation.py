@@ -29,7 +29,7 @@ def main():
     parser.add_argument('--accounts', type=Path)
     args = parser.parse_args()
     profile = resolve_profile(args.profile or os.environ.get('SPARK_PROFILE') or ('edge' if args.mode == 'edge' else 'workstation'))
-    args.port = args.port if args.port is not None else default_port(profile)
+    args.port = args.port if args.port is not None else default_port()
     if args.mode == 'fleet' and profile != 'workstation': parser.error('Fleet 使用独立应用，不接受 Edge/Lab profile')
     if not 1 <= args.port <= 65535: parser.error('port must be 1..65535')
     receipt = args.receipt or ROOT/'runtime'/f'workstation-{args.port}.json'

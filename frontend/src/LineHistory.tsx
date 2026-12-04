@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useApi } from "./ApiScope";
 
 type Command = {
   id: string;
@@ -17,6 +17,8 @@ type Command = {
   confirmation: { note: string; actor: string; state: string } | null;
 };
 export function LineHistory({ revision }: { revision: string }) {
+  const { api } = useApi();
+
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Command[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -51,16 +53,15 @@ export function LineHistory({ revision }: { revision: string }) {
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary>命令与反馈历史</summary>
-      <p className="muted small">
-        包含当前工位各会话的软件模拟命令；人工确认保留原始未确认反馈。
-      </p>
+
       {error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
       {busy && <p role="status">正在读取控制记录…</p>}
-      {!busy && !items.length && <p className="muted">尚无模拟控制命令。</p>}
+
+      {!busy && !items.length && <p role="status">尚无模拟控制命令。</p>}
       <div className="remote-audit-list">
         {items.map((item) => (
           <article key={item.id}>
@@ -104,7 +105,7 @@ export function LineHistory({ revision }: { revision: string }) {
             <details>
               <summary>记录身份</summary>
               <code>{item.id}</code>
-              <p className="muted small">会话 {item.session}</p>
+              <p>会话 {item.session}</p>
             </details>
           </article>
         ))}

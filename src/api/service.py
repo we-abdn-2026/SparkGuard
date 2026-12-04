@@ -31,7 +31,7 @@ from src.monitoring.measurement_identity import measurement_identity, orchestrat
 
 
 class Workstation:
-    def __init__(self, database: Path | None = None, station_id='local', profile='workstation'):
+    def __init__(self, database: Path | None = None, station_id='local', profile='workstation', shared_assets=None):
         self.profile = resolve_profile(profile)
         self.monitor = Monitor(claim_database(database, self.profile))
         if self.profile == 'lab':
@@ -47,8 +47,9 @@ class Workstation:
                              if self.profile != 'lab' else None)
         self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
                                    self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
-        self.datasets = DatasetStore(self.monitor.store.path.parent / "datasets")
-        self.acquisition = AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets)
+        self.datasets = shared_assets.datasets if shared_assets else DatasetStore(self.monitor.store.path.parent / "datasets")
+        self.acquisition = (shared_assets.acquisition if shared_assets else
+                            AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets))
         self.composition = Composition(self.datasets, self.acquisition)
         self.review_studies = ReviewStudyStore(self.monitor.store.path.parent / 'review-studies')
         self.preview = None
@@ -56,7 +57,8 @@ class Workstation:
         self.preview_deadline = 0.0
         self.preview_error = ""
         self.acquisition_revision = 0
-        self.results = ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets)
+        self.results = (shared_assets.results if shared_assets else
+                        ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets))
         self.replay = None
         self.vision_frame = None
         self.vision_loading = False
@@ -67,12 +69,12 @@ class Workstation:
             self.monitor.calibrate()
             for _ in range(12):
                 self.sample()
-        self.thread = threading.Thread(target=self._loop, name="workstation", daemon=True)
+        self.thread = threading.Thread(target=self._loop, name=self.profile, daemon=True)
 
     def start(self):
         if self.profile != 'lab':
             self.models.start_health()
-            self.thread.start()
+        self.thread.start()
 
     def begin_maintenance(self):
         with self.lock:

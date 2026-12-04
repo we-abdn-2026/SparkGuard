@@ -31,21 +31,3 @@ export function withinPathBoundary(value: string, paths: PathCapabilities) {
       value === normalize(root) || value.startsWith(`${normalize(root)}/`),
   );
 }
-
-export function PathBoundaryNote() {
-  const paths = usePathAccess();
-  if (paths?.scope === "local_any") return null;
-  return (
-    <p className="muted small path-boundary">
-      {paths ? (
-        <>
-          远程路径仅限受管导入目录：<span>{paths.roots.join("、")}</span>。
-          请由部署人员先复制文件；可输入目录内的相对路径，禁止软链和目录穿越。
-          {!paths.import && "当前账号无权浏览目录或导入主机文件。"}
-        </>
-      ) : (
-        "正在核验路径能力，暂不可浏览或导入。"
-      )}
-    </p>
-  );
-}

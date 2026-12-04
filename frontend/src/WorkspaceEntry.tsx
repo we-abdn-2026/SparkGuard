@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
 import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
+import { useEffect, useState } from "react";
 import App from "./App";
-import { FleetModelPanel } from "./FleetModelPanel";
 import { FleetGuide } from "./FleetGuide";
 import { FleetInbox } from "./FleetInbox";
-import { RemoteAdminPanel } from "./RemoteAdminPanel";
+import { FleetModelPanel } from "./FleetModelPanel";
 import { FleetPage, control, type Station } from "./FleetPage";
+import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { api, stationScope } from "./api";
 import "./styles.css";
 
-import { PathAccessContext, type PathCapabilities } from "./PathAccessContext";
 import { AccessProvider, type Access as AccessMetadata } from "./AccessContext";
+import { PathAccessContext, type PathCapabilities } from "./PathAccessContext";
 
 type Access = AccessMetadata & {
   paths?: PathCapabilities;
@@ -139,7 +139,6 @@ export default function WorkspaceEntry() {
     <main className="fleet-shell">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">SPARK GUARD</div>
           <h1>
             {access?.authenticated
               ? ({
@@ -151,13 +150,6 @@ export default function WorkspaceEntry() {
                 }[activeTab] ?? "工位总览")
               : "连接工作空间"}
           </h1>
-          <p>
-            {access?.authenticated
-              ? "查看边缘状态，进入独立工位处理采集、模型与证据。"
-              : access?.account_login
-                ? "使用个人账号进入工作空间。"
-                : "使用部署管理员提供的访问密钥登录。"}
-          </p>
         </div>
         {access?.authenticated && (
           <button
@@ -240,9 +232,6 @@ export default function WorkspaceEntry() {
               {busy ? "正在登录…" : "登录工作空间"}
               <ArrowRight size={16} />
             </button>
-            <p className="muted small">
-              密钥不会写入浏览器存储。工作空间内的模型与数据保留在各自边缘设备。
-            </p>
           </form>
         </section>
       )}

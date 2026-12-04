@@ -1,21 +1,22 @@
-import { apiUrl } from "./api";
-import { useEffect, useRef, useState } from "react";
+import { useApi } from "./ApiScope";
+
+import { ArrowUpRight, Download, Expand, ImageOff, X } from "lucide-react";
 import type { ReactNode } from "react";
-import { Expand, X, ImageOff, ArrowUpRight, Download } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import {
-  LineChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
   Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  BarChart,
-  Bar,
 } from "recharts";
 import type { Baseline, Frame, Quality } from "./types";
-import { metrics, metricDetails, stamp } from "./types";
+import { metricDetails, metrics, stamp } from "./types";
 
 export function Badge({
   children,
@@ -57,13 +58,11 @@ export function StatusFact({
 }
 export function Panel({
   title,
-  eyebrow,
   action,
   children,
   className = "",
 }: {
   title: string;
-  eyebrow?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -72,7 +71,6 @@ export function Panel({
     <section className={`panel ${className}`}>
       <div className="panel-heading">
         <div>
-          {eyebrow && <span className="eyebrow">{eyebrow}</span>}
           <h2>{title}</h2>
         </div>
         {action}
@@ -94,6 +92,8 @@ export function ImageView({
   compact?: boolean;
   transform?: { zoom: number; x: number; y: number };
 }) {
+  const { apiUrl } = useApi();
+
   const src = inputSource ? apiUrl(inputSource) : inputSource;
   const [open, setOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string | null>(null);

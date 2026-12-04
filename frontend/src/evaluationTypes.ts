@@ -1,4 +1,4 @@
-import type { InspectionSource, InspectionResult, Alignment } from "./types";
+import type { Alignment, InspectionResult, InspectionSource } from "./types";
 
 export type Cohort = "real_unmodified" | "real_perturbed" | "synthetic";
 export const cohortLabels: Record<Cohort, string> = {

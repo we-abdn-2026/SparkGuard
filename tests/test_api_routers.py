@@ -39,7 +39,7 @@ def test_app_contains_only_factory_infrastructure_and_local_access_handler():
                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     assert {node.name for node in definitions} == {
         'create_app', 'lifespan', 'local_access', 'local_origin',
-        'invalid_value', 'invalid_state', 'unavailable_storage',
+        'invalid_value', 'invalid_state', 'unavailable_storage', 'begin_write', 'end_write',
     }
     http_methods = {'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'api_route'}
     handlers = [(node.name, decorator.func.attr, ast.literal_eval(decorator.args[0]))
@@ -154,8 +154,15 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
     access = RemoteAccess('a' * 48, 'http://testserver', 'alpha') if remote_enabled else None
     app_a = entry.create_app(tmp_path / 'alpha.db', False, access)
     app_b = entry.create_app(tmp_path / 'beta.db', False, access)
-    assert app_a.openapi() == expected
-    assert app_b.openapi() == expected
+    def root_contract(app):
+        schema = json.loads(json.dumps(app.openapi()))
+        schema['paths'] = {path: value for path, value in schema['paths'].items()
+                           if not path.startswith('/api/lab/')}
+        # New Lab-only commands are outside the frozen root API schema.
+        schema['components']['schemas'].pop('LabCaptureCommand')
+        return schema
+    assert root_contract(app_a) == expected
+    assert root_contract(app_b) == expected
     assert app_a.openapi() is not app_b.openapi()
     for route_a in app_a.routes:
         if getattr(route_a, 'path', '').startswith('/api/'):
@@ -249,7 +256,7 @@ def test_simultaneous_apps_isolate_dependencies_mutations_and_lifespan(tmp_path,
             assert station_a is not station_b
             for app, station, access, identity in [(app_a, station_a, access_a, 'alpha'),
                                                     (app_b, station_b, access_b, 'beta' if access_b else 'local')]:
-                request = Request({'type': 'http', 'app': app, 'headers': []})
+                request = Request({'type': 'http', 'app': app, 'headers': [], 'path': '/api/state'})
                 assert deps.station(request) is station
                 assert deps.path_access(request) is app.state.path_access
                 assert deps.remote_config(request) is access

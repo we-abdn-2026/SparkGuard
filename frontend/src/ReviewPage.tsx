@@ -1,31 +1,32 @@
-import { useAccess } from "./AccessContext";
-import { useEffect, useRef, useState } from "react";
 import {
-  Download,
-  Search,
   ArrowUpRight,
-  FileCheck2,
-  Sparkles,
   Check,
+  Download,
+  FileCheck2,
+  Search,
+  Sparkles,
 } from "lucide-react";
-import { api, download, stationScope } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { download, stationScope } from "./api";
+import { useApi } from "./ApiScope";
 import { Badge, ImageView, Panel } from "./components";
+import { ImageCompare } from "./ImageCompare";
+import { InspectionEvidence } from "./InspectionResults";
+import type { Act } from "./MonitorPage";
 import type { Bundle, Incident, Session, State } from "./types";
 import {
+  closureLabels,
   defectLabels,
   driftLabels,
+  inspectionStatuses,
+  lifecycleLabels,
   metrics,
   outcomes,
   sourceLabels,
   stamp,
-  lifecycleLabels,
-  closureLabels,
-  inspectionStatuses,
 } from "./types";
-import type { Act } from "./MonitorPage";
-import { InspectionEvidence } from "./InspectionResults";
 import { useSessionValue } from "./useSessionValue";
-import { ImageCompare } from "./ImageCompare";
 
 export function ReviewPage({
   state,
@@ -40,7 +41,9 @@ export function ReviewPage({
   initialSession?: string;
   onOpened: () => void;
 }) {
-  const { can } = useAccess();
+  const { api } = useApi();
+
+  const { can, profile } = useAccess();
   const [session, setSession] = useSessionValue(
     "review:session",
     state.session,
@@ -82,7 +85,7 @@ export function ReviewPage({
       const targetSession = initialSession ?? state.session;
       try {
         sessionStorage.setItem(
-          `spark:${stationScope ? stationScope + ":" : ""}review:selected:${targetSession}`,
+          `spark:${stationScope ? stationScope + ":" : ""}${profile === "lab" ? "lab:" : ""}review:selected:${targetSession}`,
           JSON.stringify(initialId),
         );
       } catch {
@@ -201,8 +204,7 @@ export function ReviewPage({
     <>
       <div className="page-heading">
         <div>
-          <h1>事件复核</h1>
-          <p>从发生时的证据出发，留下可追溯的判断。</p>
+          <h1>{profile === "lab" ? "实验事件" : "事件复核"}</h1>
         </div>
         <button
           disabled={!bundle}
@@ -333,7 +335,6 @@ export function ReviewPage({
                       ? "事件读取失败，请检查服务"
                       : "暂无匹配事件"}
                 </span>
-                <small>在监测页标记或触发变化后查看</small>
               </div>
             )}
           </div>
@@ -362,13 +363,11 @@ export function ReviewPage({
             <div className="empty-state">
               <FileCheck2 size={42} />
               <h2>{loading ? "正在读取事件证据…" : "选择一条事件"}</h2>
-              <p>查看图像、测量和人工核验记录。</p>
             </div>
           ) : (
             <>
               <div className="detail-heading">
                 <div>
-                  <span className="eyebrow">EVENT #{selected}</span>
                   <h2>{driftLabels[payload.rule_report.drift_type]}</h2>
                 </div>
                 <Badge
@@ -402,9 +401,6 @@ export function ReviewPage({
                     </p>
                   ))}
                 </div>
-                <p className="muted small">
-                  规则恢复与周期终止独立于人工复核。更换基线或采集源仅终止原周期，不能据此认定异常已消失；无恢复记录的历史事件保留未确认状态。
-                </p>
               </Panel>
               {payload.sample && (
                 <div className="notice">
@@ -412,7 +408,6 @@ export function ReviewPage({
                   导入标签：{defectLabels[payload.sample.label.defect]} /{" "}
                   {payload.sample.label.cause}
                   <br />
-                  标签由导入者声明，不参与模型输入。
                   {payload.sample.perturbation !== "none" &&
                     `软件扰动：${payload.sample.perturbation}`}
                 </div>
@@ -500,16 +495,10 @@ export function ReviewPage({
                       availability={payload.detection_availability}
                     />
                   )}
-                  <p className="muted small">
-                    事件图像与基线已冻结，后续采样不会覆盖。
-                  </p>
                 </Panel>
               </div>
               <div className="review-bottom">
                 <Panel title="原因假设" action={<Sparkles size={17} />}>
-                  <p className="muted small">
-                    模型仅接收文本指标，结论需结合现场核验。
-                  </p>
                   {bundle?.errors.map((e) => (
                     <div className="notice danger" key={e.id}>
                       {e.payload.error}
@@ -562,38 +551,41 @@ export function ReviewPage({
                           ? "模型正在复核快照…"
                           : "该事件尚无模型结论"}
                       </span>
-                      <small>
-                        {state.model.connected
-                          ? "补充现场记录后请求复核"
-                          : "可直接人工核验，或在设置中连接本地模型"}
-                      </small>
                     </div>
                   )}
-                  <label>
-                    现场补充记录
-                    <textarea
-                      aria-label="现场补充记录"
-                      disabled={!can("review", "review")}
-                      value={context}
-                      onChange={(e) => setContext(e.target.value)}
-                      maxLength={2000}
-                      placeholder="例如：近期调整过光源，曝光参数尚未检查。"
-                    />
-                  </label>
-                  <button
-                    disabled={
-                      !can("review", "review") ||
-                      !state.model.connected ||
-                      state.model.pending ||
-                      session !== state.session
-                    }
-                    onClick={() =>
-                      act(base + "/review", { context }, "已提交本地模型复核。")
-                    }
-                  >
-                    <Sparkles size={15} />
-                    请求模型复核
-                  </button>
+                  {profile !== "lab" && (
+                    <>
+                      <label>
+                        现场补充记录
+                        <textarea
+                          aria-label="现场补充记录"
+                          disabled={!can("review", "review")}
+                          value={context}
+                          onChange={(e) => setContext(e.target.value)}
+                          maxLength={2000}
+                          placeholder="例如：近期调整过光源，曝光参数尚未检查。"
+                        />
+                      </label>
+                      <button
+                        disabled={
+                          !can("review", "review") ||
+                          !state.model.connected ||
+                          state.model.pending ||
+                          session !== state.session
+                        }
+                        onClick={() =>
+                          act(
+                            base + "/review",
+                            { context },
+                            "已提交本地模型复核。",
+                          )
+                        }
+                      >
+                        <Sparkles size={15} />
+                        请求模型复核
+                      </button>
+                    </>
+                  )}
                 </Panel>
                 <Panel title="人工结论" action={<FileCheck2 size={17} />}>
                   {assessment && (
@@ -605,77 +597,79 @@ export function ReviewPage({
                       </div>
                     </div>
                   )}
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const target = `${session}:${selected}`;
-                      if (
-                        await act(
-                          base + "/assessment",
-                          { outcome, note },
-                          "人工复核已保存。",
-                        )
-                      ) {
-                        try {
-                          const updated = await api<Bundle>(base);
-                          if (activeEvent.current === target)
-                            setBundle(updated);
-                        } catch (e) {
-                          setError((e as Error).message);
-                        }
-                      }
-                    }}
-                  >
-                    <label>
-                      核验结论
-                      <select
-                        disabled={!can("review", "assessment")}
-                        aria-label="核验结论"
-                        value={outcome}
-                        onChange={(e) => setOutcome(e.target.value)}
+                  {profile !== "lab" && (
+                    <>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const target = `${session}:${selected}`;
+                          if (
+                            await act(
+                              base + "/assessment",
+                              { outcome, note },
+                              "人工复核已保存。",
+                            )
+                          ) {
+                            try {
+                              const updated = await api<Bundle>(base);
+                              if (activeEvent.current === target)
+                                setBundle(updated);
+                            } catch (e) {
+                              setError((e as Error).message);
+                            }
+                          }
+                        }}
                       >
-                        {Object.entries(outcomes).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      复核记录
-                      <textarea
-                        aria-label="复核记录"
-                        disabled={!can("review", "assessment")}
-                        required
-                        maxLength={2000}
-                        value={note}
-                        onChange={(e) => setNote(e.target.value)}
-                        placeholder="记录检查方法、观察结果与仍缺少的证据。"
-                      />
-                    </label>
-                    <p className="muted small">
-                      草稿按事件保留在本标签页，切页和刷新可继续编辑；关闭标签页或禁止浏览器存储后可能丢失。保存后才进入证据记录。
-                    </p>
-                    <button
-                      type="button"
-                      disabled={!can("review", "assessment")}
-                      onClick={() => {
-                        setNote("");
-                        setContext("");
-                        setOutcome("insufficient_evidence");
-                      }}
-                    >
-                      清空此事件草稿
-                    </button>
-                    <button
-                      disabled={!can("review", "assessment")}
-                      className="primary"
-                      type="submit"
-                    >
-                      <Check size={15} />
-                      记录人工复核
-                    </button>
-                  </form>
+                        <label>
+                          核验结论
+                          <select
+                            disabled={!can("review", "assessment")}
+                            aria-label="核验结论"
+                            value={outcome}
+                            onChange={(e) => setOutcome(e.target.value)}
+                          >
+                            {Object.entries(outcomes).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          复核记录
+                          <textarea
+                            aria-label="复核记录"
+                            disabled={!can("review", "assessment")}
+                            required
+                            maxLength={2000}
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            placeholder="记录检查方法、观察结果与仍缺少的证据。"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          disabled={!can("review", "assessment")}
+                          onClick={() => {
+                            setNote("");
+                            setContext("");
+                            setOutcome("insufficient_evidence");
+                          }}
+                        >
+                          清空此事件草稿
+                        </button>
+                        <button
+                          disabled={!can("review", "assessment")}
+                          className="primary"
+                          type="submit"
+                        >
+                          <Check size={15} />
+                          记录人工复核
+                        </button>
+                      </form>
+                    </>
+                  )}
                   <details>
                     <summary>
                       核验历史 · {bundle?.assessments.length ?? 0} 条

@@ -1,10 +1,10 @@
-import { useAccess } from "./AccessContext";
-import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAccess } from "./AccessContext";
 import { LineHistory } from "./LineHistory";
-import { Panel, Badge } from "./components";
-import type { State } from "./types";
 import type { Act } from "./MonitorPage";
+import { Badge, Panel } from "./components";
+import type { State } from "./types";
 
 const ruleNames = {
   optical: "光学变化",
@@ -72,9 +72,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   ? "命令待反馈"
                   : "执行结果待确认"}
           </Badge>
-          <p className="muted small">
-            仅运行软件模拟，不连接 PLC。采集继续留证，停线不会自动复位。
-          </p>
+
           <dl className="fact-list">
             <div>
               <dt>自动触发</dt>
@@ -160,9 +158,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   </label>
                 ))}
               </fieldset>
-              <p className="muted small">
-                预热、检测不可用及采集失败不计数。变更基线或会话重新计数；重启后须重新启用。
-              </p>
+
               <button
                 type="submit"
                 disabled={
@@ -232,9 +228,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   <option value="running">模拟运行中</option>
                 </select>
               </label>
-              <p className="muted small">
-                确认使用上方说明，不发送新的执行命令。原始失败反馈继续保留，自动触发保持关闭。
-              </p>
+
               <button
                 disabled={
                   !can("line_control", "line_confirm") ||
@@ -251,10 +245,10 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
             open={control.simulation.scenario !== "normal"}
           >
             <summary>
-              模拟反馈场景 <Badge tone="orange">演练</Badge>
+              模拟反馈场景
               <span>
                 {control.simulation.scenario === "normal"
-                  ? "正常反馈，按需展开"
+                  ? "正常反馈"
                   : "已启用模拟故障"}
               </span>
             </summary>
@@ -313,9 +307,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   />
                 </label>
               </div>
-              <p className="muted small">
-                仅模拟执行反馈。延迟期间采集继续；超过等待上限或未取得确认，结果保持待核对。重启恢复正常模拟场景，自动触发仍关闭。
-              </p>
+
               <button
                 disabled={
                   !can("line_control", "line_simulation") ||
@@ -360,9 +352,6 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   </dd>
                 </div>
               </dl>
-              <p className="muted small">
-                命令、引用测量与执行反馈保留在所选工位的会话证据中。
-              </p>
             </details>
           )}
         </div>

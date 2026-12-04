@@ -6,27 +6,29 @@ import json
 from pathlib import Path
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url', default='http://127.0.0.1:8503')
+    parser.add_argument('--url', default='http://127.0.0.1:8501')
     parser.add_argument('--study', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--browser', choices=BROWSERS, default='chrome')
     args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
     errors = []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chrome', headless=True)
+        browser = launch_browser(pw, args.browser)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100})
         page.on('pageerror', lambda e: errors.append(str(e)))
-        page.goto(args.url+'/#evaluation')
-        expect(page.get_by_role('heading', name='回放评估', exact=True)).to_be_visible()
+        page.goto(args.url+'/#lab/study')
+        expect(page.get_by_role('heading', name='复核研究', exact=True)).to_be_visible()
         assert page.request.get(args.url+'/api/state').json()['source'] == 'synthetic', 'Dedicated workstation required'
-        page.locator('summary').filter(has_text='复核实验与人工评分').click()
         panel = page.locator('section').filter(has=page.get_by_role('heading', name='模型复核评估', exact=True))
         page.get_by_label('复核实验文件路径', exact=True).fill(str(args.study.resolve()))
-        with page.expect_response('**/api/review-studies/import') as imported:
+        with page.expect_response('**/api/lab/review-studies/import') as imported:
             page.get_by_role('button', name='导入复核实验', exact=True).click()
         assert imported.value.ok, imported.value.text()
         report = imported.value.json(); initial_id = report['report_sha256']
@@ -74,12 +76,12 @@ def main():
         expect(page.get_by_role('button', name='保存评分版本', exact=True)).to_be_disabled()
         page.get_by_label('评分依据', exact=True).fill('明确浏览器夹具；只测试保存与待评语义，不评价模型实际质量。')
         expect(page.get_by_label('复核报告版本', exact=True)).to_be_disabled()
-        page.route('**/api/review-studies/*/ratings', lambda route: route.fulfill(status=409, json={'detail':'UI TEST FIXTURE: ratings save failed'}))
+        page.route('**/api/lab/review-studies/*/ratings', lambda route: route.fulfill(status=409, json={'detail':'UI TEST FIXTURE: ratings save failed'}))
         page.get_by_role('button', name='保存评分版本', exact=True).click()
         expect(page.get_by_role('alert').filter(has_text='UI TEST FIXTURE: ratings save failed')).to_be_visible()
         expect(page.get_by_label('评分依据', exact=True)).not_to_be_empty()
-        page.unroute('**/api/review-studies/*/ratings')
-        with page.expect_response('**/api/review-studies/*/ratings') as updated:
+        page.unroute('**/api/lab/review-studies/*/ratings')
+        with page.expect_response('**/api/lab/review-studies/*/ratings') as updated:
             page.get_by_role('button', name='保存评分版本', exact=True).click()
         assert updated.value.ok
         updated_report = updated.value.json()
@@ -110,10 +112,10 @@ def main():
         page.get_by_role('button', name='进入匿名评分', exact=True).click()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'mobile-rating.png'), full_page=True)
-        page.route('**/api/review-studies/*', lambda route: route.fulfill(status=409, json={'detail':'UI TEST FIXTURE: report read failed'}))
+        page.route('**/api/lab/review-studies/*', lambda route: route.fulfill(status=409, json={'detail':'UI TEST FIXTURE: report read failed'}))
         page.reload()
         expect(page.get_by_role('alert').filter(has_text='UI TEST FIXTURE: report read failed')).to_be_visible()
-        page.unroute('**/api/review-studies/*'); page.reload()
+        page.unroute('**/api/lab/review-studies/*'); page.reload()
         expect(page.get_by_role('button', name='下载复核报告', exact=True)).to_be_visible()
         assert not errors, errors
         browser.close()

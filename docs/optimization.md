@@ -275,3 +275,14 @@ Slice 12 本次检查：`.venv/bin/python -m pytest tests -q` 为 **1079 passed*
    - **并发与存储门**：涉及 `Slice 13–22` 时，必须包含线程屏障时序测试、附件与数据库部分失败注入测试及新目录恢复测试。
    - **界面与响应式视觉门**：涉及前端改动时，在全新输出目录运行 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`（及 Fleet 改动时的 `scripts/test_fleet_ui.py`），逐张审阅桌面与窄屏截图。
    - **真实模型接口门**：修改复核契约（`Slice 29`）后，使用独立模型服务与新输出目录运行 `scripts/validate_local_review.py` 验证工程接口与错误处理，不覆写历史盲测报告。
+
+
+## 单端口双工作区与界面去噪（当前架构）
+
+本节取代上文 Slice 10–12 中独立 8502 Lab、六页混合导航、data 设置分区与运行边界抽屉的现行描述；上文验证数字均为历史记录。
+
+默认 8501 同进程运行 Production 与 Lab。新增 33 个 `/api/lab/*` 接口，根 `/api/*` 的 82 项冻结清单及 OpenAPI 切片保持不变。Production 和 Lab 共享内容寻址的样本／结果与采集资产，独立 Monitor、EvidenceStore、ReviewStudyStore、锁、会话及回放线程；自定义数据库自动派生同级 `<stem>-lab/lab.db`。维护写屏障按路径选实例，并在线程池中等待锁，避免等待 Lab 锁阻塞 HTTP 事件循环。Lab 不启动摄像头、合成预热或模型健康恢复，只运行显式离线回放。
+
+所有 Lab 路径均管理员专属；Fleet access 按个人角色取交集，代理同样拦截 viewer／operator。前端将五项产线导航与六项研发导航分开，使用不可变作用域客户端隔离请求、图片、下载、轮询缓存与草稿。实验基线／事件只读，编排和研究独立成页。
+
+全站删除装饰副标、说明卡、页脚口号、RuntimeBoundary、重复教学与免责声明，仅保留实际操作、数据、来源状态及异常／特殊状态提示。具体路由与使用流程见 quickstart、workflow 和 ui-design。测试脚本保留显式无头 Chromium 单进程模式供受限 runner 使用，默认使用真实多进程 Chrome。本轮在 macOS arm64／Python 3.12／真实无头 Chrome 158 下完成：后端 1080 项测试、前端 build、format:check 与 git diff --check 通过；六套隔离工作站浏览器流程（监测、采集、样本、编排、评估、上游结果）、delivery／profile／fleet 及 operations 专项全部通过（`page_errors: []`）。1440px／390px 全工作区与分区检查无文档横向溢出、面板文字内边距至少 12px，逐页审阅截图并修正侧栏工位卡片图标左对齐。仅更新 artifacts/delivery-ui 的两张监测图及来源清单，其他检查图留在独立临时目录；无真实模型、摄像头或 PLC 验收，PPT 与提交包未更新。

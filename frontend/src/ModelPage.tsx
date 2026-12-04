@@ -1,13 +1,13 @@
-import { PathBoundaryNote } from "./PathAccessContext";
+import { Cpu, Play, RefreshCw, ShieldCheck, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
-import { Panel, Badge, StatusFact } from "./components";
-import { api } from "./api";
-import { SectionTabs } from "./SectionTabs";
-import { useSessionValue } from "./useSessionValue";
-import type { State, ModelPolicy } from "./types";
-import type { Act } from "./MonitorPage";
+import { useApi } from "./ApiScope";
+import { Badge, Panel, StatusFact } from "./components";
+
 import { useAccess } from "./AccessContext";
+import type { Act } from "./MonitorPage";
+import { SectionTabs } from "./SectionTabs";
+import type { ModelPolicy, State } from "./types";
+import { useSessionValue } from "./useSessionValue";
 
 const bytes = (value?: number | null) =>
   value == null ? "待测量" : `${(value / 1024 ** 3).toFixed(2)} GiB`;
@@ -33,6 +33,8 @@ export function ModelPage({
   navigate: (route: string) => void;
   requestedSection?: string;
 }) {
+  const { api } = useApi();
+
   const m = state.model;
   const { can } = useAccess();
   const [section, setSection] = useSessionValue("models:section", "runtime");
@@ -108,17 +110,6 @@ export function ModelPage({
   const activeAsset = m.catalog.find((asset) => asset.selected);
   const filesReady =
     m.deployment?.ready && activeAsset?.file_status === "checked";
-  const nextStep = busy
-    ? "当前任务进行中；切换页面后仍可回来查看进度。"
-    : m.stale
-      ? "连接状态已过期，请核验连接后再使用模型。"
-      : m.connected
-        ? m.validation
-          ? "复核服务在线，可前往事件复核；模型回答仍需人工核验。"
-          : "服务在线，建议执行推理自检确认输出格式可用。"
-        : filesReady
-          ? "部署文件上次检查通过，下一步启动本地服务。"
-          : "先检查部署条件；文件未准备时下载模型，已有外部服务则核验连接。";
   const run = (action: string) =>
     void act(
       `/model/${action}`,
@@ -139,16 +130,8 @@ export function ModelPage({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">模型管理</div>
           <h1>本地模型</h1>
-          <p>
-            准备、运行和维护本机复核模型。模型提出原因假设，结论仍需人工核验。
-          </p>
         </div>
-        <Badge>
-          <ShieldCheck size={13} />
-          仅本机
-        </Badge>
       </div>
       <div className="model-overview" aria-label="模型状态概览">
         <StatusFact
@@ -199,8 +182,7 @@ export function ModelPage({
           observedAt={m.validation?.created}
         />
       </div>
-      <div className="notice model-guidance" role="status">
-        <span>{nextStep}</span>
+      <div className="actions model-guidance">
         {suggestedAction && (
           <button
             disabled={
@@ -349,8 +331,7 @@ export function ModelPage({
                     placeholder="留空自动发现；或填写完整绝对路径"
                   />
                 </label>
-                <PathBoundaryNote />
-                <p className="muted small">{m.runtime_plan.guidance}</p>
+
                 <pre className="model-log">
                   {m.runtime_plan.install_commands
                     .concat(
@@ -359,9 +340,7 @@ export function ModelPage({
                     .join("\n")}
                 </pre>
               </details>
-              <p className="muted small">
-                分析观测指标，不直接读取图像或控制生产设备。
-              </p>
+
               <button
                 className="primary"
                 disabled={
@@ -432,14 +411,7 @@ export function ModelPage({
                   恢复上一版本
                 </button>
               </div>
-              <p className="muted small">
-                自检确认模型能生成可解析的复核结果，不代表诊断正确率。候选失败会保留当前选择。
-              </p>
-              {dirty && (
-                <p className="muted small">
-                  候选模型可先下载准备；服务可用后点击“验证并切换候选”。连接设置变更请先保存。
-                </p>
-              )}
+
               <h3 className="control-group-title">服务管理</h3>
               <div className="model-actions">
                 <button
@@ -498,23 +470,12 @@ export function ModelPage({
                   当前有未保存的选择或连接设置；检查、启动与核验连接须先保存。已通过自检的模型请使用验证切换。
                 </p>
               )}
-              {!m.owned && (
-                <p className="muted small">
-                  重启和停止仅对工作台启动的服务开放。
-                </p>
-              )}
-              <p className="muted small">
-                外部服务仅支持连接。关闭浏览器不会停止服务；退出工作台会停止其创建的服务。
-              </p>
             </Panel>
             <details className="settings-disclosure">
               <summary>
                 运行策略与自动恢复 <span>驻留、等待时限与后台运行</span>
               </summary>
               <Panel title="运行策略">
-                <p className="muted small">
-                  已保存配置 · 应用于后续请求。修改后点击保存生效。
-                </p>
                 <label>
                   运行方案
                   <select
@@ -535,9 +496,7 @@ export function ModelPage({
                     <option value="custom">自定义</option>
                   </select>
                 </label>
-                <p className="muted small">
-                  资源优先会在回答结束后释放模型；频繁复核延长驻留以减少重新加载。均不保证推理速度或设备资源充足。
-                </p>
+
                 <label>
                   空闲驻留（分钟）
                   <input
@@ -613,11 +572,7 @@ export function ModelPage({
                 >
                   保存运行策略
                 </button>
-                <p className="muted small">
-                  自动恢复仅处理工作台创建的服务，连续三次检查失败后尝试；10
-                  分钟内最多 3
-                  次。失败复核须人工重试。浏览器关闭不等于退出工作台。
-                </p>
+
                 {m.recovery.message && (
                   <p role="status">{m.recovery.message}</p>
                 )}
@@ -631,9 +586,6 @@ export function ModelPage({
             hidden={activeSection !== "deployment"}
           >
             <Panel title="复核模型部署">
-              <p className="muted small">
-                选择准备对象，下载官方文件，再到日常运行中保存配置、启动服务并执行推理自检。
-              </p>
               <button
                 disabled={
                   !can("llm", "prepare") ||
@@ -651,13 +603,7 @@ export function ModelPage({
               >
                 下载并准备模型
               </button>
-              <p className="muted small">
-                使用固定版本官方文件，下载可续传；完成后点击启动。不会覆盖损坏的已有文件。
-              </p>
-              <p className="muted small">
-                准备对象：{name.includes("4b") ? "Spark 4B" : "Spark 1.7B"}
-                。选择候选只改变准备对象，通过推理验证才会切换当前模型。
-              </p>
+
               <div className="model-assets" aria-label="复核模型资产">
                 {m.catalog.map((asset) => (
                   <article
@@ -785,9 +731,7 @@ export function ModelPage({
                     </div>
                   ))
                 ) : (
-                  <p className="muted small">
-                    暂无维护操作。完成和失败结果将在此保留，切页不会丢失。
-                  </p>
+                  <p className="muted small">暂无维护操作。</p>
                 )}
               </details>
               <details>
@@ -832,9 +776,6 @@ export function ModelPage({
                   <pre className="model-log" aria-label="服务日志">
                     {log.text || "暂无本工作台服务日志。"}
                   </pre>
-                  <p className="muted small">
-                    日志自动轮转，最多保留约 4 MiB。
-                  </p>
                 </>
               )}
               <p>
@@ -847,9 +788,6 @@ export function ModelPage({
         </div>
         <aside className="model-device">
           <Panel title="本机设备概览" action={<Cpu size={18} />}>
-            <p className="muted small">
-              运行工作台后端的设备，由本机探测取得。
-            </p>
             <dl className="fact-list">
               <div>
                 <dt>工作台所在设备</dt>
@@ -910,15 +848,7 @@ export function ModelPage({
                     "zh-CN",
                   )
                 : "等待首次探测"}
-              {resourcesStale ? " · 已过期" : ""}。每{" "}
-              {m.health_interval_seconds}{" "}
-              秒刷新；文件完整性与推理自检仅在执行检查时更新。
-            </p>
-            <p className="muted small">
-              文件检查通过后，仍需启动服务并执行推理检查。内存数据包含设备上的其他应用。
-            </p>
-            <p className="muted small">
-              模型大小与加速内存来自服务的当前驻留报告，不代表独显型号或整机内存占用。
+              {resourcesStale ? " · 已过期" : ""}
             </p>
           </Panel>
         </aside>

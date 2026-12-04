@@ -1,15 +1,18 @@
-import { useAccess } from "./AccessContext";
-import { useEffect, useState } from "react";
-import { PathInput } from "./PathInput";
 import { Database, Download, RefreshCw } from "lucide-react";
-import { api, apiUrl } from "./api";
+import { useEffect, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+import { PathInput } from "./PathInput";
+
 import { Badge, ImageView, Panel } from "./components";
+import { InspectionInput } from "./InspectionResults";
+import type { Act } from "./MonitorPage";
 import type { DatasetManifest, DatasetSummary, State } from "./types";
 import { defectLabels } from "./types";
-import type { Act } from "./MonitorPage";
-import { InspectionInput } from "./InspectionResults";
 
 export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
+  const { api, apiUrl } = useApi();
+
   const { can, profile } = useAccess();
   const [path, setPath] = useState("");
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
@@ -92,10 +95,6 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
     <div className="dataset-panel">
       <Panel title="样本管理与回放" action={<Database size={19} />}>
         <div className="dataset-body">
-          <p className="muted small">
-            导入本机 JSON
-            清单及其目录内的图像、指定视频帧。基线与评估样本分开保存，标签不传给模型。每次回放创建独立会话。
-          </p>
           <form
             onSubmit={async (event) => {
               event.preventDefault();
@@ -165,9 +164,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
             </select>
           </label>
           {!datasets.length && (
-            <div className="empty-inline">
-              尚未导入数据集。选择本机图像清单并导入，或从采集留存发布固定数据集。
-            </div>
+            <div className="empty-inline">尚未导入数据集。</div>
           )}
           {manifest && (
             <>
@@ -181,9 +178,6 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
               <div className="dataset-heading">
                 <div>
                   <h3>{manifest.name}</h3>
-                  <p className="muted small">
-                    {manifest.description || "按清单中的顺序回放评估样本"}
-                  </p>
                 </div>
                 <button
                   className="primary"
@@ -349,9 +343,6 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                         {sample.lineage.batch_key}
                       </p>
                     )}
-                    <p className="muted small">
-                      来源和标签由导入者声明，尚未独立核验。
-                    </p>
                   </div>
                 )}
               </div>
@@ -392,7 +383,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                 >
                   回放下一帧
                 </button>
-                {profile !== "lab" && (
+                {
                   <button
                     disabled={
                       !can("monitoring", s.running ? "pause" : "start") ||
@@ -404,7 +395,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   >
                     {s.running ? "暂停回放" : "连续回放"}
                   </button>
-                )}
+                }
                 <a
                   className="button"
                   href={apiUrl("/api/replay/export")}
@@ -414,9 +405,6 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   导出回放结果
                 </a>
               </div>
-              <p className="muted small">
-                重新点击“建立回放”可从首个评估样本开始，旧会话证据保留。部分回放导出会明确记录进度。
-              </p>
             </div>
           )}
           {!!runs.length && (
@@ -449,9 +437,6 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   导出所选回放
                 </a>
               )}
-              <p className="muted small">
-                列出最近 100 个会话中的回放记录，服务重启后仍可导出。
-              </p>
             </div>
           )}
         </div>

@@ -1,6 +1,6 @@
 """Same-origin REST API and production static host. Bind to loopback, one worker."""
 
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 import sqlite3
 from urllib.parse import urlsplit
@@ -9,9 +9,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from src.api.service import Workstation
-from src.api.profiles import access_metadata, resolve_profile, resolve_database, route_available
+from src.api.profiles import access_metadata, resolve_profile, resolve_database, route_available, lab_database, lab_route_available
 from src.api.deps import path_access
 from src.api.routers import acquisition, baseline, datasets_eval, line_control, llm, maintenance, monitoring, review, vision, lab_replay
 # Preserve the existing public Command import paths while callers migrate.
@@ -38,16 +39,23 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
     database = resolve_database(database, profile)
     @asynccontextmanager
     async def lifespan(app):
-        station = Workstation(database, station_id=remote.station_id if remote else 'local', profile=profile)
-        app.state.station = station
-        app.state.path_access = PathAccess(remote is not None, station.monitor.store.path)
-        if remote:
-            station.models.executable_guard = app.state.path_access.executable
-        station.start()
-        try:
+        with ExitStack() as resources:
+            station = Workstation(database, station_id=remote.station_id if remote else 'local', profile=profile)
+            resources.callback(station.close)
+            app.state.station = station
+            lab = (station if profile == 'lab' else
+                   Workstation(lab_database(database), station_id=remote.station_id if remote else 'local',
+                               profile='lab', shared_assets=station))
+            if lab is not station:
+                resources.callback(lab.close)
+            app.state.lab = lab
+            app.state.path_access = PathAccess(remote is not None, station.monitor.store.path)
+            if remote:
+                station.models.executable_guard = app.state.path_access.executable
+            station.start()
+            if lab is not station:
+                lab.start()
             yield
-        finally:
-            station.close()
 
     app = FastAPI(title="Spark Guard Local API", version="0.3.0", lifespan=lifespan)
     app.state.remote = remote
@@ -67,17 +75,25 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
             if urlsplit(origin).netloc != request.headers.get("host"):
                 return JSONResponse({"detail": "Cross-origin writes are not permitted"}, status_code=403)
-        s = getattr(request.app.state, 'station', None)
+        s = getattr(request.app.state, 'lab' if request.url.path.startswith('/api/lab/') else 'station', None)
         write = request.method not in ('GET', 'HEAD', 'OPTIONS') and request.url.path.startswith('/api/')
         if write and s:
-            with s.lock:
-                if s.maintenance_busy: return JSONResponse({'detail': '存储维护进行中，请等待完成后再操作'}, status_code=409)
-                s.write_requests += 1
+            def begin_write():
+                with s.lock:
+                    if s.maintenance_busy:
+                        return False
+                    s.write_requests += 1
+                    return True
+            if not await run_in_threadpool(begin_write):
+                return JSONResponse({'detail': '存储维护进行中，请等待完成后再操作'}, status_code=409)
         try:
             response = await call_next(request)
         finally:
             if write and s:
-                with s.lock: s.write_requests -= 1
+                def end_write():
+                    with s.lock:
+                        s.write_requests -= 1
+                await run_in_threadpool(end_write)
         if request.url.path.startswith("/api"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -110,6 +126,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
             methods = {method for method in route.methods if route_available(profile, name, method, route.path)}
             if methods:
                 app.add_api_route(route.path, route.endpoint, methods=methods, name=route.name)
+            lab_methods = {method for method in route.methods if lab_route_available(name, method, route.path)}
+            if lab_methods:
+                app.add_api_route('/api/lab/' + route.path.removeprefix('/api/'), route.endpoint,
+                                  methods=lab_methods, name='lab_' + route.name)
 
     if serve_frontend and (ROOT / "frontend/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "frontend/dist", html=True), name="frontend")

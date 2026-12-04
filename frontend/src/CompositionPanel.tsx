@@ -1,9 +1,9 @@
-import { useAccess } from "./AccessContext";
-import { useEffect, useRef, useState } from "react";
 import { Layers, Trash2 } from "lucide-react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+
 import { Badge, ImageView, Panel } from "./components";
-import { defectLabels } from "./types";
 import type {
   CaptureBatch,
   CaptureBatchSummary,
@@ -12,6 +12,7 @@ import type {
   DatasetSummary,
   State,
 } from "./types";
+import { defectLabels } from "./types";
 
 type Selection = {
   kind: "capture" | "dataset";
@@ -37,6 +38,8 @@ type Preflight = {
 };
 
 export function CompositionPanel({ state: s }: { state: State }) {
+  const { api } = useApi();
+
   const { can } = useAccess();
   const [kind, setKind] = useState<Selection["kind"]>("capture");
   const [catalog, setCatalog] = useState<
@@ -152,9 +155,6 @@ export function CompositionPanel({ state: s }: { state: State }) {
     <div className="composition-panel">
       <Panel title="跨批次数据集编排" action={<Layers size={19} />}>
         <div className="acquisition-body">
-          <p className="muted small">
-            从采集批次或已导入数据集选择参考与评估样本，保留原样本身份、标签和来源。发布前检查批次交叉与重复像素；检查通过不等于完成盲测。
-          </p>
           {error && (
             <div className="notice danger" role="alert">
               {error}
@@ -412,9 +412,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
                       {warning}
                     </p>
                   ))}
-                  <p className="muted small">
-                    数据检查完成 ；发布时重新校验源记录与像素。
-                  </p>
+
                   <button
                     disabled={
                       !can("datasets_eval", "composition_publish") || busy
@@ -440,9 +438,6 @@ export function CompositionPanel({ state: s }: { state: State }) {
               )}
             </div>
           </div>
-          <p className="muted small">
-            选择只保留在当前页面；发布生成固定版本，不修改来源草稿、已有数据集或工作站会话。来源标签有变化时须刷新并重新检查。仅有导入批次名称时仍属于来源声明。
-          </p>
         </div>
       </Panel>
     </div>

@@ -145,6 +145,7 @@ export interface ModelPolicy {
   auto_restart: boolean;
 }
 export interface State {
+  capabilities?: import("./AccessContext").Access["capabilities"];
   line_control?: {
     adapter: "simulator";
     simulation: {

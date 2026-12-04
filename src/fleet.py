@@ -225,9 +225,11 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
                          for module in (monitoring, baseline, line_control, llm, vision, maintenance, acquisition, datasets_eval, review, lab_replay)
                          for route in module.router.routes]
             grants = capabilities(data['profile'], actor['role'], inventory)
-            data['capabilities'] = {group: {action: bool(allowed and grants.get(group, {}).get(action, False))
-                                           for action, allowed in actions.items()}
-                                    for group, actions in data.get('capabilities', {}).items()}
+            data['capabilities'] = {
+                group: (bool(actions and actor['role'] == 'admin') if group == 'lab' else
+                        {action: bool(allowed and grants.get(group, {}).get(action, False))
+                         for action, allowed in actions.items()})
+                for group, actions in data.get('capabilities', {}).items()}
             data['paths']['browse'] = data['paths']['import'] = actor['role'] == 'admin'
             return data
         if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):

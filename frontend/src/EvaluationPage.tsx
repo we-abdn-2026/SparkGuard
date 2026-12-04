@@ -1,17 +1,17 @@
+import { BarChart3, Download, GitCompareArrows, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Download, RefreshCw, GitCompareArrows, BarChart3 } from "lucide-react";
-import { api, download } from "./api";
+import { download } from "./api";
+import { useApi } from "./ApiScope";
 import { Badge, ImageView, Panel } from "./components";
-import { AlignmentEvidence } from "./InspectionResults";
-import { ReviewStudyPanel } from "./ReviewStudyPanel";
-import type { InspectionSource, State } from "./types";
-import { defectLabels, driftLabels, inspectionStatuses } from "./types";
-import { cohortLabels } from "./evaluationTypes";
 import type {
-  EvaluationReport,
   ComparisonReport,
+  EvaluationReport,
   EvaluationSample,
 } from "./evaluationTypes";
+import { cohortLabels } from "./evaluationTypes";
+import { AlignmentEvidence } from "./InspectionResults";
+import type { InspectionSource, State } from "./types";
+import { defectLabels, driftLabels, inspectionStatuses } from "./types";
 
 interface Run {
   session: string;
@@ -46,6 +46,8 @@ const verdict = (
       : inspectionStatuses[status];
 
 export function EvaluationPage({ state: s }: { state: State }) {
+  const { api } = useApi();
+
   const [runs, setRuns] = useState<Run[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [session, setSession] = useState(s.replay ? s.session : "");
@@ -151,6 +153,13 @@ export function EvaluationPage({ state: s }: { state: State }) {
     (r) =>
       !changesOnly || r.status_changed || r.verdict_changed || r.rule_changed,
   );
+  const warnings =
+    report?.warnings.filter(
+      (text) =>
+        !text.startsWith("标签为导入者声明") &&
+        !text.startsWith("参考残差为演示代理") &&
+        !text.startsWith("检测结果为合成夹具"),
+    ) ?? [];
   const summary = report?.summary;
   const metrics = summary?.inspection;
   const rule = summary?.rule;
@@ -159,7 +168,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
       <div className="page-heading">
         <div>
           <h1>回放评估</h1>
-          <p>核对标签、覆盖率与版本差异，让结果可复查。</p>
         </div>
         <button onClick={() => setRevision((r) => r + 1)} disabled={loading}>
           <RefreshCw size={15} />
@@ -183,9 +191,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
               ))}
             </select>
           </label>
-          <p className="muted small">
-            报告使用已保存的回放测量。新采样后点击“刷新报告”；标签来自导入者声明，匹配率仅描述当前样本。
-          </p>
+
           {error && (
             <div role="alert" className="notice danger">
               报告读取失败：{error}
@@ -194,11 +200,8 @@ export function EvaluationPage({ state: s }: { state: State }) {
           {loading && <p role="status">正在读取回放证据…</p>}
           {!runs.length && !error && (
             <div className="empty-state">
-              <p>
-                暂无回放会话。先在“采集与维护 →
-                样本与回放”导入数据集并建立回放。
-              </p>
-              <a className="button" href="#settings/data">
+              <p>暂无回放会话。</p>
+              <a className="button" href="#lab/datasets">
                 进入样本管理
               </a>
             </div>
@@ -238,9 +241,13 @@ export function EvaluationPage({ state: s }: { state: State }) {
                     ` · 结果版本 ${report.inspection_source.result_id.slice(0, 12)}`}
                 </p>
               </details>
-              <details className="evaluation-warnings" open>
-                <summary>数据与评估边界</summary>
-                {report.warnings.map((text) => (
+              <details
+                className="evaluation-warnings"
+                open
+                hidden={!warnings.length}
+              >
+                <summary>数据告警</summary>
+                {warnings.map((text) => (
                   <p key={text}>{text}</p>
                 ))}
               </details>
@@ -323,12 +330,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         </div>
                       ))}
                     </dl>
-                    <p className="muted small">
-                      仅计算 {metrics.assessed} 个有缺陷标签且检测成功的样本；
-                      {metrics.unavailable_labeled} 个不可用、
-                      {metrics.not_run_labeled}{" "}
-                      个未运行，分别保留。分母为零显示“—”。
-                    </p>
                   </>
                 )}
               </div>
@@ -374,11 +375,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
                     </tbody>
                   </table>
                 </div>
-                <p className="muted small">
-                  标签匹配率 {percent(rule.label_agreement)} · 已分类{" "}
-                  {rule.assessed}/{rule.labeled}
-                  。“证据不足”计入覆盖率分母，排除在已分类匹配率之外；预热期间的稳定观测也记为证据不足。
-                </p>
               </div>
             </Panel>
           </div>
@@ -603,9 +599,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
                       </div>
                     </dl>
                     <AlignmentEvidence alignment={sample.alignment} />
-                    <p className="muted small">
-                      预测与独立标签分别显示；检测分数不表示合格概率。
-                    </p>
                   </div>
                 )}
               </div>
@@ -630,10 +623,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                     ))}
                 </select>
               </label>
-              <p className="muted small">
-                A 为当前评估会话，B
-                为对比会话。数据集、基线、顺序、阈值和测量实现须一致；检测器与结果版本可不同。分数语义可能不同，不比较分数高低。
-              </p>
+
               {compareError && (
                 <div role="alert" className="notice danger">
                   对比读取失败：{compareError}
@@ -802,9 +792,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
                           </button>
                         </div>
                       </div>
-                      <p className="muted small">
-                        差异只描述已配对样本，不代表统计显著性或模型收益。模型复核质量需要另行盲测。
-                      </p>
                     </>
                   )}
                 </>
@@ -813,12 +800,6 @@ export function EvaluationPage({ state: s }: { state: State }) {
           </Panel>
         </>
       )}
-      <details className="settings-disclosure">
-        <summary>
-          复核实验与人工评分 <span>导入已有研究报告，独立核对模型复核结果</span>
-        </summary>
-        <ReviewStudyPanel />
-      </details>
     </>
   );
 }

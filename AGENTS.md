@@ -18,6 +18,7 @@
 - 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。模拟故障独立线程等待、不持采集锁，关闭保存未知；命令历史按索引游标分页，人工确认不改写原反馈或发送新命令。
 - 远程账号与审计：`src/remote_identity.py`、`src/remote_access.py`、`frontend/src/RemoteAdminPanel.tsx`；个人角色由后端逐请求授权，账号变更撤销会话，服务密钥与浏览器账号隔离；先写审计再执行，不保存请求正文，HTTP 接受不冒充异步终态，未知结果不自动重发。
 - 多工位与远程：`src/fleet.py`、`src/remote_access.py`、`frontend/src/WorkspaceEntry.tsx`、`scripts/serve_remote.py`、`docs/remote-workstations.md`；每工位独立证据／模型，身份核对先于执行，写操作不自动重试，浏览器草稿按工位隔离。
+- 单端口双工作区：`src/api/app.py`、`src/api/profiles.py`、`frontend/src/ApiScope.tsx`、`docs/quickstart.md`；默认 8501，生产 `/api/*` 保留冻结契约，管理员专用 `/api/lab/*` 选择独立 Lab 引擎与数据库／锁，资产库共享，回放／基线／事件／评估／研究隔离；实验基线与事件只读。UI 使用五项产线导航和六项研发导航，删除重复说明；动态错误与证据不足保留。
 - 前端与 API：`frontend/src/`、`src/api/`；启动入口 `run.py`。
 - 安装与后台生命周期：`scripts/prepare_workstation.py`、`scripts/workstation.py`、`src/app_runtime.py`、`docs/quickstart.md`；实时认证控制器授予进程权限，历史 PID 不可接管，受管入口遇端口占用失败。
 - 操作引导与当前界面证据：`src/workflow.py`、`frontend/src/WorkflowGuide.tsx`、`docs/workflow.md`、`scripts/test_delivery_ui.py`；引导只读派生，不触发采样或推理；仅保留监测工作台桌面／窄屏图，清单保留前端输入、采集版本和来源，历史截图不代表当前界面。

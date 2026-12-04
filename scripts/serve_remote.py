@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
     profile = resolve_profile(args.profile or os.environ.get('SPARK_PROFILE') or ('edge' if args.mode == 'edge' else 'workstation'))
     if args.mode == 'fleet' and profile != 'workstation': parser.error('Fleet 使用独立应用，不接受 Edge/Lab profile')
-    args.port = args.port if args.port is not None else default_port(profile)
+    args.port = args.port if args.port is not None else default_port()
     if not 1 <= args.port <= 65535:
         parser.error('端口必须在 1–65535 范围内')
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,47}', args.station_id):

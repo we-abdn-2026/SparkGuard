@@ -12,7 +12,8 @@ from src.remote_access import RemoteAccess
 
 
 def station(request: Request) -> Workstation:
-    return request.app.state.station
+    return (request.app.state.lab if request.url.path.startswith('/api/lab/')
+            else request.app.state.station)
 
 
 def path_access(request: Request) -> PathAccess:

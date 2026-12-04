@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -13,15 +15,14 @@ ROOT=Path(__file__).resolve().parents[1]
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url',default='http://127.0.0.1:8501')
-    parser.add_argument('--channel',default='chrome')
+    parser.add_argument('--channel',choices=BROWSERS,default='chrome')
     parser.add_argument('--output',type=Path,default=ROOT/'artifacts/ui-composition')
     args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(channel=None if args.channel=='chromium' else args.channel,headless=True)
+        browser=launch_browser(pw, args.channel)
         page=browser.new_page(viewport={'width':1440,'height':1100})
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(args.url+'/#settings')
-        page.get_by_role('tab', name='样本与回放', exact=True).click()
+        page.goto(args.url+'/#monitor')
         assert page.request.get(args.url+'/api/state').json()['source']=='synthetic','Use a dedicated synthetic workstation'
         assert page.request.post(args.url+'/api/capture',data={'action':'pause'}).ok
         sources=[]
@@ -37,7 +38,7 @@ def main():
                 assert response.ok
                 records.append(response.json())
             sources.append({'id':batch['id'],'samples':records})
-        page.locator('.data-workspace > details > summary').click()
+        page.goto(args.url+'/#lab/composition')
         panel=page.locator('.composition-panel')
         expect(panel.get_by_role('heading',name='跨批次数据集编排',exact=True)).to_be_visible()
         panel.get_by_label('编排数据集名称',exact=True).fill('跨批次合成验收')
@@ -59,17 +60,17 @@ def main():
         expect(panel.get_by_role('button',name='发布编排数据集',exact=True)).to_be_visible()
         # A second tab changes the draft after preflight. Publish must reject it even before UI polls.
         record=sources[1]['samples'][-1]
-        page.route('**/api/state',lambda route:route.abort())
-        with page.expect_response('**/api/composition/publish') as publication:
+        page.route('**/api/lab/state',lambda route:route.abort())
+        with page.expect_response('**/api/lab/composition/publish') as publication:
             assert page.request.patch(args.url+f'/api/acquisition/batches/{sources[1]["id"]}/samples/{record["id"]}',data={
                 'split':'evaluation','label':{'defect':'normal','cause':'none','note':'UI_LABEL_WITHHELD'}}).ok
             # Use a deliberately stale checked payload, exercising the real endpoint and browser error state.
             panel.get_by_role('button',name='发布编排数据集',exact=True).click()
         assert publication.value.status==409
         expect(panel.get_by_role('alert')).to_contain_text('请重新执行发布前检查')
-        page.unroute('**/api/state')
+        page.unroute('**/api/lab/state')
         panel.get_by_role('button',name='检查编排',exact=True).click()
-        with page.expect_response('**/api/composition/publish') as publication:
+        with page.expect_response('**/api/lab/composition/publish') as publication:
             panel.get_by_role('button',name='发布编排数据集',exact=True).click()
         assert publication.value.ok
         dataset_id=publication.value.json()['id']
@@ -88,9 +89,9 @@ def main():
         expect(panel.get_by_test_id('composition-counts')).to_contain_text('共 10/500')
         expect(panel.get_by_role('button',name='检查编排',exact=True)).to_be_disabled()
         page.screenshot(path=str(args.output/'mobile.png'),full_page=True)
-        assert page.request.post(args.url+'/api/replay',data={'dataset_id':dataset_id}).ok
-        assert page.request.post(args.url+'/api/capture',data={'action':'sample'}).ok
-        exported=page.request.get(args.url+'/api/replay/export').json()
+        assert page.request.post(args.url+'/api/lab/replay',data={'dataset_id':dataset_id}).ok
+        assert page.request.post(args.url+'/api/lab/capture',data={'action':'sample'}).ok
+        exported=page.request.get(args.url+'/api/lab/replay/export').json()
         assert exported['results'][0]['sample']['label']['note']=='UI_LABEL_WITHHELD'
         assert page.request.get(args.url+'/api/datasets/'+dataset_id).json()==manifest
         assert not errors,errors

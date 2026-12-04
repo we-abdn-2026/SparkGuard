@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 from create_demo_dataset import create_demo
@@ -17,30 +19,30 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='http://127.0.0.1:8501')
-    parser.add_argument('--channel', default='chrome')
+    parser.add_argument('--channel', choices=BROWSERS, default='chrome')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-evaluation')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='spark-evaluation-') as temporary, sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=None if args.channel == 'chromium' else args.channel, headless=True)
+        browser = launch_browser(pw, args.channel)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(args.url + '/#evaluation')
+        page.goto(args.url + '/#lab/evaluation')
         expect(page.get_by_role('heading', name='回放评估', exact=True)).to_be_visible()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
-        if not page.request.get(args.url + '/api/replays').json():
-            expect(page.get_by_text('暂无回放会话。先在“采集与维护 → 样本与回放”导入数据集并建立回放。', exact=True)).to_be_visible()
+        if not page.request.get(args.url + '/api/lab/replays').json():
+            expect(page.get_by_text('暂无回放会话。', exact=True)).to_be_visible()
 
         def post(endpoint, body):
-            response = page.request.post(args.url + '/api' + endpoint, data=body)
+            response = page.request.post(args.url + '/api/lab' + endpoint, data=body)
             assert response.ok, response.text()
             return response.json()
 
         def prepare(dataset_id, result_id, count):
             post('/replay', {'dataset_id': dataset_id, 'result_id': result_id})
             for _ in range(count): post('/capture', {'action': 'sample'})
-            return page.request.get(args.url + '/api/state').json()['session']
+            return page.request.get(args.url + '/api/lab/state').json()['session']
 
         def screenshot(name):
             page.evaluate('window.scrollTo(0, 0)')
@@ -53,7 +55,7 @@ def main():
             sample['label']['note'] = 'Scripted UI fixture only; arbitrary labels, no independently observed defect'
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False))
         dataset_id = post('/datasets/import', {'path': str(manifest_path)})['id']
-        dataset = page.request.get(args.url + f'/api/datasets/{dataset_id}').json()
+        dataset = page.request.get(args.url + f'/api/lab/datasets/{dataset_id}').json()
         result_path = create_results(dataset, Path(temporary) / 'a.json')
         a_id = post('/inspection-results/import', {'path': str(result_path)})['id']
         left = prepare(dataset_id, a_id, 30)
@@ -132,7 +134,7 @@ def main():
         page.get_by_role('button', name='sample-014', exact=True).click()
         expect(page.locator('.evaluation-samples .fact-list')).to_contain_text('未运行')
         # Failed evidence requests must remove the previous report and recover after refresh.
-        pattern = '**/api/sessions/' + partial + '/evaluation'
+        pattern = '**/api/lab/sessions/' + partial + '/evaluation'
         page.route(pattern, lambda route: route.fulfill(status=400, content_type='application/json', body='{"detail":"Fixture read failure"}'))
         page.get_by_role('button', name='刷新报告', exact=True).click()
         expect(page.get_by_role('alert').filter(has_text='Fixture read failure')).to_be_visible()
@@ -148,8 +150,7 @@ def main():
                              'sample filters and preview', 'snapshot JSON downloads', 'paired versions and status recovery',
                              'partial and incompatible runs', 'read failure and recovery', '390px layout'], 'console_errors': errors}
         (args.output / 'report.json').write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding='utf-8')
-        post('/source', {'mode': 'synthetic'})
-        post('/baseline', {'count': 20})
+        assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic'
         browser.close()
         print(json.dumps(checks, ensure_ascii=False))
 

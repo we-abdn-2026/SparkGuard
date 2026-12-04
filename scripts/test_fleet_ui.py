@@ -12,6 +12,8 @@ import time
 import platform
 
 import httpx
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import sync_playwright, expect
 
 from test_delivery_ui import assert_panel_text_insets
@@ -28,7 +30,7 @@ def port():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--browser', choices=['chrome', 'chromium', 'firefox'], default='chrome')
+    parser.add_argument('--browser', choices=BROWSERS, default='chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     processes = []
@@ -87,8 +89,7 @@ def main():
             (imports/filename).write_bytes(b'Path browser fixture; never opened as video')
             (imports/'outside-link').symlink_to(root, target_is_directory=True)
             with sync_playwright() as pw:
-                browser = (pw.firefox.launch(headless=True) if args.browser == 'firefox' else
-                           pw.chromium.launch(channel='chrome' if args.browser == 'chrome' else None, headless=True))
+                browser = launch_browser(pw, args.browser)
                 page = browser.new_page(viewport={'width':1440,'height':1000})
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 url=urls['gateway']
@@ -107,7 +108,6 @@ def main():
                     target.goto(base+'/#settings/capture')
                     target.get_by_label('采集源',exact=True).select_option('video')
                     field = target.locator('.path-input').filter(has=target.get_by_label('本地视频路径',exact=True))
-                    expect(field.locator('.path-boundary')).to_contain_text(str(imports))
                     target.get_by_label('本地视频路径',exact=True).fill('/etc/outside.mp4')
                     expect(field.get_by_role('alert')).to_contain_text('超出受管')
                     for width,label in ((1440,'desktop'),(390,'mobile')):
@@ -128,14 +128,26 @@ def main():
                     target.get_by_label('采集源',exact=True).select_option('synthetic')
                     target.set_viewport_size({'width':1440,'height':1000})
 
+                assert page.request.get(url+'/stations/a/api/access').json()['capabilities']['lab']
+                production = page.request.get(url+'/stations/a/api/state').json()
+                page.goto(url+'/stations/a/#lab/datasets')
+                expect(page.get_by_role('heading',name='样本与回放',exact=True)).to_be_visible()
+                lab_state = page.request.get(url+'/stations/a/api/lab/state')
+                assert lab_state.ok and lab_state.json()['source'] == 'offline'
+                assert page.request.get(url+'/stations/a/api/lab/datasets').ok
+                assert page.request.get(url+'/stations/a/api/state').json()['session'] == production['session']
+                checks.append('Fleet admin Lab namespace forwards to the isolated engine; access capabilities reflect the personal role')
                 check_path_browser(page,url+'/stations/a','fleet')
-                direct_context = browser.new_context()
+                direct_browser = launch_browser(pw, args.browser)
+                direct_context = direct_browser.new_context()
                 direct = direct_context.new_page()
                 direct.on('pageerror',lambda error:errors.append(str(error)))
                 assert direct.request.post(urls['a']+'/api/access/login',data={'key':keys['a']}).ok
                 check_path_browser(direct,urls['a'],'edge')
                 direct_context.close()
-                account_context = browser.new_context()
+                direct_browser.close()
+                account_browser = launch_browser(pw, args.browser)
+                account_context = account_browser.new_context()
                 account = account_context.new_page()
                 account.on('pageerror',lambda error:errors.append(str(error)))
                 account.goto(urls['b'])
@@ -145,7 +157,7 @@ def main():
                 expect(account.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     account.set_viewport_size({'width':width,'height':1000})
-                    for section in ('guide','capture','vision','data','maintenance'):
+                    for section in ('guide','capture','vision','maintenance'):
                         account.goto(urls['b']+'/#settings/'+section)
                         admin_panel = account.get_by_role('heading',name='账号与操作记录',exact=True)
                         diagnostics = account.get_by_role('heading',name='环境与部署帮助',exact=True)
@@ -160,6 +172,7 @@ def main():
                         assert account.evaluate('document.documentElement.scrollWidth <= innerWidth')
                         capture(account,path=str(args.output/f'account-edge-{section}-{label}.png'),full_page=True)
                 account_context.close()
+                account_browser.close()
                 checks.append('Independent edge personal admin: account audit and workstation diagnostics appear only in settings/maintenance at 1440/390px')
                 checks.append('Edge and Fleet path boundaries, escape feedback, root navigation lock and hidden symlinks at desktop/mobile widths; no video capture')
                 page.goto(url)
@@ -414,16 +427,12 @@ def main():
                 expect(page.get_by_role('tab',name='采集准备',exact=True)).to_have_attribute('aria-selected','true')
                 expect(page.get_by_role('button',name='采集预览帧',exact=True)).to_be_disabled()
                 expect(page.get_by_label('新批次名称',exact=True)).to_be_disabled()
-                page.get_by_role('tab',name='样本与回放',exact=True).click()
-                expect(page.get_by_label('已导入数据集',exact=True)).to_be_enabled()
-                page.goto(url+'/stations/b/#settings/data')
-                expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
-                expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
-                expect(page.locator('.path-boundary').first).to_contain_text('当前账号无权浏览目录或导入主机文件')
-                for width,label in ((1440,'desktop'),(390,'mobile')):
-                    page.set_viewport_size({'width':width,'height':1000})
-                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                    capture(page,path=str(args.output/f'paths-viewer-disabled-{label}.png'),full_page=True)
+                page.goto(url+'/stations/b/#lab/datasets')
+                expect(page).to_have_url(url+'/stations/b/#monitor')
+                expect(page.get_by_role('button',name='研发实验台',exact=True)).to_have_count(0)
+                assert not page.request.get(url+'/stations/b/api/access').json()['capabilities']['lab']
+                assert page.request.get(url+'/stations/b/api/lab/state').status == 403
+                assert page.request.post(url+'/stations/b/api/lab/replay',data={}).status == 403
                 page.goto(url)
                 page.get_by_role('button',name='退出登录',exact=True).click()
                 expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
@@ -464,17 +473,15 @@ def main():
                 expect(page.get_by_role('button',name='下载工作空间备份',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='刷新存储概况',exact=True)).to_be_enabled()
                 checks.append('Viewer/operator can navigate all sections; model and maintenance writes denied; operator guide, preview, batch creation, pixel retention and annotation work')
-                page.goto(url+'/stations/b/#settings/data')
-                expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
-                expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
-                expect(page.locator('.path-boundary').first).to_contain_text('当前账号无权浏览目录或导入主机文件')
-                for width,label in ((1440,'desktop'),(390,'mobile')):
-                    page.set_viewport_size({'width':width,'height':1000})
-                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                    capture(page,path=str(args.output/f'paths-operator-disabled-{label}.png'),full_page=True)
+                page.goto(url+'/stations/b/#lab/composition')
+                expect(page).to_have_url(url+'/stations/b/#monitor')
+                expect(page.get_by_role('button',name='研发实验台',exact=True)).to_have_count(0)
+                assert not page.request.get(url+'/stations/b/api/access').json()['capabilities']['lab']
+                assert page.request.get(url+'/stations/b/api/lab/datasets').status == 403
                 page.goto(url)
                 page.get_by_role('button',name='退出登录',exact=True).click()
                 checks.append('Personal admin login, account creation and paginated audit UI; viewer has no management actions and HTTP mutations are denied')
+                expect(page.get_by_role('heading',name='连接工作空间',exact=True)).to_be_visible()
                 assert page.request.get(url+'/stations/b/api/state').status==401
                 checks.append('Edge offline preserves unknown state, other edge remains available; export belongs to selected edge; logout revokes browser session')
                 assert not errors,errors

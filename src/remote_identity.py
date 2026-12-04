@@ -115,6 +115,8 @@ class IdentityStore:
 
 def permitted(role, method, path):
     route = '/api/' + path.split('/api/', 1)[1] if '/api/' in path else path
+    if route == '/api/lab' or route.startswith('/api/lab/'):
+        return role == 'admin'
     if route in ('/api/access', '/api/access/login', '/api/access/logout'):
         return True
     if role == 'admin':

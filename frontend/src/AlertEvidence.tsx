@@ -1,6 +1,6 @@
 import { Badge, Panel } from "./components";
-import { alertStateLabels, driftLabels, inspectionStatuses } from "./types";
 import type { Alert } from "./types";
+import { alertStateLabels, driftLabels, inspectionStatuses } from "./types";
 
 export function AlertEvidence({
   alert,
@@ -55,11 +55,6 @@ export function AlertEvidence({
             .join("")}
         </p>
       )}
-      <p className="muted small">
-        首次异常立即留存；同一周期只建立一条自动事件。完整检测窗口内连续{" "}
-        {alert.recovery_samples}{" "}
-        帧无规则异常才确认恢复。采集失败、检测不可用与预热均不能计入恢复；规则恢复不代表产品合格。
-      </p>
     </Panel>
   );
 }

@@ -1,10 +1,7 @@
 import { useEffect, useState } from "react";
-import {
-  PathBoundaryNote,
-  usePathAccess,
-  withinPathBoundary,
-} from "./PathAccessContext";
-import { api } from "./api";
+import { useApi } from "./ApiScope";
+import { usePathAccess, withinPathBoundary } from "./PathAccessContext";
+
 import { useSessionValue } from "./useSessionValue";
 
 interface Listing {
@@ -28,6 +25,8 @@ export function PathInput({
   disabled?: boolean;
   placeholder?: string;
 }) {
+  const { api } = useApi();
+
   const paths = usePathAccess();
   const canBrowse = !!paths?.browse && !disabled;
   const canImport = !!paths?.import && !disabled;
@@ -84,10 +83,9 @@ export function PathInput({
           onChange={(e) => onChange(e.target.value)}
         />
       </label>
-      <PathBoundaryNote />
       {outside && (
         <p className="notice danger path-boundary" role="alert">
-          路径超出受管导入目录，请先将文件复制到上述目录。
+          路径超出受管导入目录。
         </p>
       )}
       <button
@@ -118,11 +116,6 @@ export function PathInput({
       )}
       {open && canBrowse && (
         <div className="path-browser" aria-label={`${label}路径选择`}>
-          <p className="muted small">
-            {paths?.scope === "managed_imports"
-              ? "仅列出受管目录内的非链接文件；最近记录不代表导入成功。"
-              : "选择后端电脑上的路径；最近记录不代表导入成功。"}
-          </p>
           {loading && <p role="status">正在读取目录…</p>}
           {error && (
             <p role="alert" className="notice danger">

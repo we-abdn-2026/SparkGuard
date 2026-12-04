@@ -24,7 +24,7 @@ python scripts/workstation.py restart
 python scripts/workstation.py stop
 ```
 
-默认地址 `http://127.0.0.1:8501`。此入口端口占用时明确失败，不顺延；同参数重复启动返回当前受管实例。控制器持有实际子进程，认证状态与实例身份均核验；停止通过私有本机请求触发正常退出，清理应用自建模型。历史 PID、过期文件及未知服务不能用于接管。意外退出记录保留，控制器离线不计运行。
+默认地址 `http://127.0.0.1:8501`。前台和受管入口端口占用时均明确失败，不顺延；同参数重复启动返回当前受管实例。控制器持有实际子进程，认证状态与实例身份均核验；停止通过私有本机请求触发正常退出，清理应用自建模型。历史 PID、过期文件及未知服务不能用于接管。意外退出记录保留，控制器离线不计运行。
 
 Windows `scripts/start_app.ps1` 调用同一管理入口。关闭终端或浏览器不停止后台采集；先在页面暂停，或执行 `stop`。日志有界轮转；`runtime/workstation-<端口>.json` 含控制器凭据，不应分享。
 
@@ -38,31 +38,33 @@ python scripts/workstation.py start --port 8505 --database data/demo/evidence.db
 
 数据库、样本、视觉资产及模型配置随目录隔离；官方语言模型权重和运行时缓存仍属于设备资源。演示不要启用模型自动启动，也不要同时争用日常 11435 服务。停止或重启该实例时保留 `--port 8505`，未指定数据库将继续使用已保存路径。相同端口传入不同数据库会被拒绝。
 
-## Edge 与独立 Lab
+## 单端口双工作区
 
-无参数启动继续使用兼容全量工作台 `workstation`（8501，`data/db/drift_monitor.db`）。产品档案由后端选择，浏览器不能通过地址参数、请求头或 API 切换。
+日常入口统一为 `http://127.0.0.1:8501`。管理员在顶栏切换“产线监测”和“研发实验台”，无需启动另一个服务。`run.py`、`workstation.py` 与 `serve_remote.py` 的工位端口默认均为 8501；显式 `--port` 仅用于另一个独立工位或隔离演示。
+
+| 所有权 | 产线监测 | 研发实验台 |
+| --- | --- | --- |
+| API | 原 `/api/*`，保留既有 82 个端点 | `/api/lab/*` |
+| 默认证据数据库 | `data/db/drift_monitor.db` | `data/lab/lab.db` |
+| 会话、基线、事件、评估、复核研究 | 生产实例持有 | 独立 Lab 实例持有 |
+| 采集 | 实时或合成演示 | 仅固定数据集回放 |
+| 样本资产 | DatasetStore、ResultStore、AcquisitionStore 由两个实例共享 | 生产留存发布后直接可用 |
+
+传入 `--database /path/evidence.db` 时，Lab 自动使用 `/path/evidence-lab/lab.db`，不会在生产目录打开第二个证据库。`.spark-profile.json` 校验生产／Lab 目录归属，禁止通过软链、硬链接或修改路径混用数据库；不删除标记来切换用途。现有证据不迁移、不重写。
+
+Lab 启动不打开摄像头、合成源或模型健康恢复，不生成预热帧与基线。导入后用 `POST /api/lab/replay` 建立固定回放，`POST /api/lab/replay/step` 单步推进，或通过 `/api/lab/capture` 的 `start`／`pause` 连续回放与暂停。独立线程和锁不会占用产线采集锁。两侧维护屏障也分别生效。实验基线和实验事件只读，不能发起现场模型复核或人工改写。
+
+远程工位例如：
 
 ```sh
-python scripts/workstation.py start --profile edge
-python scripts/workstation.py start --profile lab
-python scripts/workstation.py status --profile lab
-python scripts/workstation.py stop --profile lab
+python scripts/workstation.py start --mode edge --origin http://127.0.0.1:8501 --token-file /path/to/key
+# 前台运行时使用下列入口，二选一
+python scripts/serve_remote.py edge --origin http://127.0.0.1:8501 --token-file /path/to/key
 ```
 
-Lab 默认地址 `http://127.0.0.1:8502`，独立数据库 `data/lab/lab.db`；可用 `--port`／`--database` 指定另一新目录。Lab 不打开相机或合成源，不自动写基线或 12 帧演示数据，不启动连续采样和模型自动健康／恢复线程。未导入数据时证据会话为空。固定回放先调用 `POST /api/replay` 选择数据集，再逐次调用 `POST /api/replay/step` 执行一帧；随后使用既有导出、评估和比较入口。Lab 没有 `/api/capture`、源切换、扰动与模拟停线路由。前端按档案和动作能力展示将在 Slice 11 接入；本切片现有全量界面可能仍显示已卸载的操作，以后端 `/api/access` 的 `profile` 和 `capabilities` 为准。
+本机管理员与远程管理员的 `/api/access` 返回 `capabilities.lab: true`。viewer／operator 不显示实验台入口，直接访问任何 `/api/lab/*` 都返回 403。Fleet 的 `/stations/<id>/api/access` 将边缘能力与个人角色取交集，代理 Lab 请求同样拒绝非管理员。远程导入仍受对应工位的 `imports/` 白名单限制。Fleet 是集中管理应用，工位内的两个工作区共享一个工位端口。
 
-运行目录的 `.spark-profile.json` 绑定 Lab 或产线域，不删除标记来切换用途。Edge／Workstation 与 Lab 禁止共用数据库或相邻资产目录；Lab 拒绝默认生产目录及未标记的旧数据库／非空目录，请在新目录启动后通过数据集／结果包／研究报告显式导入。生产旧目录仍可纳管，原证据不迁移、不重写。同端口切换 profile 必须先显式 `stop --port <原端口>`，再用另一目录启动；`restart` 拒绝切换运行中的 profile。不同 profile 启动不会接管原进程。
-
-工厂调用 `create_app(..., profile="lab")` 或环境变量 `SPARK_PROFILE=lab` 同样有效，显式参数优先；`SPARK_DATABASE` 若指向生产目录会使 Lab 拒绝启动。前台入口也支持 `python run.py --profile lab`。受管启动会把档案写入 receipt，并与实时控制器和健康检查核对。
-
-远程认证部署仍使用原传输入口，例如：
-
-```sh
-python scripts/workstation.py start --mode edge --profile lab --origin http://127.0.0.1:8502 --token-file /path/to/key
-python scripts/serve_remote.py edge --profile lab --origin http://127.0.0.1:8502 --token-file /path/to/key
-```
-
-这两条命令是受管／前台两种启动方式，选择一种。`--mode edge` 表示带认证的工位传输，`--profile lab` 决定产品路由与生命周期；Fleet 继续使用独立应用，不能套用 Lab 档案。远程文件导入仍受 `imports/` 白名单和管理员权限约束。operator 的诊断读取、日常取景预检能力和配置／维护写权限分别返回；既有 82 端点角色授权不变。
+显式 `--profile lab` 仍保留旧离线服务的脚本兼容入口，默认也为 8501；新日常流程不使用该入口。不同服务档案不得用 `restart` 接管原实例，须先显式停止再启动，受管实例身份规则不变。
 
 ## 无网络准备
 

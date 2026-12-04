@@ -26,8 +26,15 @@ def resolve_profile(profile=None):
     return value
 
 
-def default_port(profile):
-    return 8502 if profile == 'lab' else 8501
+def default_port():
+    return 8501
+
+
+def lab_database(database):
+    """Evidence domains stay separate even when a caller supplies a temporary DB."""
+    if database == DEFAULT_DATABASE.resolve():
+        return resolve_database(LAB_DATABASE, 'lab')
+    return resolve_database(database.parent / f'{database.stem}-lab' / 'lab.db', 'lab')
 
 
 def resolve_database(database, profile):
@@ -117,7 +124,24 @@ def capabilities(profile, role, inventory):
     return result
 
 
+def lab_route_available(module, method, path):
+    if module == 'monitoring':
+        return path in ('/api/state', '/api/images/{kind}')
+    if module == 'maintenance':
+        return path == '/api/local/paths'
+    return route_available('lab', module, method, path)
+
+
 def access_metadata(request, role):
     profile = getattr(request.app.state, 'profile', 'fleet')
-    return {'profile': profile,
-            'capabilities': capabilities(profile, role, getattr(request.app.state, 'capability_routes', ()))}
+    inventory = getattr(request.app.state, 'capability_routes', ())
+    is_lab = request.url.path.startswith('/api/lab/')
+    grants = capabilities('lab' if is_lab else profile, role, inventory)
+    if is_lab:
+        for module, route in inventory:
+            for method in route.methods:
+                grants[module][route.name] = bool(role == 'admin' and
+                    lab_route_available(module, method, route.path))
+        grants['monitoring'].update({action: role == 'admin' for action in ('start', 'pause', 'sample')})
+    grants['lab'] = role == 'admin'
+    return {'profile': 'lab' if is_lab else profile, 'capabilities': grants}
