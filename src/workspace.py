@@ -131,7 +131,10 @@ def restore_workspace(source, destination):
 
 def retention_preview(store, current_session, before, keep_latest):
     with store.connect() as db:
-        rows = db.execute('SELECT session,MIN(created),MAX(created),COUNT(*),MAX(id),SUM(LENGTH(payload)) FROM events GROUP BY session ORDER BY MAX(created) DESC,session').fetchall()
+        rows = db.execute(
+            'SELECT session,started,last_event,event_count,last_event_id,payload_chars '
+            'FROM session_projection ORDER BY last_event DESC,session'
+        ).fetchall()
     protected = {r[0] for r in rows[:keep_latest]} | {current_session}
     selected = [{'session': r[0], 'started': r[1], 'last_event': r[2], 'count': r[3], 'revision': r[4], 'payload_bytes': r[5]}
                 for r in rows if r[0] not in protected and r[2] < before]
@@ -158,6 +161,7 @@ def archive_sessions(store, preview):
                     output.execute('INSERT INTO events VALUES (?,?,?,?,?)', rows)
                 for row in source.execute('SELECT * FROM line_commands WHERE session=?', (session,)):
                     output.execute('INSERT INTO line_commands VALUES (?,?,?,?,?,?,?,?)', row)
+            archive.rebuild_projections(connection=output)
             output.commit()
             output.execute('PRAGMA wal_checkpoint(TRUNCATE)')
             if output.execute('PRAGMA integrity_check').fetchone()[0] != 'ok': raise RuntimeError('归档完整性检查失败')
@@ -176,7 +180,9 @@ def archive_sessions(store, preview):
                     if content(source) != content(output): raise RuntimeError('归档内容不一致')
             with target.open('r+b') as stream: os.fsync(stream.fileno())
             write_json(target.with_suffix('.json'), {'schema_version': 1, 'preview': preview, 'created': time.time(), 'sha256': file_digest(target)})
-            for record in preview['sessions']: source.execute('DELETE FROM events WHERE session=?', (record['session'],))
+            for record in preview['sessions']:
+                source.execute('DELETE FROM events WHERE session=?', (record['session'],))
+                source.execute('DELETE FROM session_projection WHERE session=?', (record['session'],))
     except Exception:
         # A verified archive remains recoverable even if final deletion fails.
         if not target.with_suffix('.json').exists(): target.unlink(missing_ok=True)

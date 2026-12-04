@@ -96,10 +96,14 @@ class HistoryQueries:
                   frame: int | None = None, baseline_generation: int | None = None) -> dict[str, Any] | list[dict[str, Any]]:
         result = self.context.store.incident_page(
             session, limit=limit, before=before, status=status, search=search,
-            frame=frame, baseline_generation=baseline_generation,
+            frame=frame, baseline_generation=baseline_generation, include_terminal=True,
         )
         for item in result["items"]:
-            lifecycle = self.lifecycle_events(session, item["id"])
+            if "terminal" in item:
+                terminal = item.pop("terminal")
+                lifecycle = [terminal] if terminal is not None else []
+            else:
+                lifecycle = self.lifecycle_events(session, item["id"])
             item["lifecycle"] = self.incident_lifecycle(session, {"id": item["id"], "payload": item}, lifecycle)
         return result if page else result["items"]
 

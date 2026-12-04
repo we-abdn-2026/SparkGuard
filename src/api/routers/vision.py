@@ -125,7 +125,14 @@ def removal_preview(model_id: str, request: Request):
     require_asset_inactive(s, model_id)
     result = s.vision_catalog.removal_preview(model_id)
     with s.monitor.store.connect() as db:
-        result['historical_events'] = db.execute("SELECT COUNT(*) FROM events WHERE json_extract(payload,'$.inspection_source.producer.version')=? OR json_extract(payload,'$.detection.metadata.producer.version')=?", (model_id, model_id)).fetchone()[0]
+        result['historical_events'] = db.execute(
+            "SELECT COUNT(*) FROM ("
+            "SELECT event_id FROM event_projection WHERE inspection_version=? "
+            "UNION "
+            "SELECT event_id FROM event_projection WHERE detection_version=?"
+            ")",
+            (model_id, model_id),
+        ).fetchone()[0]
     return result
 
 

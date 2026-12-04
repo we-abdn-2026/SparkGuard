@@ -10,8 +10,10 @@ import json
 from pathlib import Path
 import sqlite3
 
+from src.query_projections import PROJECTION_TABLE_COLUMNS, migrate_query_projections
+
 TIMEOUT_SECONDS = 10
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class SQLiteSchemaError(sqlite3.DatabaseError):
@@ -90,18 +92,21 @@ def _command_history(db):
                         json.dumps(payload.get('feedback')), payload.get('error', ''), payload['command_id']))
 
 
-MIGRATIONS = (_base_schema, _command_history)
+MIGRATIONS = (_base_schema, _command_history, migrate_query_projections)
 TABLE_COLUMNS = {
     'events': ('id', 'session', 'kind', 'created', 'payload'),
     'model_tasks': ('id', 'created', 'record'),
     'line_control': ('id', 'payload'),
     'line_commands': ('id', 'created', 'session', 'command', 'result', 'feedback', 'error', 'confirmation'),
+    **PROJECTION_TABLE_COLUMNS,
 }
 
 
 def _validate_schema(db, version):
     for table, columns in TABLE_COLUMNS.items():
         if table == 'line_commands' and version < 2:
+            continue
+        if table in PROJECTION_TABLE_COLUMNS and version < 3:
             continue
         actual = tuple(row[1] for row in db.execute(f'PRAGMA table_info({table})'))
         if actual != columns:
@@ -112,8 +117,8 @@ def initialize_database(database):
     """Adopt unversioned supported tables without rewriting business records.
 
     Each numbered step locks before rechecking the version and atomically commits
-    DDL, historical backfill and user_version. A failed step remains retryable.
-    Future destructive/projection migrations require explicit offline copies.
+    DDL, derived backfill and user_version. A failed step remains retryable.
+    Historical event payload rewrites require explicit offline copies.
     """
     path = Path(database)
     path.parent.mkdir(parents=True, exist_ok=True)
