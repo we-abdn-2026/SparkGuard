@@ -55,6 +55,7 @@ COMPATIBILITY_RESOURCES = {
     'src/asset_io.py', 'tests/test_shared_asset_io.py',
     'tests/test_model_locking.py',
     'src/api/transitions.py', 'tests/test_workstation_transitions.py',
+    'src/frame_processing.py', 'src/frame_evidence.py', 'src/review_runtime.py', 'tests/test_pipeline_boundaries.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 
