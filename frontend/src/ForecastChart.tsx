@@ -14,11 +14,12 @@ import type { ForecastSeriesSnapshot, TimeToThreshold } from "./types";
 import { metrics, stamp } from "./types";
 
 const tooltipStyle = {
-  background: "#252a30",
-  border: "1px solid #343b44",
+  background: "#181e27",
+  border: "1px solid rgba(226, 236, 248, 0.14)",
   borderRadius: 6,
-  color: "#e8edf2",
+  color: "#ecf1f7",
   fontSize: 12,
+  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.42)",
 };
 
 export function renderTtdBadge(ttd: TimeToThreshold | undefined) {
@@ -216,19 +217,19 @@ export function ForecastChart({
           accessibilityLayer
           margin={{ top: 12, right: 12, left: -20, bottom: 0 }}
         >
-          <CartesianGrid stroke="#292e35" vertical={false} />
+          <CartesianGrid stroke="rgba(226, 236, 248, 0.06)" vertical={false} />
           <XAxis
             dataKey="ts_ms"
             type="number"
             domain={["dataMin", "dataMax"]}
-            tick={{ fill: "#87929f", fontSize: 11 }}
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
             minTickGap={28}
             tickFormatter={(ms: number) => stamp(ms / 1000)}
           />
           <YAxis
-            tick={{ fill: "#87929f", fontSize: 11 }}
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
             width={64}
