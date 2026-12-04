@@ -289,27 +289,28 @@ function Workspace({
               Spark<span className="brand-light">Guard</span>
             </span>
           </a>
-          <div className="workspace-label">
-            {isLab ? "研发实验台" : "产线监测"}
-          </div>
           {fleetMode ? (
             <a
               className="station-switch"
               href="/#stations"
               aria-label="返回集中总览"
             >
-              <Activity size={18} />
-              <span>
-                {stationName || state?.station?.name || "视觉质检工位"}
+              <span className="station-icon">
+                <Activity size={18} />
               </span>
+              <strong>
+                {stationName || state?.station?.name || "视觉质检工位"}
+              </strong>
               <ChevronRight size={14} />
             </a>
           ) : (
             <div className="station-switch">
-              <Activity size={18} />
-              <span>
-                {stationName || state?.station?.name || "视觉质检工位"}
+              <span className="station-icon">
+                <Activity size={18} />
               </span>
+              <strong>
+                {stationName || state?.station?.name || "视觉质检工位"}
+              </strong>
             </div>
           )}
           {remoteMode && logout && (

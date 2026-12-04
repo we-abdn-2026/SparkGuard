@@ -211,32 +211,37 @@ a {
 .station-switch {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
+  margin: 26px 0 22px;
   border: 1px solid #353b44;
   background: #22262b;
-  border-radius: 6px;
-  padding: 11px 8px;
-  font-size: 11px;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 12px;
+  color: #eef2f6;
+  text-decoration: none;
 }
-.station-switch small {
-  display: block;
-  color: #85919f;
-  margin-top: 4px;
-  font-size: 9px;
+.station-switch strong {
+  font-weight: 600;
+  line-height: 1.3;
 }
-.station-switch > svg:first-child {
-  flex-shrink: 0;
-  color: #9aa7b6;
-}
-.station-switch > svg:last-child {
+.station-switch > svg {
   margin-left: auto;
+  flex-shrink: 0;
   color: #7c8999;
 }
 .station-icon {
-  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 6px;
   background: #30353e;
   padding: 7px;
   color: #c5cdd7;
+}
+.lab-workspace .station-icon {
+  background: #352c47;
+  color: #dfcbf8;
 }
 nav {
   display: flex;

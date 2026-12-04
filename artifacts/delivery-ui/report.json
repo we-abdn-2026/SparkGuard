@@ -1,10 +1,10 @@
 {
   "format": "spark-delivery-ui-v1",
-  "observed": 1796358779.399159,
+  "observed": 1796359573.187347,
   "platform": "macOS-26.6-arm64-arm-64bit",
   "browser": "chrome",
   "browser_version": "158.0.8127.108",
-  "revision": "aceb15cbe1709a3a8792ba0e42aae757029c4db7",
+  "revision": "63893d6f02d64f96ac9adf1b4de19e406b9b9b91",
   "working_tree_dirty": true,
   "checks": [
     "Guide navigation, human review without model, complete export and no invented model result",
@@ -32,7 +32,7 @@
     "frontend/src/AcquisitionPanel.tsx": "4f855523657c225a0ff273d407309a300a6eb8e13c14462d0f59211495c212c0",
     "frontend/src/AlertEvidence.tsx": "99224803520bc76b9cd1e33a481196f9c83ef2da0e1e8e57c561fbd892e9f8ed",
     "frontend/src/ApiScope.tsx": "a6b35319e5bb3889e755a4344b0ba5260f9d51305abe86de57224414ea1cf5e9",
-    "frontend/src/App.tsx": "1ce9deb2f30018d1ac3f8226658d037ad40f5e61314fe21aaf26a83219cb932f",
+    "frontend/src/App.tsx": "934443c044a4911d6069ba84e670b582a58c1a1027c89e3d33d2433e8fa36361",
     "frontend/src/BaselinePage.tsx": "50c0895ddc9686eb15cea60c0728f9db7360a02d37af0cbe7ea64e3e6b7a3d47",
     "frontend/src/CompositionPanel.tsx": "6e0534ecb05034e48b43ca0dabe7ee135040509f0349cb58cbbecb6f5ef45f91",
     "frontend/src/DatasetPanel.tsx": "37b0ddbb3283518940256350c4e8a5e57c929d1cad97ed93cea71964a14602a8",
@@ -63,15 +63,15 @@
     "frontend/src/components.tsx": "1acfa3cf90419cd06d7af5f24aa2993fd691a846d2c24071ced105d183bff7d7",
     "frontend/src/evaluationTypes.ts": "6dbe77e152161d89d8fb9b6ac4b6e6bd4e6f2367aa8db7a59f51997b07854575",
     "frontend/src/main.tsx": "0ce1f62c86881d438276122bddb7f177ce8378e87e634b0c0ccb8b57f5db1b53",
-    "frontend/src/styles.css": "d524d5e2c307c2e2667bf774f8930fddaa53f0fe4da8ecbb597bcfca7336a2ef",
+    "frontend/src/styles.css": "1dd9040cabd2f3a3d961835ef65475fd5bceda2243dd3e5feb9e43f426f65b0f",
     "frontend/src/types.ts": "f4205f14588253c260f3dea1bc94666cbc422ea1eb4b5d6fd05e3e2c074cc61c",
     "frontend/src/useSessionValue.ts": "bec96f8f0a2570f599e220e33cee506a6aff86fe315dc94a54bb22075c855584",
     "frontend/tsconfig.json": "d8f5f3e540e35aba188ae5ed2396f2c7eb79cb7d6423f3a8ad57e521c09b3ec3",
     "frontend/vite.config.ts": "b6c770bec41b9d752ba28f95262d16908690dc704c5fb400cbaf8d9ccf2794f1"
   },
   "screenshots": {
-    "monitor-mobile.png": "a84e6d3231b17cc94b6d755f36a65a0e542a0f52a3986370ddd15a334f74cb3b",
-    "monitor.png": "837a14326f6dbb3a6525d21cb3425fd814a1dc6a17139d794a7eb68ca9454a9c"
+    "monitor-mobile.png": "44a47dc1434db734945a230d37f04f0a1a2c146c922709a7cbb06c9cf1f848d8",
+    "monitor.png": "4572b7a1515ffca54cc004f916fed4b444f5ac31aac0700093c84793b01c5403"
   },
   "scope": "Isolated synthetic browser and lifecycle checks; no real model, camera or effect evaluation."
 }
