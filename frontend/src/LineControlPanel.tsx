@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useAccess } from "./AccessContext";
 import { LineHistory } from "./LineHistory";
-import { Panel, Badge } from "./components";
-import type { State } from "./types";
 import type { Act } from "./MonitorPage";
+import { Badge, Panel } from "./components";
+import type { State } from "./types";
 
 const ruleNames = {
   optical: "光学变化",
@@ -13,6 +14,7 @@ const ruleNames = {
 };
 export function LineControlPanel({ state, act }: { state: State; act: Act }) {
   const control = state.line_control;
+  const { can } = useAccess();
   const [enabled, setEnabled] = useState(false);
   const [count, setCount] = useState(3);
   const [rules, setRules] = useState<string[]>(["optical"]);
@@ -73,6 +75,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
           <p className="muted small">
             仅运行软件模拟，不连接 PLC。采集继续留证，停线不会自动复位。
           </p>
+
           <dl className="fact-list">
             <div>
               <dt>自动触发</dt>
@@ -111,7 +114,11 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 <input
                   type="checkbox"
                   checked={enabled}
-                  disabled={busy || (control.state !== "running" && !enabled)}
+                  disabled={
+                    !can("line_control", "line_policy") ||
+                    busy ||
+                    (control.state !== "running" && !enabled)
+                  }
                   onChange={(event) => {
                     setEnabled(event.target.checked);
                     setDirty(true);
@@ -122,6 +129,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               <label>
                 连续触发帧数
                 <input
+                  disabled={!can("line_control", "line_policy")}
                   type="number"
                   min={1}
                   max={30}
@@ -137,6 +145,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 {Object.entries(ruleNames).map(([id, name]) => (
                   <label className="check-label" key={id}>
                     <input
+                      disabled={!can("line_control", "line_policy")}
                       type="checkbox"
                       checked={rules.includes(id)}
                       onChange={(event) => {
@@ -152,17 +161,23 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   </label>
                 ))}
               </fieldset>
-              <p className="muted small">
-                预热、检测不可用及采集失败不计数。变更基线或会话重新计数；重启后须重新启用。
-              </p>
-              <button type="submit" disabled={busy || !rules.length || !dirty}>
+
+              <button
+                type="submit"
+                disabled={
+                  !can("line_control", "line_policy") ||
+                  busy ||
+                  !rules.length ||
+                  !dirty
+                }
+              >
                 保存模拟规则
               </button>
             </form>
           </details>
           {control.state === "running" ? (
             <button
-              disabled={busy}
+              disabled={!can("line_control", "line_stop") || busy}
               onClick={() => void run("/line-control/stop")}
             >
               测试模拟停线
@@ -177,6 +192,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               <label>
                 人工复位说明
                 <textarea
+                  disabled={!can("line_control", "line_reset")}
                   value={note}
                   maxLength={2000}
                   required
@@ -185,7 +201,12 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 />
               </label>
               <button
-                disabled={busy || !note.trim() || control.state === "pending"}
+                disabled={
+                  !can("line_control", "line_reset") ||
+                  busy ||
+                  !note.trim() ||
+                  control.state === "pending"
+                }
               >
                 人工复位模拟产线
               </button>
@@ -201,6 +222,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               <label>
                 人工确认模拟状态
                 <select
+                  disabled={!can("line_control", "line_confirm")}
                   aria-label="人工确认模拟状态"
                   value={confirmed}
                   onChange={(e) => setConfirmed(e.target.value)}
@@ -209,16 +231,30 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   <option value="running">模拟运行中</option>
                 </select>
               </label>
-              <p className="muted small">
-                确认使用上方说明，不发送新的执行命令。原始失败反馈继续保留，自动触发保持关闭。
-              </p>
-              <button disabled={busy || note.trim().length < 3}>
+
+              <button
+                disabled={
+                  !can("line_control", "line_confirm") ||
+                  busy ||
+                  note.trim().length < 3
+                }
+              >
                 记录人工状态确认
               </button>
             </form>
           )}
-          <details>
-            <summary>模拟反馈场景</summary>
+          <details
+            className="demo-drawer"
+            open={control.simulation.scenario !== "normal"}
+          >
+            <summary>
+              模拟反馈场景
+              <span>
+                {control.simulation.scenario === "normal"
+                  ? "正常反馈"
+                  : "已启用模拟故障"}
+              </span>
+            </summary>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -233,7 +269,11 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 反馈场景
                 <select
                   aria-label="反馈场景"
-                  disabled={busy || control.state === "pending"}
+                  disabled={
+                    !can("line_control", "line_simulation") ||
+                    busy ||
+                    control.state === "pending"
+                  }
                   value={scenario}
                   onChange={(e) => setScenario(e.target.value)}
                 >
@@ -248,6 +288,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 <label>
                   模拟延迟（秒）
                   <input
+                    disabled={!can("line_control", "line_simulation")}
                     type="number"
                     min={0.1}
                     max={5}
@@ -259,6 +300,7 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                 <label>
                   等待反馈上限（秒）
                   <input
+                    disabled={!can("line_control", "line_simulation")}
                     type="number"
                     min={0.1}
                     max={5}
@@ -268,10 +310,14 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   />
                 </label>
               </div>
-              <p className="muted small">
-                仅模拟执行反馈。延迟期间采集继续；超过等待上限或未取得确认，结果保持待核对。重启恢复正常模拟场景，自动触发仍关闭。
-              </p>
-              <button disabled={busy || control.state === "pending"}>
+
+              <button
+                disabled={
+                  !can("line_control", "line_simulation") ||
+                  busy ||
+                  control.state === "pending"
+                }
+              >
                 保存模拟反馈场景
               </button>
             </form>
@@ -309,9 +355,6 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   </dd>
                 </div>
               </dl>
-              <p className="muted small">
-                命令、引用测量与执行反馈保留在所选工位的会话证据中。
-              </p>
             </details>
           )}
         </div>

@@ -1,7 +1,8 @@
-import { PathBoundaryNote } from "./PathAccessContext";
-import { useEffect, useState } from "react";
 import { Download, FileCheck2, Upload } from "lucide-react";
-import { api, download } from "./api";
+import { useEffect, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { download } from "./api";
+import { useApi } from "./ApiScope";
 import { Badge, Panel } from "./components";
 import { driftLabels } from "./types";
 
@@ -111,6 +112,9 @@ const scopes: Record<string, string> = {
 };
 
 export function ReviewStudyPanel() {
+  const { api } = useApi();
+
+  const { can } = useAccess();
   const [path, setPath] = useState("");
   const [ratingsPath, setRatingsPath] = useState("");
   const [reports, setReports] = useState<
@@ -216,9 +220,6 @@ export function ReviewStudyPanel() {
   return (
     <Panel title="模型复核评估" action={<FileCheck2 size={19} />}>
       <div className="evaluation-body">
-        <p className="muted small">
-          固定同一份测量，对比规则、模型及上下文。未知原因、失败和未执行均保留；软件变化只能检查类别响应。
-        </p>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -247,10 +248,11 @@ export function ReviewStudyPanel() {
               onChange={(e) => setPath(e.target.value)}
               placeholder="/path/to/study.json"
               required
-              disabled={busy || dirty}
+              disabled={
+                !can("datasets_eval", "review_study_import") || busy || dirty
+              }
             />
           </label>
-          <PathBoundaryNote />
           <label>
             人工评分文件（可选）
             <input
@@ -258,10 +260,17 @@ export function ReviewStudyPanel() {
               value={ratingsPath}
               onChange={(e) => setRatingsPath(e.target.value)}
               placeholder="/path/to/ratings.json"
-              disabled={busy || dirty}
+              disabled={
+                !can("datasets_eval", "review_study_import") || busy || dirty
+              }
             />
           </label>
-          <button type="submit" disabled={busy || dirty}>
+          <button
+            type="submit"
+            disabled={
+              !can("datasets_eval", "review_study_import") || busy || dirty
+            }
+          >
             <Upload size={15} />
             导入复核实验
           </button>
@@ -291,11 +300,7 @@ export function ReviewStudyPanel() {
           </div>
         )}
         {message && <p role="status">{message}</p>}
-        {!reports.length && !error && (
-          <p className="muted">
-            尚无复核实验。按部署文档准备固定题库并运行本地模型对照后导入。
-          </p>
-        )}
+        {!reports.length && !error && <p className="muted">尚无复核实验。</p>}
         {report && report.report_sha256 === selected && !busy && (
           <>
             <div className="actions">
@@ -304,7 +309,7 @@ export function ReviewStudyPanel() {
               </Badge>
               <Badge>{scopes[report.scope]}</Badge>
               <span className="muted small">
-                独立根图像 {report.unique_roots} 张；派生视图不增加样本支持
+                独立根图像 {report.unique_roots} 张
               </span>
               <button onClick={() => setBlind((b) => !b)}>
                 {blind ? "退出匿名评分" : "进入匿名评分"}
@@ -361,9 +366,7 @@ export function ReviewStudyPanel() {
                     </tbody>
                   </table>
                 </div>
-                <p className="muted small">
-                  类别一致率按所有有标签的计划案例计算，失败也保留分母；人工比率仅按已评条目，同时显示覆盖。低冲突数不代表证据忠实或建议安全。
-                </p>
+
                 <details>
                   <summary>实验来源与范围</summary>
                   <pre>
@@ -434,17 +437,11 @@ export function ReviewStudyPanel() {
                       })}
                     </div>
                   ))}
-                  <p className="muted small">
-                    仅描述本题库。危害建议从“有”变“无”计为改善；尚未评分或仅评一侧不计为通过。
-                  </p>
                 </details>
               </>
             )}
             {blind && cards && (
               <>
-                <div className="notice">
-                  匿名评分隐藏方法名、期望标签和耗时；此前查看结果或回答措辞仍可能破坏盲法，不能声称双盲。请由未看结果的复核人使用下载评分卡。
-                </div>
                 <button
                   onClick={() =>
                     download(
@@ -459,6 +456,7 @@ export function ReviewStudyPanel() {
                 <label>
                   实际复核人
                   <input
+                    disabled={!can("datasets_eval", "review_ratings")}
                     aria-label="实际复核人"
                     value={reviewer}
                     maxLength={200}
@@ -470,6 +468,7 @@ export function ReviewStudyPanel() {
                 </label>
                 <label className="checkbox">
                   <input
+                    disabled={!can("datasets_eval", "review_ratings")}
                     type="checkbox"
                     checked={independent}
                     onChange={(e) => {
@@ -525,6 +524,7 @@ export function ReviewStudyPanel() {
                       <label key={d}>
                         {labels[d as Dimension]}
                         <select
+                          disabled={!can("datasets_eval", "review_ratings")}
                           aria-label={labels[d as Dimension]}
                           value={
                             rating[d as Dimension] === null
@@ -550,6 +550,7 @@ export function ReviewStudyPanel() {
                     <label>
                       评分依据
                       <textarea
+                        disabled={!can("datasets_eval", "review_ratings")}
                         aria-label="评分依据"
                         maxLength={2000}
                         value={rating.note}
@@ -562,6 +563,7 @@ export function ReviewStudyPanel() {
                 <div className="actions">
                   <button
                     disabled={
+                      !can("datasets_eval", "review_ratings") ||
                       busy ||
                       !reviewer.trim() ||
                       Object.values(ratings).some(
@@ -602,7 +604,7 @@ export function ReviewStudyPanel() {
                   </button>
                   {dirty && (
                     <button
-                      disabled={busy}
+                      disabled={!can("datasets_eval", "review_ratings") || busy}
                       onClick={() => {
                         setRatings(
                           Object.fromEntries(

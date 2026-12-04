@@ -217,6 +217,19 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
             data = await edge_access(edge)
             actor = access.actor(request)
             data['user'] = actor
+            # The edge response used the service credential; intersect its physical
+            # capabilities with the current browser actor, never expose admin grants.
+            from src.api.profiles import capabilities
+            from src.api.routers import monitoring, baseline, line_control, llm, vision, maintenance, acquisition, datasets_eval, review, lab_replay
+            inventory = [(module.__name__.rsplit('.', 1)[-1], route)
+                         for module in (monitoring, baseline, line_control, llm, vision, maintenance, acquisition, datasets_eval, review, lab_replay)
+                         for route in module.router.routes]
+            grants = capabilities(data['profile'], actor['role'], inventory)
+            data['capabilities'] = {
+                group: (bool(actions and actor['role'] == 'admin') if group == 'lab' else
+                        {action: bool(allowed and grants.get(group, {}).get(action, False))
+                         for action, allowed in actions.items()})
+                for group, actions in data.get('capabilities', {}).items()}
             data['paths']['browse'] = data['paths']['import'] = actor['role'] == 'admin'
             return data
         if path.startswith(('runtime/', 'access', 'fleet')) or '..' in path.split('/'):

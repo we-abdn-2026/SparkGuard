@@ -1,13 +1,10 @@
+import { Camera, Database, RefreshCw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Camera, Save, Database, RefreshCw } from "lucide-react";
-import { api } from "./api";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+
 import { Badge, ImageView, Panel } from "./components";
-import {
-  defectLabels,
-  driftLabels,
-  qualityReasons,
-  sourceLabels,
-} from "./types";
+import type { Act } from "./MonitorPage";
 import type {
   CaptureBatch,
   CaptureBatchSummary,
@@ -15,7 +12,12 @@ import type {
   DatasetSummary,
   State,
 } from "./types";
-import type { Act } from "./MonitorPage";
+import {
+  defectLabels,
+  driftLabels,
+  qualityReasons,
+  sourceLabels,
+} from "./types";
 
 export function AcquisitionPanel({
   state: s,
@@ -24,6 +26,9 @@ export function AcquisitionPanel({
   state: State;
   act: Act;
 }) {
+  const { api } = useApi();
+
+  const { can } = useAccess();
   const [batches, setBatches] = useState<CaptureBatchSummary[]>([]);
   const [selected, setSelected] = useState("");
   const [batch, setBatch] = useState<CaptureBatch | null>(null);
@@ -99,9 +104,7 @@ export function AcquisitionPanel({
     <div className="acquisition-panel">
       <Panel title="采集预检与样本留存" action={<Camera size={19} />}>
         <div className="acquisition-body">
-          <p className="muted small">
-            暂停监测后预览原始采集画面，无需基线或模型。预检不应用软件扰动，也不计入监测帧和恢复计数；留存会在本机保存像素，标签由你独立核验。
-          </p>
+          <p className="muted small">预览不计入监测；留存在本机保存像素。</p>
           {(error || s.acquisition.error) && (
             <div className="notice danger" role="alert">
               {error || s.acquisition.error}
@@ -116,7 +119,11 @@ export function AcquisitionPanel({
             <div>
               <div className="actions">
                 <button
-                  disabled={!canPreview || busy}
+                  disabled={
+                    !can("acquisition", "acquisition_preview") ||
+                    !canPreview ||
+                    busy
+                  }
                   onClick={() => {
                     setError("");
                     setMessage("");
@@ -172,22 +179,13 @@ export function AcquisitionPanel({
                         <dd>{preview.image_quality.sharpness.toFixed(1)}</dd>
                       </div>
                     </dl>
-                    <p className="muted small">
-                      {preview.quality_reasons
-                        .map((reason) => qualityReasons[reason] ?? reason)
-                        .join(" / ") ||
-                        "仅通过取景可用性检查，不证明参考稳定或产品正常。"}
-                    </p>
-                    <p className="muted small">
-                      源报告尺寸：
-                      {preview.source_properties.width &&
-                      preview.source_properties.height
-                        ? `${preview.source_properties.width} × ${preview.source_properties.height}`
-                        : "未提供"}{" "}
-                      · 预览归一化：640 × 480。
-                      {s.source === "camera" &&
-                        "曝光等读数取决于设备后端，本页面不自动修改设备参数。"}
-                    </p>
+                    {preview.quality_reasons.length > 0 && (
+                      <p className="notice" role="alert">
+                        {preview.quality_reasons
+                          .map((reason) => qualityReasons[reason] ?? reason)
+                          .join(" / ")}
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -212,6 +210,7 @@ export function AcquisitionPanel({
                 <label>
                   新批次名称
                   <input
+                    disabled={!can("acquisition", "create_capture_batch")}
                     required
                     maxLength={200}
                     value={name}
@@ -222,13 +221,17 @@ export function AcquisitionPanel({
                 <label>
                   采集计划
                   <textarea
+                    disabled={!can("acquisition", "create_capture_batch")}
                     maxLength={2000}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="参考工况、评估工况、固定曝光与独立核验计划…"
                   />
                 </label>
-                <button type="submit" disabled={busy}>
+                <button
+                  type="submit"
+                  disabled={!can("acquisition", "create_capture_batch") || busy}
+                >
                   创建采集批次
                 </button>
               </form>
@@ -289,6 +292,7 @@ export function AcquisitionPanel({
                 <label>
                   留存分组
                   <select
+                    disabled={!can("acquisition", "save_capture")}
                     aria-label="留存分组"
                     value={split}
                     onChange={(e) => setSplit(e.target.value as typeof split)}
@@ -301,6 +305,7 @@ export function AcquisitionPanel({
                   <label>
                     视频来源声明
                     <select
+                      disabled={!can("acquisition", "save_capture")}
                       aria-label="视频来源声明"
                       value={videoOrigin}
                       onChange={(e) => setVideoOrigin(e.target.value)}
@@ -313,23 +318,18 @@ export function AcquisitionPanel({
                 <label>
                   当前采集条件
                   <textarea
+                    disabled={!can("acquisition", "save_capture")}
                     maxLength={200}
                     value={condition}
                     onChange={(e) => setCondition(e.target.value)}
                     placeholder="光源、曝光、固定工装、物理变化；不要把推测当成独立标签"
                   />
                 </label>
-                <p className="muted small">
-                  {s.source === "synthetic"
-                    ? "合成源强制标为 synthetic。"
-                    : s.source === "camera"
-                      ? "摄像头标为真实采集，不能据此认定真实缺陷。"
-                      : "视频来源按你的声明记录。"}{" "}
-                  本步骤保存原始预览，不叠加演示扰动。
-                </p>
+
                 <button
                   type="submit"
                   disabled={
+                    !can("acquisition", "save_capture") ||
                     busy ||
                     !batch ||
                     !canPreview ||
@@ -341,8 +341,8 @@ export function AcquisitionPanel({
                   <Save size={15} />
                   留存预览样本
                 </button>
-                {preview && (
-                  <p className="muted small">
+                {preview && (saved || expired) && (
+                  <p className="notice">
                     {saved
                       ? "此帧已留存，请重新采集。"
                       : expired
@@ -426,6 +426,7 @@ export function AcquisitionPanel({
               <div className="actions">
                 <button
                   disabled={
+                    !can("acquisition", "publish_capture") ||
                     busy ||
                     (summary?.baseline_count ?? 0) < 10 ||
                     (summary?.baseline_count ?? 0) > 100 ||
@@ -475,6 +476,7 @@ function Annotation({
   busy: boolean;
   save: (values: unknown) => Promise<void>;
 }) {
+  const { can } = useAccess();
   const [split, setSplit] = useState(sample.split);
   const [defect, setDefect] = useState(sample.label.defect);
   const [cause, setCause] = useState(sample.label.cause);
@@ -493,6 +495,7 @@ function Annotation({
       <label>
         样本用途
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="样本用途"
           value={split}
           onChange={(e) => setSplit(e.target.value as typeof split)}
@@ -504,6 +507,7 @@ function Annotation({
       <label>
         独立缺陷标签
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="独立缺陷标签"
           value={defect}
           onChange={(e) => setDefect(e.target.value as typeof defect)}
@@ -518,6 +522,7 @@ function Annotation({
       <label>
         独立原因标签
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="独立原因标签"
           value={cause}
           onChange={(e) => setCause(e.target.value)}
@@ -535,13 +540,17 @@ function Annotation({
       <label>
         标注依据
         <textarea
+          disabled={!can("acquisition", "annotate_capture")}
           maxLength={2000}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="独立测量、人工检查的方法与结果；未知请保留未标注"
         />
       </label>
-      <button type="submit" disabled={busy}>
+      <button
+        type="submit"
+        disabled={!can("acquisition", "annotate_capture") || busy}
+      >
         保存样本标注
       </button>
       <p className="muted small">

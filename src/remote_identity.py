@@ -115,6 +115,8 @@ class IdentityStore:
 
 def permitted(role, method, path):
     route = '/api/' + path.split('/api/', 1)[1] if '/api/' in path else path
+    if route == '/api/lab' or route.startswith('/api/lab/'):
+        return role == 'admin'
     if route in ('/api/access', '/api/access/login', '/api/access/logout'):
         return True
     if role == 'admin':
@@ -127,7 +129,7 @@ def permitted(role, method, path):
         return True
     if role != 'operator':
         return False
-    return bool(route in ('/api/capture', '/api/baseline', '/api/replay', '/api/acquisition/preview')
+    return bool(route in ('/api/capture', '/api/baseline', '/api/replay', '/api/replay/step', '/api/acquisition/preview')
                 or re.fullmatch(r'/api/line-control/(stop|reset|confirm)', route)
                 or re.fullmatch(r'/api/sessions/[^/]+/incidents/\d+/(assessment|review)', route)
                 or re.fullmatch(r'/api/acquisition/batches(?:/[^/]+/(?:samples(?:/[^/]+)?|publish))?', route))

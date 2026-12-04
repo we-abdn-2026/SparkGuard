@@ -13,6 +13,8 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.storage import EvidenceStore
 from src.workspace import restore_workspace
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +26,7 @@ def main():
     parser.add_argument('--vision-model', type=Path, help='Optional real frozen recipe: verify registration/loading only, no effect experiment')
     parser.add_argument('--release-protocol', type=Path, help='Optional intact research protocol; checks controlled deployment without final evaluation')
     parser.add_argument('--visual-weights', type=Path, default=ROOT / 'data/models/resnet18-f37072fd.pth')
+    parser.add_argument('--browser', choices=BROWSERS, default='chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     with socket.socket() as probe:
@@ -50,7 +53,7 @@ def main():
                         time.sleep(.2)
                     else: raise RuntimeError('Isolated API did not start')
                 with sync_playwright() as pw:
-                    browser = pw.chromium.launch(channel='chrome', headless=True)
+                    browser = launch_browser(pw, args.browser)
                     page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                     page.on('pageerror', lambda error: errors.append(str(error)))
                     page.goto(url)
@@ -125,12 +128,16 @@ def main():
                     page.get_by_role('tab', name='模型部署', exact=True).click()
                     expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-1.7B')
                     expect(page.get_by_label('复核模型资产')).to_contain_text('Spark-X2.5-4B')
-                    page.get_by_role('tab', name='视觉检测', exact=True).click()
+                    expect(page.get_by_role('tab')).to_have_count(3)
+                    expect(page.get_by_role('heading', name='环境与部署帮助', exact=True)).to_have_count(0)
+                    page.goto(url + '/#models/vision')
+                    expect(page).to_have_url(url + '/#settings/vision')
+                    expect(page.get_by_role('tab', name='视觉检测', exact=True)).to_have_attribute('aria-selected', 'true')
                     page.get_by_text('登记视觉模型目录', exact=True).click()
                     page.get_by_label('视觉模型显示名称', exact=True).fill('无效目录功能检查')
                     page.get_by_label('视觉模型目录', exact=True).fill(str(Path(temporary) / 'missing'))
                     page.get_by_role('button', name='校验并登记视觉模型', exact=True).click()
-                    expect(page.get_by_role('alert').filter(has_text='视觉模型登记失败')).to_be_visible()
+                    expect(page.get_by_role('alert').filter(has_text='视觉配方缺失、越界或过大')).to_be_visible()
                     if args.vision_model:
                         initial = page.request.get(url + '/api/state').json()['baseline_generation']
                         page.get_by_label('视觉模型显示名称', exact=True).fill('公开配方工程检查')
@@ -176,7 +183,9 @@ def main():
                         page.get_by_role('button', name='连接／重载视觉模型', exact=True).click()
                         expect(page.get_by_text('已就绪', exact=True)).to_be_visible(timeout=90000)
                         page.get_by_role('button', name='停用视觉模型，切回演示检测', exact=True).click()
-                    page.get_by_role('tab',name='维护诊断',exact=True).click()
+                    page.goto(url + '/#models/maintenance')
+                    page.get_by_role('link', name='前往证据与维护 · 整机诊断与备份', exact=True).click()
+                    expect(page).to_have_url(url + '/#settings/maintenance')
                     expect(page.get_by_role('heading', name='环境与部署帮助', exact=True)).to_be_visible()
                     with page.expect_download() as diagnostic:
                         page.get_by_role('link', name='下载工作台诊断包', exact=True).click()
@@ -217,9 +226,9 @@ def main():
                     page.get_by_role('button', name='回收数据库未使用空间', exact=True).click()
                     expect(page.get_by_text('活动数据库未使用空间已回收，原记录保留。', exact=True)).to_be_visible()
                     page.route('**/api/state*', lambda route: route.abort())
-                    expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_be_visible(timeout=15000)
+                    expect(page.get_by_role('alert').filter(has_text='当前数据可能已过期')).to_be_visible(timeout=15000)
                     page.unroute('**/api/state*')
-                    expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_have_count(0, timeout=15000)
+                    expect(page.get_by_role('alert').filter(has_text='当前数据可能已过期')).to_have_count(0, timeout=15000)
                     browser.close()
                 assert not errors, errors
                 (args.output / 'report.json').write_text(json.dumps({'data': 'synthetic',

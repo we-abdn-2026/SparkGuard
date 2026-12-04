@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import { ArrowUpRight, ClipboardList, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
 import { control, type Station } from "./FleetPage";
-import { driftLabels, stamp, sourceLabels } from "./types";
+import { driftLabels, sourceLabels, stamp } from "./types";
 
 type Event = {
   id: number;
@@ -112,9 +112,7 @@ export function FleetInbox({
           <h2>集中异常与待办</h2>
           <ClipboardList size={20} />
         </div>
-        <p className="muted">
-          待复核来自各工位活动数据库的全部会话，以是否存在人工记录判断；归档证据需在原工位查询。恢复的告警仍可待复核，人工记录也不代表设备已恢复。
-        </p>
+
         <div className="fleet-actions">
           <button
             disabled={!!busy}
@@ -153,14 +151,6 @@ export function FleetInbox({
                   : `${unavailable.length} 个工位待办不可读取；总数不完整。`)}
           </p>
         )}
-        <p className="muted small">
-          已读取工位待复核：
-          {loaded && !error
-            ? queues.reduce((n, q) => n + (q.pending_count ?? 0), 0)
-            : "—"}{" "}
-          条{unavailable.length ? "（部分工位未知）" : ""}
-          。上次列表不会被读取失败替换为空；处理后请重新读取。
-        </p>
       </section>
       {issues.length > 0 && (
         <section className="panel">
@@ -264,9 +254,7 @@ export function FleetInbox({
           <div className="panel-heading">
             <h2>模型维护待办</h2>
           </div>
-          <p className="muted">
-            集中模型维护保留进行中、失败和未知反馈任务。未知结果需进入原工位核对后处理，不能从事件已复核推断模型任务成功。
-          </p>
+
           {jobError && (
             <p className="notice" role="alert">
               {jobError}；维护待办不可确认。

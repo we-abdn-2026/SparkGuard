@@ -97,11 +97,6 @@ export function ImageCompare({
           </div>
         ))}
       </div>
-      {view.zoom > 1 && (
-        <p className="muted small">
-          移动指针、触屏拖动或聚焦图像后用方向键同步查看位置；对照保留原始像素，不表示几何配准。
-        </p>
-      )}
     </div>
   );
 }

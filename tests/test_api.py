@@ -80,14 +80,14 @@ def test_model_metadata_is_last_probe_evidence_and_clears_on_rejection(client, m
         details = {'family': 'spark2_5', 'weight_sha256': 'fixture', 'runtime_version': 'fixture'}
         def __init__(self, *args, **kwargs): pass
         def initialize(self): return True
-    monkeypatch.setattr('src.api.app.SparkXClient', ClientFixture)
+    monkeypatch.setattr('src.api.routers.llm.SparkXClient', ClientFixture)
     assert client.post('/api/model/connect', json={'name': 'spark-drift:4b-q4',
                        'endpoint': 'http://127.0.0.1:11435'}).status_code == 200
     state = client.get('/api/state').json()['model']
     assert state['connected'] and state['details'] == ClientFixture.details
     assert state['checked_at'] and not state['pending']
     def fail(*args, **kwargs): raise ValueError('rejected fixture')
-    monkeypatch.setattr('src.api.app.SparkXClient', fail)
+    monkeypatch.setattr('src.api.routers.llm.SparkXClient', fail)
     assert client.post('/api/model/connect', json={'name': 'spark-drift:4b-q4',
                        'endpoint': 'http://127.0.0.1:11435'}).status_code == 400
     state = client.get('/api/state').json()['model']

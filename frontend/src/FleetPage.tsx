@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { ArrowRight, Cpu, Pencil, Plus, Search, Server } from "lucide-react";
+import { useState } from "react";
 
 export type Station = {
   id: string;
@@ -265,9 +265,7 @@ export function FleetPage({
               />
               允许集中入口访问
             </label>
-            <p className="muted small">
-              标识必须与边缘启动配置一致。新增、地址或密钥变更保存前会重新核验连接和身份；密钥不回显、不写入浏览器存储。
-            </p>
+
             <div className="fleet-actions">
               <button
                 type="button"
@@ -465,9 +463,6 @@ export function FleetPage({
           没有符合条件的工位。调整筛选，或登记新的边缘服务。
         </p>
       )}
-      <p className="muted small">
-        切换、停用工位不会暂停边缘采集。基线、模型配置、会话、草稿和证据分别保存在各工位。
-      </p>
     </>
   );
 }

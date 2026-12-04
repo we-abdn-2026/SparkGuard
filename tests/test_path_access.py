@@ -199,7 +199,14 @@ def test_fleet_roles_boundary_and_gateway_import_are_independent(edge, tmp_path,
     with TestClient(app) as hub:
         for role in ('viewer', 'operator', 'admin'):
             hub.cookies.set('spark_session', role)
-            capabilities = hub.get('/stations/a/api/access').json()['paths']
+            metadata = hub.get('/stations/a/api/access').json()
+            grants = metadata['capabilities']
+            assert metadata['profile'] == 'workstation'
+            assert grants['monitoring']['sample'] == (role != 'viewer')
+            assert grants['acquisition']['acquisition_preview'] == (role != 'viewer')
+            assert grants['llm']['configure_model'] == (role == 'admin')
+            assert grants['datasets_eval']['composition_publish'] == (role == 'admin')
+            capabilities = metadata['paths']
             assert capabilities['roots'] == [str(root)]
             assert capabilities['browse'] == capabilities['import'] == (role == 'admin')
             response = hub.get('/stations/a/api/local/paths')

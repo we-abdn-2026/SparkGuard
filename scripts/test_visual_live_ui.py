@@ -7,6 +7,8 @@ import time
 
 import cv2
 import numpy as np
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,13 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--url', default='http://127.0.0.1:8503')
+    parser.add_argument('--url', default='http://127.0.0.1:8501')
     parser.add_argument('--model', type=Path, default=ROOT / 'data/models/padim-pcb1-aligned')
     parser.add_argument('--manifest', type=Path, default=ROOT / 'artifacts/pose-study-pcb1/manifest.json')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-visual-live')
     parser.add_argument('--model-review', action='store_true', help='Requires real local Spark; never uses a response fixture')
     parser.add_argument('--spark-model', default='spark-drift:4b-q4')
     parser.add_argument('--endpoint', default='http://127.0.0.1:11435')
+    parser.add_argument('--browser', choices=BROWSERS, default='chrome')
     args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
     declared = json.loads(args.manifest.read_bytes())
     reference = cv2.imread(str(args.manifest.parent / declared['samples'][0]['path']))
@@ -32,7 +35,7 @@ def main():
     for frame in [reference] * 10 + frames + [np.zeros_like(reference)] + frames[:1]: writer.write(frame)
     writer.release()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel='chrome', headless=True)
+        browser = launch_browser(pw, args.browser)
         page = browser.new_page(viewport={'width':1440, 'height':1100})
         errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(args.url + '/#settings')
@@ -44,8 +47,9 @@ def main():
         with page.expect_response('**/api/source') as connected:
             page.get_by_role('button',name='连接采集源',exact=True).click()
         assert connected.value.ok
-        page.goto(args.url + '/#models')
-        page.get_by_role('tab', name='视觉检测', exact=True).click()
+        page.goto(args.url + '/#models/vision')
+        expect(page).to_have_url(args.url + '/#settings/vision')
+        expect(page.get_by_role('tab', name='视觉检测', exact=True)).to_have_attribute('aria-selected', 'true')
         page.get_by_text('登记视觉模型目录', exact=True).click()
         page.get_by_label('视觉模型显示名称',exact=True).fill('公开图像视觉工程检查')
         page.get_by_label('视觉模型目录',exact=True).fill(str(args.model.resolve()))
@@ -88,7 +92,7 @@ def main():
         page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'mobile.png'),full_page=True)
-        page.goto(args.url + '/#models')
+        page.goto(args.url + '/#settings/vision')
         expect(page.get_by_text('已就绪',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'settings-mobile.png'),full_page=True)

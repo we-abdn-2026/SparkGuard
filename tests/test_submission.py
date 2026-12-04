@@ -44,12 +44,21 @@ COMPATIBILITY_RESOURCES = {
     'src/monitoring/consistency_tracker.py', 'src/monitoring/drift_detector.py',
     'src/monitoring/image_analyzer.py', 'src/dataset_checks.py',
     'src/sqlite_store.py', 'tests/test_sqlite_migrations.py',
+    'src/api/profiles.py', 'src/api/routers/lab_replay.py', 'tests/test_profiles.py',
+    'src/api/deps.py', 'src/api/routers/__init__.py',
+    'src/api/routers/monitoring.py', 'src/api/routers/baseline.py',
+    'src/api/routers/line_control.py', 'tests/test_api_routers.py',
+    'src/api/commands.py', 'src/api/routers/llm.py', 'src/api/routers/vision.py',
+    'src/api/routers/maintenance.py', 'tests/fixtures/api_openapi_slice7.json',
+    'src/api/routers/acquisition.py', 'src/api/routers/datasets_eval.py', 'src/api/routers/review.py',
+    'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 
 
 def test_source_inventory_includes_formal_docs_and_static_compatibility_resources():
     selected = {p.relative_to(PROJECT).as_posix() for p in builder.submission_files()}
     assert FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES <= selected
+    assert 'src/inspection/detector.py' not in selected
 
 
 @pytest.fixture
@@ -127,6 +136,7 @@ def test_actual_benchmark_survives_pptx_roundtrip(workspace):
     assert (workspace / "requirements-lock.txt").read_bytes() == lock_before
     with zipfile.ZipFile(bundle) as archive:
         assert FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES <= set(archive.namelist())
+        assert 'src/inspection/detector.py' not in archive.namelist()
         for name in FORMAL_DOCUMENTS | COMPATIBILITY_RESOURCES:
             assert archive.read(name) == (workspace / name).read_bytes()
         assert "docs/datasets.md" in archive.namelist()

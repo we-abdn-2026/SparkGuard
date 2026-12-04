@@ -6,6 +6,8 @@ from pathlib import Path
 import tempfile
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 from create_demo_dataset import create_demo
@@ -16,18 +18,17 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8501")
-    parser.add_argument("--channel", default="chrome")
+    parser.add_argument("--channel", choices=BROWSERS, default="chrome")
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/ui-replay")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="spark-replay-") as temporary, sync_playwright() as pw:
         manifest = create_demo(Path(temporary) / "dataset")
-        browser = pw.chromium.launch(channel=None if args.channel == "chromium" else args.channel, headless=True)
+        browser = launch_browser(pw, args.channel)
         page = browser.new_page(viewport={"width": 1440, "height": 1100})
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.goto(args.url + "/#settings")
-        page.get_by_role('tab', name='样本与回放', exact=True).click()
+        page.goto(args.url + "/#lab/datasets")
         expect(page.get_by_role("heading", name="样本管理与回放", exact=True)).to_be_visible()
         state = page.request.get(args.url + "/api/state").json()
         assert state["source"] == "synthetic", "Use a dedicated synthetic workstation"
@@ -40,10 +41,10 @@ def main():
         page.get_by_role("button", name="下一页", exact=True).click()
         page.get_by_role("button", name="sample-020", exact=True).click()
         expect(page.get_by_role("button", name="放大样本预览", exact=True)).to_be_visible()
-        page.route("**/api/datasets/*/images/21", lambda route: route.abort())
+        page.route("**/api/lab/datasets/*/images/21", lambda route: route.abort())
         page.get_by_role("button", name="sample-021", exact=True).click()
         expect(page.get_by_text("图像不可用，请检查文件或服务", exact=True)).to_be_visible()
-        page.unroute("**/api/datasets/*/images/21")
+        page.unroute("**/api/lab/datasets/*/images/21")
         page.get_by_role("button", name="sample-020", exact=True).click()
         expect(page.get_by_role("button", name="放大样本预览", exact=True)).to_be_visible()
         page.get_by_role("button", name="sample-021", exact=True).click()
@@ -65,10 +66,10 @@ def main():
         page.get_by_role("button", name="连续回放", exact=True).click()
         expect(page.get_by_test_id("replay-progress")).to_contain_text("回放完成", timeout=40000)
         expect(page.get_by_role("button", name="回放下一帧", exact=True)).to_be_disabled()
-        first = page.request.get(args.url + "/api/replay/export").json()
+        first = page.request.get(args.url + "/api/lab/replay/export").json()
         assert len(first["results"]) == 30 and first["replay"]["completed"]
         assert first["results"][-1]["sample"]["perturbation"] == "light_fade"
-        expect(page.get_by_label("采集源", exact=True)).to_have_value("dataset")
+        assert page.request.get(args.url + "/api/state").json()["source"] == "synthetic"
         page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path=str(args.output / "desktop.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
@@ -79,7 +80,7 @@ def main():
         expect(page.get_by_test_id("replay-progress")).to_contain_text("0/30")
         page.get_by_role("button", name="连续回放", exact=True).click()
         expect(page.get_by_test_id("replay-progress")).to_contain_text("回放完成", timeout=40000)
-        second = page.request.get(args.url + "/api/replay/export").json()
+        second = page.request.get(args.url + "/api/lab/replay/export").json()
         assert first["session"] != second["session"]
         assert first["results_sha256"] == second["results_sha256"]
         assert first["replay"]["fingerprint"] == second["replay"]["fingerprint"]
@@ -96,9 +97,6 @@ def main():
                              "identical repeat result digest", "390px layout"],
                   "results_sha256": first["results_sha256"], "console_errors": errors}
         (args.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        # Return the dedicated workstation to its initial source for other acceptance suites.
-        assert page.request.post(args.url + "/api/source", data={"mode": "synthetic"}).ok
-        assert page.request.post(args.url + "/api/baseline", data={"count": 20}).ok
         browser.close()
         print(json.dumps(report, ensure_ascii=False))
 

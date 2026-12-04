@@ -1,4 +1,3 @@
-import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { control, type Station } from "./FleetPage";
 
@@ -119,9 +118,6 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
             });
           }}
         >
-          <p className="muted">
-            模型与服务仍由边缘管理。官方文件在各工位校验下载，视觉配方完整传输后登记；不会自动启用视觉检测或改变采集基线。
-          </p>
           <div className="fleet-targets">
             {stations.map((station) => (
               <label className="check-label" key={station.id}>
@@ -230,7 +226,6 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
             });
           }}
         >
-          <PathBoundaryNote />
           <div className="fleet-form-grid">
             <label>
               集中入口上的配方目录
@@ -253,10 +248,7 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
               />
             </label>
           </div>
-          <p className="muted small">
-            路径指向集中入口设备。仅接受项目支持且身份、源码及依赖校验通过的完整
-            PaDiM 配方，保留阈值和封存记录。
-          </p>
+
           <button disabled={busy}>核验并登记配方</button>
         </form>
       </details>
@@ -273,12 +265,9 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
       <section className="panel">
         <div className="panel-heading">
           <h2>模型维护任务</h2>
-          <span className="muted small">不会自动重发</span>
         </div>
         <div className="fleet-card-body remote-audit-list">
-          {!jobs.length && (
-            <p className="muted">尚无集中维护任务。选择工位和操作后提交。</p>
-          )}
+          {!jobs.length && <p className="muted">尚无集中维护任务。</p>}
           {jobs.map((job) => (
             <article key={job.id}>
               <div>
@@ -350,9 +339,6 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
                   >
                     人工结束待核对
                   </button>
-                  <p className="muted small">
-                    仅解除集中任务占用，不表示执行成功；原结果保留，新操作需再次明确提交。
-                  </p>
                 </>
               )}
             </article>

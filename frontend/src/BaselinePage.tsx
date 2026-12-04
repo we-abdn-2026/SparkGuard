@@ -1,13 +1,23 @@
+import { Crosshair, Layers, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
 import { Badge, Distribution, Panel, Trend } from "./components";
-import { api } from "./api";
-import type { Baseline, EvidenceEvent, State } from "./types";
-import { metrics, metricDetails, sourceLabels, qualityReasons } from "./types";
+
 import type { Act } from "./MonitorPage";
-import { AlertEvidence } from "./AlertEvidence";
+import type { Baseline, EvidenceEvent, State } from "./types";
+import {
+  alertStateLabels,
+  metricDetails,
+  metrics,
+  qualityReasons,
+  sourceLabels,
+} from "./types";
 
 export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
+  const { api } = useApi();
+
+  const { can, profile } = useAccess();
   const [metric, setMetric] = useState("sharpness"),
     [note, setNote] = useState("");
   const [count, setCount] = useState(20),
@@ -41,8 +51,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
     <>
       <div className="page-heading">
         <div>
-          <h1>基线与漂移</h1>
-          <p>把变化放回参考坐标，判断哪些信号值得关注。</p>
+          <h1>{profile === "lab" ? "实验基线" : "基线与漂移"}</h1>
         </div>
         <Badge tone={b ? "blue" : "orange"}>
           <Layers size={13} />
@@ -182,10 +191,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 </tbody>
               </table>
             </div>
-            <p className="table-scroll-hint">
-              左右滑动或聚焦表格后用方向键查看全部列。
-            </p>
-            <p className="table-footnote">
+            <p className="muted small">
               相对变化分母采用 max(基线均值, 1)。数值对照不等于统计显著性检验。
             </p>
           </Panel>
@@ -241,8 +247,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </div>
             )}
             <p className="muted small">
-              位置变化规则要求位移大于 8 px，且配准响应大于
-              0.25。以上是演示规则，不是工业验收标准。
+              位置变化规则要求位移大于 8 px，且配准响应大于 0.25。
             </p>
           </Panel>
         </div>
@@ -277,91 +282,115 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 <dd>≥ 1</dd>
               </div>
             </dl>
-            <p className="muted small">
-              逐帧检查，任一帧拒绝则不发布新基线。检测结果必须全部成功；这些是演示取景质量门，不验证产品正常、基线稳定性或现场适用性。
-            </p>
+            <p className="muted small">逐帧检查，任一帧拒绝则不发布新基线。</p>
           </Panel>
-          <AlertEvidence alert={s.alert} ready={!!b} />
-          <Panel title="建立参考基线" action={<Layers size={18} />}>
-            <p className="muted small">
-              {s.replay
-                ? "回放基线由数据集清单固定。重新建立回放会创建新会话，历史证据保留。"
-                : "采集期间暂停监测，不应用软件扰动。候选基线通过校验并保存后才替换；失败保留旧基线与告警周期。"}
-            </p>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (
-                  confirm &&
-                  (await act(
-                    "/baseline",
-                    { count, note },
-                    "新基线已建立，请采样当前窗口。",
-                  ))
-                )
-                  setConfirm(false);
-              }}
+          <div className="baseline-alert-status" data-testid="alert-state">
+            <span>当前告警周期</span>
+            <Badge
+              tone={
+                !b || s.alert.active || s.alert.state === "unavailable"
+                  ? "orange"
+                  : "blue"
+              }
             >
-              <label>
-                样本数量
-                <input
-                  type="number"
-                  min={10}
-                  max={100}
-                  value={count}
-                  onChange={(e) => setCount(Number(e.target.value))}
-                  required
-                />
-              </label>
-              <label>
-                基线说明
-                <textarea
-                  value={note}
-                  maxLength={2000}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="工位、取景、光源与产品批次…"
-                />
-              </label>
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={confirm}
-                  onChange={(e) => setConfirm(e.target.checked)}
-                  required
-                />
-                确认当前取景适合作为参考基线
-              </label>
-              <button
-                className="primary full-width"
-                disabled={!confirm || !!s.replay}
-                type="submit"
-              >
-                <RefreshCw size={15} />
-                建立新基线
-              </button>
-            </form>
-            <details>
-              <summary>清空当前基线</summary>
+              {b ? alertStateLabels[s.alert.state] : "等待基线"}
+            </Badge>
+            {profile !== "lab" && <a href="#monitor">前往监测工作台查看告警</a>}
+          </div>
+          {profile !== "lab" && (
+            <p className="baseline-vision-link">
+              <a className="button" href="#settings/vision">
+                配置视觉检测
+              </a>
+            </p>
+          )}
+          {profile !== "lab" && (
+            <Panel title="建立参考基线" action={<Layers size={18} />}>
               <p className="muted small">
-                清空后需重建基线才能监测，不删除历史事件。
+                {s.replay
+                  ? "回放基线由数据集清单固定。"
+                  : "采集期间暂停监测，不应用软件扰动。候选基线通过校验并保存后才替换；失败保留旧基线。"}
               </p>
-              <button
-                className="danger-button"
-                disabled={!b || !!s.replay}
-                onClick={() =>
-                  act(
-                    "/baseline",
-                    undefined,
-                    "基线已清空，监测已暂停。",
-                    "DELETE",
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (
+                    confirm &&
+                    (await act(
+                      "/baseline",
+                      { count, note },
+                      "新基线已建立，请采样当前窗口。",
+                    ))
                   )
-                }
+                    setConfirm(false);
+                }}
               >
-                <Trash2 size={14} />
-                重置基线
-              </button>
-            </details>
-          </Panel>
+                <label>
+                  样本数量
+                  <input
+                    disabled={!can("baseline", "baseline")}
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={count}
+                    onChange={(e) => setCount(Number(e.target.value))}
+                    required
+                  />
+                </label>
+                <label>
+                  基线说明
+                  <textarea
+                    disabled={!can("baseline", "baseline")}
+                    value={note}
+                    maxLength={2000}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="工位、取景、光源与产品批次…"
+                  />
+                </label>
+                <label className="check-label">
+                  <input
+                    disabled={!can("baseline", "baseline")}
+                    type="checkbox"
+                    checked={confirm}
+                    onChange={(e) => setConfirm(e.target.checked)}
+                    required
+                  />
+                  确认当前取景适合作为参考基线
+                </label>
+                <button
+                  className="primary full-width"
+                  disabled={
+                    !can("baseline", "baseline") || !confirm || !!s.replay
+                  }
+                  type="submit"
+                >
+                  <RefreshCw size={15} />
+                  建立新基线
+                </button>
+              </form>
+              <details>
+                <summary>清空当前基线</summary>
+                <p className="muted small">
+                  清空后需重建基线才能监测，不删除历史事件。
+                </p>
+                <button
+                  className="danger-button"
+                  disabled={!can("baseline", "reset") || !b || !!s.replay}
+                  onClick={() =>
+                    act(
+                      "/baseline",
+                      undefined,
+                      "基线已清空，监测已暂停。",
+                      "DELETE",
+                    )
+                  }
+                >
+                  <Trash2 size={14} />
+                  重置基线
+                </button>
+              </details>
+            </Panel>
+          )}
           <Panel title="基线版本">
             <div className="version-list">
               {[...versions].reverse().map((e) => (
@@ -379,9 +408,6 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               ))}
             </div>
           </Panel>
-          <p className="bottom-note">
-            固定合成样本可能没有自然波动，不能据此估计真实产线分布。
-          </p>
         </aside>
       </div>
     </>

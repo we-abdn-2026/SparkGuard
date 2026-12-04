@@ -1,8 +1,10 @@
 export const stationScope =
   location.pathname.match(/^\/stations\/[a-z][a-z0-9-]*\//)?.[0].slice(0, -1) ??
   "";
-export function apiUrl(path: string) {
-  return path.startsWith("/api/") ? `${stationScope}${path}` : path;
+export function apiUrl(path: string, scope = "") {
+  return path.startsWith("/api/")
+    ? `${stationScope}/api${scope}/${path.slice(5)}`
+    : path;
 }
 
 async function request<T>(
@@ -11,6 +13,7 @@ async function request<T>(
   body: unknown,
   signal: AbortSignal | undefined,
   decode: (response: Response) => Promise<T>,
+  scope = "",
 ): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
@@ -25,7 +28,7 @@ async function request<T>(
     method === "GET" ? 15000 : 90000,
   );
   try {
-    const response = await fetch(apiUrl(`/api${path}`), {
+    const response = await fetch(apiUrl(`/api${path}`, scope), {
       method,
       signal: controller.signal,
       headers:
@@ -55,6 +58,25 @@ async function request<T>(
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
+}
+export function scopedApi(scope: "" | "/lab") {
+  return {
+    api: <T>(
+      path: string,
+      method = "GET",
+      body?: unknown,
+      signal?: AbortSignal,
+    ): Promise<T> =>
+      request(
+        path,
+        method,
+        body,
+        signal,
+        (response) => response.json() as Promise<T>,
+        scope,
+      ),
+    apiUrl: (path: string) => apiUrl(path, scope),
+  };
 }
 export function api<T>(
   path: string,

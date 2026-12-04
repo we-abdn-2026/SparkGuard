@@ -1,16 +1,6 @@
 import { Badge, Panel } from "./components";
-import { driftLabels, inspectionStatuses } from "./types";
 import type { Alert } from "./types";
-
-const labels: Record<Alert["state"], string> = {
-  warming: "预热证据不足",
-  active: "告警持续",
-  blocked: "恢复证据不足",
-  recovering: "恢复确认中",
-  recovered: "规则已恢复",
-  clear: "未触发规则",
-  unavailable: "采集不可用",
-};
+import { alertStateLabels, driftLabels, inspectionStatuses } from "./types";
 
 export function AlertEvidence({
   alert,
@@ -27,7 +17,7 @@ export function AlertEvidence({
       action={
         <div data-testid="alert-state">
           <Badge tone={!ready || warning ? "orange" : "blue"}>
-            {ready ? labels[alert.state] : "等待基线"}
+            {ready ? alertStateLabels[alert.state] : "等待基线"}
           </Badge>
         </div>
       }
@@ -67,8 +57,7 @@ export function AlertEvidence({
       )}
       <p className="muted small">
         首次异常立即留存；同一周期只建立一条自动事件。完整检测窗口内连续{" "}
-        {alert.recovery_samples}{" "}
-        帧无规则异常才确认恢复。采集失败、检测不可用与预热均不能计入恢复；规则恢复不代表产品合格。
+        {alert.recovery_samples} 帧无规则异常才确认恢复。
       </p>
     </Panel>
   );

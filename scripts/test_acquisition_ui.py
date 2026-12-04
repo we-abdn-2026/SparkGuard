@@ -10,6 +10,8 @@ import tempfile
 import cv2
 import numpy as np
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,12 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', default='http://127.0.0.1:8501')
-    parser.add_argument('--channel', default='chrome')
+    parser.add_argument('--channel', choices=BROWSERS, default='chrome')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-acquisition')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=None if args.channel == 'chromium' else args.channel, headless=True)
+        browser = launch_browser(pw, args.channel)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -62,7 +64,7 @@ def main():
         panel.get_by_label('独立原因标签', exact=True).select_option('none')
         panel.get_by_label('标注依据', exact=True).fill('UI_LABEL_WITHHELD')
         panel.get_by_role('button', name='保存样本标注', exact=True).click()
-        expect(panel.get_by_role('status')).to_contain_text('独立核验标注已保存')
+        expect(panel.locator('.acquisition-body > [role="status"]').filter(has_text='独立核验标注已保存')).to_be_visible()
         with page.expect_response('**/api/acquisition/batches/*/publish') as publication:
             panel.get_by_role('button', name='发布为回放数据集', exact=True).click()
         expect(panel.get_by_test_id('published-capture')).to_contain_text('合成采集验收')
@@ -72,11 +74,11 @@ def main():
         # Published confirmation must survive the state revision poll.
         page.wait_for_timeout(1200)
         expect(panel.get_by_test_id('published-capture')).to_be_visible()
-        expect(page.get_by_label('已导入数据集', exact=True).locator(f'option[value="{dataset_id}"]')).to_have_count(1)
+        assert page.request.get(args.url + '/api/lab/datasets/' + dataset_id).ok
         panel.get_by_label('独立缺陷标签', exact=True).select_option('defect')
         panel.get_by_label('独立原因标签', exact=True).select_option('product')
         panel.get_by_role('button', name='保存样本标注', exact=True).click()
-        expect(panel.get_by_role('status')).to_contain_text('独立核验标注已保存')
+        expect(panel.locator('.acquisition-body > [role="status"]').filter(has_text='独立核验标注已保存')).to_be_visible()
         with page.expect_response('**/api/acquisition/batches/*/publish') as publication:
             panel.get_by_role('button', name='发布为回放数据集', exact=True).click()
         second_id = publication.value.json()['id']
@@ -94,20 +96,20 @@ def main():
         page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output / 'mobile.png'), full_page=True)
-        page.get_by_role('tab', name='样本与回放', exact=True).click()
+        page.goto(args.url + '/#lab/datasets')
         page.get_by_label('已导入数据集', exact=True).select_option(second_id)
         page.get_by_role('button', name='建立回放', exact=True).click()
         expect(page.get_by_test_id('replay-progress')).to_contain_text('0/1')
-        page.get_by_role('tab', name='采集准备', exact=True).click()
-        expect(panel.get_by_role('button', name='采集预览帧', exact=True)).to_be_disabled()
-        page.get_by_role('tab', name='样本与回放', exact=True).click()
+        page.goto(args.url + '/#settings/capture')
+        expect(panel.get_by_role('button', name='采集预览帧', exact=True)).to_be_enabled()
+        page.goto(args.url + '/#lab/datasets')
         page.get_by_role('button', name='回放下一帧', exact=True).click()
         expect(page.get_by_test_id('replay-progress')).to_contain_text('回放完成')
-        exported = page.request.get(args.url + '/api/replay/export').json()
+        exported = page.request.get(args.url + '/api/lab/replay/export').json()
         assert exported['results'][0]['sample']['label']['defect'] == 'defect'
         assert page.request.post(args.url + '/api/source', data={'mode': 'synthetic'}).ok
         page.set_viewport_size({'width': 1440, 'height': 1100})
-        page.reload()
+        page.goto(args.url + '/#settings/capture')
         page.get_by_role('tab', name='采集准备', exact=True).click()
         panel.get_by_label('留存批次', exact=True).select_option(batch_id)
         with tempfile.TemporaryDirectory(prefix='spark-acquisition-ui-') as temporary:
@@ -123,10 +125,10 @@ def main():
             expect(panel.get_by_role('button', name='留存预览样本', exact=True)).to_be_disabled()
             panel.get_by_label('留存分组', exact=True).select_option('evaluation')
             panel.get_by_role('button', name='留存预览样本', exact=True).click()
-            expect(panel.get_by_role('status')).to_contain_text('预览像素已留存')
+            expect(panel.locator('.acquisition-body > [role="status"]')).to_contain_text('预览像素已留存')
             panel.get_by_role('button', name='采集预览帧', exact=True).click()
             expect(panel.get_by_role('alert')).to_be_visible()
-            expect(panel.get_by_role('status')).to_have_count(0)
+            expect(panel.locator('.acquisition-body > [role="status"]')).to_have_count(0)
             expect(panel.get_by_role('button', name='放大取景预览', exact=True)).to_have_count(0)
             expect(panel.get_by_role('button', name='留存预览样本', exact=True)).to_be_disabled()
         assert page.request.post(args.url + '/api/source', data={'mode': 'synthetic'}).ok
@@ -137,7 +139,7 @@ def main():
             status=409, content_type='application/json', body='{"detail":"留存失败验收夹具"}'))
         panel.get_by_role('button', name='留存预览样本', exact=True).click()
         expect(page.get_by_role('alert').filter(has_text='留存失败验收夹具')).to_be_visible()
-        expect(panel.get_by_role('status')).to_have_count(0)
+        expect(panel.locator('.acquisition-body > [role="status"]')).to_have_count(0)
         page.unroute('**/api/acquisition/batches/*/samples')
         assert not errors, errors
         assert page.request.post(args.url + '/api/source', data={'mode': 'synthetic'}).ok

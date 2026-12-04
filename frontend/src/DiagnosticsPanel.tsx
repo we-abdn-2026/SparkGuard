@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, apiUrl } from "./api";
+import { useApi } from "./ApiScope";
+
 import { Panel } from "./components";
 
 interface Diagnostic {
@@ -21,6 +22,8 @@ interface Diagnostic {
   };
 }
 export function DiagnosticsPanel() {
+  const { api, apiUrl } = useApi();
+
   const [info, setInfo] = useState<Diagnostic>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,9 +71,7 @@ export function DiagnosticsPanel() {
               : info.environment.system}{" "}
             / {info.environment.architecture} · Python {info.environment.python}
           </p>
-          <p className="muted small">
-            {info.environment.runtime_plan.guidance}
-          </p>
+
           {info.environment.runtime_plan.install_url && (
             <p>
               <a
@@ -89,9 +90,7 @@ export function DiagnosticsPanel() {
                 ? "视觉依赖已安装，加载时检查版本与可用性。"
                 : "尚未安装完整视觉依赖。"}
             </p>
-            <p className="muted small">
-              {info.environment.visual_dependencies.guidance}
-            </p>
+
             <pre className="model-log">
               {info.environment.visual_dependencies.command}
             </pre>
@@ -105,9 +104,6 @@ export function DiagnosticsPanel() {
                 "python scripts/diagnose_workstation.py --endpoint http://127.0.0.1:8501\npython scripts/diagnose_workstation.py"
               }
             </pre>
-            <p className="muted small">
-              有地址时获取与页面相同的当前诊断；不传地址仅检查环境，不推断服务已启动。
-            </p>
           </details>
         </>
       )}
@@ -119,9 +115,6 @@ export function DiagnosticsPanel() {
           下载工作台诊断包
         </a>
       </div>
-      <p className="muted small">
-        不含图像、人工记录或提示词；分享前检查包中的本机路径和日志。
-      </p>
     </Panel>
   );
 }

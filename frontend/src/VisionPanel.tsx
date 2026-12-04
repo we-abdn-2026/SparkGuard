@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { PathInput } from "./PathInput";
 import { ScanEye } from "lucide-react";
-import { Panel, Badge } from "./components";
-import type { State } from "./types";
+import { useEffect, useRef, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+import { Badge, Panel } from "./components";
 import type { Act } from "./MonitorPage";
-import { api } from "./api";
+import { PathInput } from "./PathInput";
+import type { State } from "./types";
 
 interface VisualAsset {
   id: string;
@@ -44,6 +45,9 @@ const fileLabels: Record<string, string> = {
 };
 
 export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
+  const { api } = useApi();
+
+  const { can } = useAccess();
   const [catalog, setCatalog] = useState<Catalog>({
     assets: [],
     selections: [],
@@ -142,6 +146,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       <p className="muted small">
         视觉模型读取图像，复核模型读取文本指标。加载、重载或停用视觉模型会清空当前基线，历史事件保留。
       </p>
+
       <p className="small">
         当前模型：
         {current?.name ||
@@ -187,7 +192,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               min="0.1"
               max="10"
               step="0.1"
-              disabled={blocked}
+              disabled={!can("vision", "connect_vision") || blocked}
               value={timeout}
               onChange={(event) => setTimeout(Number(event.target.value))}
             />
@@ -203,13 +208,22 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           刷新视觉资产
         </button>
         <button
-          disabled={blocked || !asset || asset.file_status !== "compatible"}
+          disabled={
+            !can("vision", "connect_vision") ||
+            blocked ||
+            !asset ||
+            asset.file_status !== "compatible"
+          }
           onClick={() => void connect(selected, timeout)}
         >
           连接／重载视觉模型
         </button>
         <button
-          disabled={blocked || runtime.status === "disabled"}
+          disabled={
+            !can("vision", "disconnect_vision") ||
+            blocked ||
+            runtime.status === "disabled"
+          }
           className="secondary"
           onClick={() =>
             void act(
@@ -224,6 +238,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
         </button>
         <button
           disabled={
+            !can("vision", "connect_vision") ||
             blocked ||
             !previous ||
             catalog.assets.find((item) => item.id === previous.model_id)
@@ -273,7 +288,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               required
               maxLength={100}
               value={name}
-              disabled={busy}
+              disabled={!can("vision", "import_visual_asset") || busy}
               onChange={(event) => setName(event.target.value)}
               placeholder="例如 PCB4 正常参考模型"
             />
@@ -283,10 +298,13 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
             value={path}
             onChange={setPath}
             directory
-            disabled={busy}
+            disabled={!can("vision", "import_visual_asset") || busy}
             placeholder="填写后端设备上的固定配方目录"
           />
-          <button disabled={busy} type="submit">
+          <button
+            disabled={!can("vision", "import_visual_asset") || busy}
+            type="submit"
+          >
             {busy ? "正在登记…" : "校验并登记视觉模型"}
           </button>
         </form>
@@ -329,6 +347,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           <label>
             封存模型显示名称
             <input
+              disabled={!can("vision", "import_visual_release")}
               aria-label="封存模型显示名称"
               required
               maxLength={100}
@@ -341,15 +360,17 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
             value={protocol}
             onChange={setProtocol}
             directory
-            disabled={busy}
+            disabled={!can("vision", "import_visual_release") || busy}
           />
           <PathInput
             label="官方视觉权重文件"
             value={weights}
             onChange={setWeights}
-            disabled={busy}
+            disabled={!can("vision", "import_visual_release") || busy}
           />
-          <button disabled={blocked}>校验封存协议并登记</button>
+          <button disabled={!can("vision", "import_visual_release") || blocked}>
+            校验封存协议并登记
+          </button>
         </form>
       </details>
       {asset && (
@@ -363,11 +384,16 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
             value={repairPath}
             onChange={setRepairPath}
             directory
-            disabled={busy}
+            disabled={!can("vision", "repair_visual_asset") || busy}
           />
           <div className="actions">
             <button
-              disabled={blocked || !inactive || !repairPath}
+              disabled={
+                !can("vision", "repair_visual_asset") ||
+                blocked ||
+                !inactive ||
+                !repairPath
+              }
               onClick={async () => {
                 setBusy(true);
                 setError("");
@@ -419,7 +445,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               </p>
               <p>{removal.scope}</p>
               <button
-                disabled={blocked || !inactive}
+                disabled={
+                  !can("vision", "remove_visual_asset") || blocked || !inactive
+                }
                 onClick={async () => {
                   setBusy(true);
                   setError("");
@@ -459,7 +487,11 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
                 {new Date(item.removed * 1000).toLocaleString("zh-CN")}
               </p>
               <button
-                disabled={blocked || !item.files_present}
+                disabled={
+                  !can("vision", "restore_visual_asset") ||
+                  blocked ||
+                  !item.files_present
+                }
                 onClick={async () => {
                   setBusy(true);
                   setError("");

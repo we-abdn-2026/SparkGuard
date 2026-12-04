@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
-import { api } from "./api";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+
 import { Badge } from "./components";
-import { inspectionStatuses } from "./types";
 import type {
+  Alignment,
   Detection,
   DetectionAvailability,
   InspectionProducer,
   InspectionResult,
   InspectionSource,
-  Alignment,
 } from "./types";
+import { inspectionStatuses } from "./types";
 
 export function AlignmentEvidence({
   alignment,
@@ -63,6 +65,9 @@ export function InspectionInput({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const { api } = useApi();
+
+  const { can } = useAccess();
   const [path, setPath] = useState("");
   const [packages, setPackages] = useState<ResultSummary[]>([]);
   const [results, setResults] = useState<InspectionResult[] | null>(null);
@@ -106,9 +111,7 @@ export function InspectionInput({
   return (
     <div className="inspection-input">
       <h3>质检结果来源</h3>
-      <p className="muted small">
-        为下一次回放选择检测结果。外部判定与独立缺陷标签分别保存；改变选择不影响当前回放。
-      </p>
+
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -140,13 +143,17 @@ export function InspectionInput({
         <label>
           检测结果文件路径
           <input
+            disabled={!can("acquisition", "import_results")}
             value={path}
             required
             onChange={(e) => setPath(e.target.value)}
             placeholder="/path/to/inspection-results.json"
           />
         </label>
-        <button disabled={busy} type="submit">
+        <button
+          disabled={!can("acquisition", "import_results") || busy}
+          type="submit"
+        >
           {busy ? "正在校验结果…" : "导入检测结果"}
         </button>
       </form>
@@ -198,12 +205,7 @@ export function InspectionInput({
                   ? "缺失（结果包未提供）"
                   : `${inspectionStatuses[result.status]}${result.status === "ok" ? ` · ${result.is_ng ? "NG" : "OK"} · ${selected.producer.score_semantics === "anomaly_score" ? `异常分数 ${result.anomaly_score?.toFixed(3)}` : `判定置信度 ${result.confidence?.toFixed(3)}`}` : ""}`}
           </p>
-          {selected.producer.score_semantics === "anomaly_score" && (
-            <p className="muted small">
-              固定阈值 {selected.producer.decision_threshold?.toFixed(3)}
-              ；异常分数不是置信度，高于阈值判 NG。
-            </p>
-          )}
+
           <AlignmentEvidence
             alignment={result?.alignment}
             detectorError={result?.error}
@@ -299,11 +301,7 @@ export function InspectionEvidence({
           </div>
         </dl>
       )}
-      {anomaly && (
-        <p className="muted small">
-          异常分数未经概率标定；置信度、稳定性与综合评分不计算。原图成像观测保留，对齐只用于检测器。
-        </p>
-      )}
+
       <AlignmentEvidence
         alignment={detection?.metadata.result?.alignment}
         detectorError={detection?.metadata.result?.error}
@@ -321,13 +319,6 @@ export function InspectionEvidence({
           当前窗口 {availability.unavailable}/{availability.total}{" "}
           个结果不可用，一致性统计暂停，图像观测继续。
         </div>
-      )}
-      {external && (
-        <p className="muted small">
-          {anomaly
-            ? "阈值判定不等于独立缺陷标签。"
-            : "高置信度不代表合格；预测结果不等于独立缺陷标签。"}
-        </p>
       )}
     </div>
   );

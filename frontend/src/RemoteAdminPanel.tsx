@@ -84,9 +84,6 @@ export function RemoteAdminPanel() {
         </button>
       </div>
       <div className="fleet-card-body">
-        <p className="muted">
-          查看账号仅浏览；操作账号可采集、复核与人工控制；管理账号维护部署、工位和账号。账号变更会撤销已有会话。
-        </p>
         {error && (
           <p className="notice error" role="alert">
             {error}
@@ -211,9 +208,7 @@ export function RemoteAdminPanel() {
           </form>
         )}
         <h3>最近修改操作</h3>
-        <p className="muted small">
-          记录为接口响应；后台任务和设备执行结果需在对应工位核对。未收到确定响应保留为待核对。
-        </p>
+
         <div className="remote-audit-list">
           {items.map((item) => (
             <article key={item.id}>

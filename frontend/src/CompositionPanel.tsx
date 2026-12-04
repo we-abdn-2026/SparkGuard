@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
 import { Layers, Trash2 } from "lucide-react";
-import { api } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { useAccess } from "./AccessContext";
+import { useApi } from "./ApiScope";
+
 import { Badge, ImageView, Panel } from "./components";
-import { defectLabels } from "./types";
 import type {
   CaptureBatch,
   CaptureBatchSummary,
@@ -11,6 +12,7 @@ import type {
   DatasetSummary,
   State,
 } from "./types";
+import { defectLabels } from "./types";
 
 type Selection = {
   kind: "capture" | "dataset";
@@ -36,6 +38,9 @@ type Preflight = {
 };
 
 export function CompositionPanel({ state: s }: { state: State }) {
+  const { api } = useApi();
+
+  const { can } = useAccess();
   const [kind, setKind] = useState<Selection["kind"]>("capture");
   const [catalog, setCatalog] = useState<
     (CaptureBatchSummary | DatasetSummary)[]
@@ -151,7 +156,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
       <Panel title="跨批次数据集编排" action={<Layers size={19} />}>
         <div className="acquisition-body">
           <p className="muted small">
-            从采集批次或已导入数据集选择参考与评估样本，保留原样本身份、标签和来源。发布前检查批次交叉与重复像素；检查通过不等于完成盲测。
+            从采集批次或已导入数据集选择参考与评估样本，保留原样本身份、标签和来源。发布前检查批次交叉与重复像素。
           </p>
           {error && (
             <div className="notice danger" role="alert">
@@ -197,6 +202,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
               <label>
                 加入用途
                 <select
+                  disabled={!can("datasets_eval", "composition_preflight")}
                   aria-label="加入用途"
                   value={split}
                   onChange={(e) =>
@@ -209,7 +215,11 @@ export function CompositionPanel({ state: s }: { state: State }) {
               </label>
               <div className="actions">
                 <button
-                  disabled={busy || !samples.length}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !samples.length
+                  }
                   onClick={() => add(samples.filter((x) => x.split === split))}
                 >
                   加入来源的{split === "baseline" ? "参考" : "评估"}组
@@ -241,7 +251,11 @@ export function CompositionPanel({ state: s }: { state: State }) {
                           {defectLabels[sample.label.defect]}
                         </button>
                         <button
-                          disabled={busy || !!selected}
+                          disabled={
+                            !can("datasets_eval", "composition_preflight") ||
+                            busy ||
+                            !!selected
+                          }
                           onClick={() => add([sample])}
                         >
                           {selected
@@ -284,7 +298,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                 编排数据集名称
                 <input
                   maxLength={200}
-                  disabled={busy}
+                  disabled={
+                    !can("datasets_eval", "composition_publish") || busy
+                  }
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="工位 A · 参考与独立评估"
@@ -294,7 +310,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                 编排说明
                 <textarea
                   maxLength={2000}
-                  disabled={busy}
+                  disabled={
+                    !can("datasets_eval", "composition_publish") || busy
+                  }
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="采集划分依据与使用范围"
@@ -318,7 +336,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     <select
                       aria-label={`样本 ${index + 1} 用途`}
                       value={selection.split}
-                      disabled={busy}
+                      disabled={
+                        !can("datasets_eval", "composition_preflight") || busy
+                      }
                       onChange={(e) =>
                         setSelections(
                           selections.map((x, i) =>
@@ -338,7 +358,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     <button
                       className="icon-button"
                       aria-label={`移除样本 ${index + 1}`}
-                      disabled={busy}
+                      disabled={
+                        !can("datasets_eval", "composition_preflight") || busy
+                      }
                       onClick={() =>
                         setSelections(selections.filter((_, i) => i !== index))
                       }
@@ -350,13 +372,22 @@ export function CompositionPanel({ state: s }: { state: State }) {
               </div>
               <div className="actions">
                 <button
-                  disabled={busy || !selections.length}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !selections.length
+                  }
                   onClick={() => setSelections([])}
                 >
                   清空编排选择
                 </button>
                 <button
-                  disabled={busy || !name.trim() || selections.length < 11}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !name.trim() ||
+                    selections.length < 11
+                  }
                   onClick={() =>
                     void perform(async () => {
                       const requestedRevision = sourceRevision.current;
@@ -385,10 +416,13 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     </p>
                   ))}
                   <p className="muted small">
-                    数据检查完成 ；发布时重新校验源记录与像素。
+                    数据检查完成；发布时重新校验源记录与像素。
                   </p>
+
                   <button
-                    disabled={busy}
+                    disabled={
+                      !can("datasets_eval", "composition_publish") || busy
+                    }
                     onClick={() =>
                       void perform(async () => {
                         const result = await api<DatasetSummary>(
@@ -410,9 +444,6 @@ export function CompositionPanel({ state: s }: { state: State }) {
               )}
             </div>
           </div>
-          <p className="muted small">
-            选择只保留在当前页面；发布生成固定版本，不修改来源草稿、已有数据集或工作站会话。来源标签有变化时须刷新并重新检查。仅有导入批次名称时仍属于来源声明。
-          </p>
         </div>
       </Panel>
     </div>

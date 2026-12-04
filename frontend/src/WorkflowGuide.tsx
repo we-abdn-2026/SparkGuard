@@ -1,12 +1,7 @@
+import { ArrowRight, CheckCircle2, Compass, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  Circle,
-  Compass,
-  RefreshCw,
-} from "lucide-react";
-import { api } from "./api";
+import { useApi } from "./ApiScope";
+
 import { Badge, Panel } from "./components";
 import type { State } from "./types";
 
@@ -37,10 +32,11 @@ export function WorkflowGuide({
   state: State;
   navigate: (page: string) => void;
 }) {
+  const { api } = useApi();
+
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [demoConfirmed, setDemoConfirmed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -66,13 +62,9 @@ export function WorkflowGuide({
   return (
     <Panel
       title="操作引导"
-      eyebrow="从准备到留证"
       action={<Compass size={19} />}
       className="workflow-panel"
     >
-      <p className="muted">
-        按当前工作台状态提示下一步。已具备表示工程条件或记录存在，不代表检测与原因判断正确。
-      </p>
       {error && (
         <div className="notice danger" role="alert">
           读取操作引导失败：{error}
@@ -99,7 +91,6 @@ export function WorkflowGuide({
               </span>
               <div>
                 <strong>{step.title}</strong>
-                <p>{step.detail}</p>
               </div>
               <Badge
                 tone={
@@ -123,30 +114,6 @@ export function WorkflowGuide({
           ))}
         </ol>
       )}
-      <details className="workflow-demo">
-        <summary>
-          <Circle size={14} />
-          合成演示与独立工作空间
-        </summary>
-        <p className="muted">
-          日常数据库不会被清空。需要独立演示时，按启动说明选择新数据库和空闲端口。本页面仅提示，不启动其他服务。
-        </p>
-        <label className="check-label">
-          <input
-            type="checkbox"
-            checked={demoConfirmed}
-            onChange={(e) => setDemoConfirmed(e.target.checked)}
-          />
-          确认当前仅演示软件变化，不作为真实工位证据
-        </label>
-        {demoConfirmed && (
-          <p>
-            在“扰动演示”选择失焦或光照衰减 → 采样留存事件 → 查看规则事实 →
-            可选模型复核 → 保存人工记录 →
-            导出会话。恢复条件后继续采样，查看连续恢复记录。
-          </p>
-        )}
-      </details>
     </Panel>
   );
 }

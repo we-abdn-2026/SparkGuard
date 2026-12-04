@@ -214,6 +214,56 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
 
 `tests/test_sqlite_migrations.py` 覆盖连接配置／关闭／线程归属、外部事务回滚、版本 0 纳管及回填幂等、未知高版本原文件保护、逐步失败原子回滚／重试、并发初始化、只读源、活动 WAL 快照、CLI／工作空间恢复、归档反馈保留和失败清理；`tests/test_submission.py` 核验新模块与专项测试进入隔离 ZIP 且字节一致。封存视觉、复核 v1、测量执行源码与静态身份期望保持原样；不包含检测／复核效果、真实断电或硬件验收。
 
+**Slice 7 已实施边界**：`src/api/deps.py` 集中提供 `station`、`path_access`、`remote_config`、`station_id` 和 `control_actor`；均逐请求读取 `request.app.state`，远程配置由 `create_app()` 写入各自应用，工作站与路径访问对象仍由原 lifespan 创建及关闭。模块不保存跨应用的可变依赖，不改变单 `Workstation`、锁、存储或模型执行链路。
+
+`src/api/routers/monitoring.py` 承接健康、受管关闭、运行状态、操作引导、采样、扰动、采集源与图像的 8 个端点；`baseline.py` 承接基线建立／清除／历史的 3 个端点；`line_control.py` 承接模拟停线的 6 个端点。`create_app()` 在前端静态兜底挂载之前注册这些互不重叠的路由，其余领域留待 Slice 8–9。所有路径、方法、请求模型约束、响应与错误语义保留，TrustedHost／本机来源／远程认证的安装顺序、异常处理器与 lifespan 不变。移出的六个 Command 模型在 `src.api.app` 保留原导入路径；只在显式迁移该公共导入契约及其调用方后才删除重导出。
+
+锁定的 FastAPI 0.142.4 使用 `include_router()` 时会在 `app.routes` 保存无 `path`／`methods` 的分组对象。为保持既有扁平路由清单契约，工厂通过公开 `add_api_route()` 逐条注册领域 `APIRouter` 的路径、方法、端点与名称，每个应用生成独立路由对象；本切片路由均无前缀、自定义响应元数据、router dependencies 或生命周期。后续若引入这些配置，须同步扩展注册契约与测试，不能默默丢失配置。
+
+删除未使用的 `src/inspection/detector.py`，同步移除包初始化导入和 `__all__` 中七个旧 detector 符号；相机与扰动导出保留。`tests/test_api_routers.py` 覆盖实际领域挂载、完整静态／动态路由首匹配与前端兜底、middleware 顺序、Command 重导出及验证、并存本机／远程应用的状态／基线／路径／控制操作者隔离、各自关闭生命周期、控制器关闭认证和新进程下 inspection 导入清洁度。`tests/test_submission.py` 在隔离目录核验公共依赖、路由和新增测试的收集及 ZIP 字节，并拒绝包含已删除 detector。原 `API_ROUTES`、静态兼容字面量、封存视觉／复核 v1 及测量执行文件保持不变；验证不涉及真实摄像头、PLC 或模型效果。
+
+**Slice 8 已实施边界**：`src/api/routers/llm.py` 机械承接模型连接、配置、策略、取消、诊断、任务、日志与动态动作的 8 个端点；全部静态 `/api/model/*`（含任务和日志）先于 `/api/model/{action}` 注册，保留管理锁、202 `pending`、任务终态留存及远程 executable 的显式／已保存路径守卫。`vision.py` 承接视觉目录、传输、导入、封存协议导入、修复、卸载预览／卸载、回收恢复和实时连接／停用的 10 个端点；`maintenance.py` 承接路径浏览、存储、两类备份、保留预览、归档、压缩、归档列表／下载、工作站诊断和会话导出的 11 个端点。仍按 Slice 7 的扁平注册方式在前端兜底前挂载，每次请求读取各自应用的依赖；单工作站、锁范围、维护屏障、中间件与 lifespan 不变，余下采集数据／回放研究／事件路由留待 Slice 9。
+
+移出的八个领域请求模型继续在 `src.api.app` 重导出；视觉修复与数据导入共用的 `DatasetImportCommand` 移至 `src/api/commands.py`，同样保留原导入路径，避免路由反向导入工厂。兼容对象和删除条件沿用 Slice 7 的公共导入契约。`tests/test_api.py` 两处 `SparkXClient` monkeypatch 已同步指向实际依赖入口 `src.api.routers.llm`，失败替身仍核验连接证据清除，不保留无效替身。
+
+`tests/fixtures/api_openapi_slice7.json` 在迁移前 revision `0bb7e39703e07140b359fff2f44ceaee43d02b45` 捕获完整本机 OpenAPI 及远程模式仅有的 access 路径差异，期望不由当前路由重算。`tests/test_api_routers.py` 对本机／远程工厂生成的完整 Schema 逐字段全等比较，扩展至六组共 46 个端点的唯一挂载、静态／动态注册顺序、请求验证和模型重导出；并验证并存应用的模型配置／任务／日志、视觉目录／回收／实时停用、导出工位身份／事件与诊断隔离，202 接受到成功／失败／取消及重启终态留存，维护期间三组写请求屏障与成功／失败后的释放。路径、状态码、错误消息和下载响应头保留原值。新增源码与固定 OpenAPI 资源由源码包白名单及 `tests/test_submission.py` 在隔离 ZIP 核验字节，不覆盖历史交付物。既有 `API_ROUTES`、`compatibility_fixtures.py`、封存视觉／复核 v1 及 `EXECUTION_FILES` 测量源码未修改；这些验证不代表真实模型、摄像头、PLC 或效果验收。
+
+**Slice 9 已实施边界**：`src/api/routers/acquisition.py` 承接采集预检／预览图、批次与样本留存／标注／图片／发布、数据集导入／查询／图片及外部质检结果导入／查询的 16 个端点；`datasets_eval.py` 承接跨批次预检／发布、回放准备／导出／历史、离线评估／比较和复核研究导入／查询／盲评卡／评分的 13 个端点；`review.py` 承接会话、待办、事件分页／详情、人工判定与模型复核的 6 个端点，以及原 `lifecycle_events`、`incident_lifecycle` 和 `bundle` 辅助函数。Slice 8 后剩余内联 HTTP 端点共 36 个，其中包含本机 `/api/access`；本次迁出全部 35 个业务端点后，九组 router 共 81 个业务端点，加上本机 access 仍为原 82 个端点。
+
+`app.py` 仅保留应用工厂、lifespan、本机 access、中间件、全局异常处理器、扁平路由注册、静态前端挂载与请求模型公共导入兼容。迁出的七个请求模型及原导入的编排／评分模型继续从 `src.api.app` 重导出，删除条件沿用 Slice 7；领域模块不反向导入工厂。全部迁移模型、端点和生命周期辅助函数经 AST 对比，除 `app` 装饰器改为 `router` 外逻辑一致；保留单 `Workstation`、逐请求依赖、原锁范围、I/O 错误边界、JSON、分页、状态码、响应头及静态优先顺序。此次只建立事件复核、数据资产与离线研究的模块边界，Edge／Lab 能力矩阵与独立生命周期仍待 Slice 10，不提前减锁或限制现有端点。
+
+`tests/test_api_routers.py` 增加工厂无内联业务函数／路由的结构断言，覆盖九组完整路由的唯一挂载、无重复与首匹配无遮蔽；本机／远程完整 OpenAPI 继续与原 `tests/fixtures/api_openapi_slice7.json` 逐字段全等比较，不更新期望。扩充请求模型重导出与非法输入校验、采集／回放／复核写请求的维护屏障，以及远程／本机并存应用的批次／预览、数据集／回放／评估、研究报告与事件判定隔离。检查现有 monkeypatch 后未发现依赖本次迁出符号的旧 `src.api.app` 替身，无需改写；既有替身仍指向实际调用模块。`tests/test_submission.py` 增加三个模块的独立资源清单，并在隔离源码 ZIP 检查收集与字节一致性。`API_ROUTES`、固定 OpenAPI、兼容静态字面量、封存视觉／复核 v1 与 `EXECUTION_FILES` 执行源码保持原样；验证不包含模型效果、真实摄像头或 PLC 验收。
+
+**Slice 10 已实施边界**：`src/api/profiles.py` 定义服务端 `workstation`／`edge`／`lab` 档案和按领域／动作解析的能力矩阵。显式工厂参数优先于 `SPARK_PROFILE`；未配置时保持 `workstation` 的原 82 端点及固定 OpenAPI 全等。`edge` 注册 69 个端点，物理移除整组编排／回放／评估／复核研究路由；`lab` 注册 36 个端点，仅保留离线数据读取／导入、编排、回放／导出／评估、复核研究、事件读取、诊断、健康及控制器关闭等基础入口，不注册相机／视频源切换、软件扰动、实时采样、基线写入、模拟停线与模型运行管理。相同路径仍有只读方法时，禁止写方法返回 405，其余不存在路径返回 404；远程请求仍须先通过认证与授权。Fleet 继续由独立 `create_fleet()` 提供，受管入口不登记 Edge/Lab 数据目录所有权。
+
+本机／远程 `/api/access` 和 `/api/state` 返回权威 `profile` 与 `capabilities`，`/api/health` 返回 `profile`；矩阵按 `capabilities.<router 模块名>.<endpoint 函数名>` 返回布尔值，capture 和 model 动态动作额外展开。值为“该档案物理挂载且当前角色获准”，不代表当前帧／模型已就绪。未登录者全部为 false；本机等同 admin；个人角色逐请求从当前账号解析。控制器专用 shutdown 始终不授予浏览器，仍由私有 token 核验。保留原 82 端点 `permitted()` 布尔值和 `compatibility_fixtures.py` 零改动，operator 可读诊断／引导及执行取景预检、既有日常操作，模型策略和维护写操作仍仅 admin；Lab 新增 `POST /api/replay/step` 授权给 operator／admin。Slice 11 直接消费此矩阵并按动作展示，不再硬编码整页禁用；浏览器 query/header 不参与 profile 选择。
+
+Lab 默认端口 8502、数据库 `data/lab/lab.db`，Workstation／Edge 仍默认 8501、`data/db/drift_monitor.db`。Lab 启动保留空 Monitor 作为独立回放测量容器，但没有采集源、基线、默认帧、模拟停线控制器或实时／模型健康后台线程；读取页面与重启不产生合成监测会话。先 `POST /api/replay` 固定清单，再显式逐次 `POST /api/replay/step` 执行一帧，原回放导出／历史／比较协议保持不变。未建立回放不能执行 step，且无实时 capture 替代入口。
+
+运行目录原子登记 `.spark-profile.json`，绑定 Lab 或产线 runtime 域；不同域禁止共用数据库及其相邻资产目录，核验真实路径并拒绝多硬链接数据库。默认生产目录禁止 Lab 使用，默认 Lab 目录禁止产线使用。旧生产目录可登记纳管；Lab 只接受新空目录或已有 Lab 标记的目录，不通过改名接管未标记的旧数据库。所有权标记保留在运行目录，不属于可移植实验数据或源码包；数据通过原显式导入流程进入 Lab。`app_runtime.py` receipt 与实时控制器核对 profile、数据库、端口及实例；同端口不同档案须先显式 stop，restart 不代替这一步。`workstation.py --profile`、`serve_remote.py --profile` 与 `run.py --profile` 共用档案；远程传输 mode 和产品 profile 分开，远程 Lab 使用 `--mode edge --profile lab`（直接入口为 `serve_remote.py edge --profile lab`）。
+
+`tests/test_profiles.py` 覆盖三档路由／OpenAPI 物理清单、越界请求、伪造浏览器输入、三角色及账号撤销能力变化、Lab 空启动／重启、固定回放／编排／评估／研究评分留存、目录竞态与路径别名、真实受管进程及 CLI profile 冲突。新增模块与专项测试在隔离源码 ZIP 核验收集和字节。固定兼容字面量、OpenAPI、封存视觉／复核 v1 和测量执行源码未修改；此切片不包含前端页面重排、检测／复核效果或真实硬件验收。
+
+**Slice 11 已实施边界**：前端 `AccessContext` 直接消费 `/api/access` 的 profile 与动作能力矩阵，未知能力默认禁用；移除 App 整页权限 fieldset。viewer／operator 保留导航、SectionTabs、引导跳转、查询筛选、分页、趋势与图像查看，只按具体 endpoint 禁用写按钮和表单字段。operator 日常采集、基线、事件复核、手动停线／复位／确认、取景预检、批次留存／标注／发布及回放按服务授权开放；采集源／软件扰动、自动停线策略／故障场景、模型／视觉管理、导入／编排／实验评分及存储维护仍按管理能力限制。Fleet 工位 access 将服务密钥的能力与个人角色取交集，HTTP 授权规则不变。
+
+Fleet 五个顶栏分区和模型页四个子分区同步 hash，支持刷新及前进／后退；受限 Fleet hash 替换为 stations，工位路径前缀不受干扰。模型页显式子分区优先，单独 models 恢复当前工位会话选择或 runtime。复核 event／session 参数与工位草稿隔离保留；Fleet 下工位卡片可返回集中入口，本机移除切换箭头。
+
+workstation 保留原六页；edge 隐藏离线评估与编排，并停止读取不存在的回放列表；lab 默认进入 evaluation，隐藏 monitor／models，设置仅保留离线数据，实时采集、引导及模型／存储维护面板不挂载。Lab 单帧回放调用独立 replay/step，不调用 capture。此切片不删除 workstation 既有面板、不重排模型／设置职责，不包含真实检测、模型复核或硬件效果验收；后续重排仍由 Slice 12 实施。
+
+`test_delivery_ui.py` 补齐模型 hash 刷新与历史导航；`test_fleet_ui.py` 补齐五分区 hash、受限 hash 夹紧、工位模型深链接及 viewer／operator 的只读导航和预检留存操作；新增 `test_profile_ui.py` 检查真实 Edge/Lab 默认路由、能力边界、离线回放以及 1440／390px 面板布局和不存在端点请求。全部截图使用新输出目录，旧截图不代表当前实现；浏览器执行状态须以本次运行结果为准。
+
+本次验证：后端全量 **1079 passed**，前端 build 与 format:check 通过；修正 `ReviewPage.tsx` 嵌套 `<textarea>` 在已有草稿值时的无障碍名称绑定（显式声明 `aria-label`），并在本机真实无头 Chrome 158 下完整跑通 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`、`scripts/test_fleet_ui.py` 与 `scripts/test_profile_ui.py` 四套独立输出目录浏览器回归（全部 `page_errors: []`），逐张审阅 Workstation／Edge／Lab／Fleet 在 1440px 与 390px 下的内边距、换行、对齐与细粒度禁用状态。
+
+**Slice 12 已实施边界**：`VisionPanel` 从 ModelPage 移入 `#settings/vision`，设置按 guide／capture／vision／data／maintenance 排列；Lab 仍仅挂载 data。视觉侧栏显示当前检测源与参考基线、切换／重载清空基线并暂停监测但保留历史事件的约束，并与基线页双向跳转。旧 `#models/vision`（含 Fleet 工位前缀）以 replaceState 与路由切换转到新入口，保留书签兼容，不增加中转历史项。
+
+ModelPage 仅保留 runtime／deployment／maintenance 三个本地 Spark 复核引擎分区；最近操作记录、模型检查／故障、有界日志留在模型维护诊断，整机 DiagnosticsPanel 与下载诊断包归入 settings/maintenance，与 MaintenancePanel 的快照、受管 ZIP、归档统一收口。独立边缘个人管理员的 RemoteAdminPanel 也只在该设置分区显示，Fleet 集中账号审计入口不变。
+
+基线页保留对照表、趋势／分布、配准、质量门、建立／重置表单、版本列表及原测试选择器，仅将重复完整告警卡换为当前周期状态和监测入口。采集软件扰动与模拟停线反馈使用 `.demo-drawer` 演示／演练抽屉，无扰动／正常反馈默认折叠，启用后展开。监测／基线／设置底部共用运行徽章和可展开“运行与验收边界”；局部纵轴、预热、缺图、错误、质量拒绝及来源提示仍保留原位。
+
+更新 delivery／fleet／profile／operations／visual_live 浏览器脚本覆盖新分区、旧视觉书签、基线往返与整机诊断归属，独立边缘个人账号审计增加双宽度专项检查。此切片只改前端、回归脚本和说明，不改后端 API 清单、授权／锁语义、Wave 1 冻结文件或模型协议，不表示真实视觉／复核效果及硬件验收。
+
+Slice 12 本次检查：`.venv/bin/python -m pytest tests -q` 为 **1079 passed**；前端 build、format:check 和 `git diff --check` 通过。在本机真实无头 Chrome 158 下使用全新独立输出目录完整跑通 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`、`scripts/test_fleet_ui.py`、`scripts/test_profile_ui.py` 与 `scripts/test_operations_ui.py` 五套浏览器回归（全部 `page_errors: []`），逐张审阅 Workstation／Edge／Lab／Fleet／独立边缘账号在 1440px 与 390px 下的内边距（`>= 12px`）、无横向溢出、换行对齐、演示抽屉折叠态及运行边界折叠态。实时视觉脚本 `scripts/test_visual_live_ui.py` 已同步入口，本机未连接真实摄像头或公开视觉配方目录，不包含真实视觉推理效果验收。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：
@@ -225,3 +275,14 @@ Slice 4 在 `src/inspection/registry.py` 建立不可变 `VisualMethodSpec` 注�
    - **并发与存储门**：涉及 `Slice 13–22` 时，必须包含线程屏障时序测试、附件与数据库部分失败注入测试及新目录恢复测试。
    - **界面与响应式视觉门**：涉及前端改动时，在全新输出目录运行 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`（及 Fleet 改动时的 `scripts/test_fleet_ui.py`），逐张审阅桌面与窄屏截图。
    - **真实模型接口门**：修改复核契约（`Slice 29`）后，使用独立模型服务与新输出目录运行 `scripts/validate_local_review.py` 验证工程接口与错误处理，不覆写历史盲测报告。
+
+
+## 单端口双工作区与界面去噪（当前架构）
+
+本节取代上文 Slice 10–12 中独立 8502 Lab、六页混合导航、data 设置分区与运行边界抽屉的现行描述；上文验证数字均为历史记录。
+
+默认 8501 同进程运行 Production 与 Lab。新增 33 个 `/api/lab/*` 接口，根 `/api/*` 的 82 项冻结清单及 OpenAPI 切片保持不变。Production 和 Lab 共享内容寻址的样本／结果与采集资产，独立 Monitor、EvidenceStore、ReviewStudyStore、锁、会话及回放线程；自定义数据库自动派生同级 `<stem>-lab/lab.db`。维护写屏障按路径选实例，并在线程池中等待锁，避免等待 Lab 锁阻塞 HTTP 事件循环。Lab 不启动摄像头、合成预热或模型健康恢复，只运行显式离线回放。
+
+所有 Lab 路径均管理员专属；Fleet access 按个人角色取交集，代理同样拦截 viewer／operator。前端将五项产线导航与六项研发导航分开，使用不可变作用域客户端隔离请求、图片、下载、轮询缓存与草稿。实验基线／事件只读，编排和研究独立成页。
+
+全站删除装饰副标、说明卡、页脚口号、RuntimeBoundary、重复教学与免责声明，仅保留实际操作、数据、来源状态及异常／特殊状态提示。具体路由与使用流程见 quickstart、workflow 和 ui-design。测试脚本保留显式无头 Chromium 单进程模式供受限 runner 使用，默认使用真实多进程 Chrome。本轮在 macOS arm64／Python 3.12／真实无头 Chrome 158 下完成：后端 1080 项测试、前端 build、format:check 与 git diff --check 通过；六套隔离工作站浏览器流程（监测、采集、样本、编排、评估、上游结果）、delivery／profile／fleet 及 operations 专项全部通过（`page_errors: []`）。1440px／390px 全工作区与分区检查无文档横向溢出、面板文字内边距至少 12px，逐页审阅截图并修正侧栏工位卡片图标左对齐。仅更新 artifacts/delivery-ui 的两张监测图及来源清单，其他检查图留在独立临时目录；无真实模型、摄像头或 PLC 验收，PPT 与提交包未更新。

@@ -6,6 +6,8 @@ from pathlib import Path
 import platform
 import time
 
+from ui_browser import BROWSERS, launch_browser
+
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument('--url', default='http://127.0.0.1:8501')
-    parser.add_argument('--channel', default='chrome', help='Installed chrome/msedge, or chromium')
+    parser.add_argument('--channel', choices=BROWSERS, default='chrome', help='Installed chrome/msedge, or chromium')
     parser.add_argument('--output', type=Path, default=ROOT / 'artifacts/ui-react')
     parser.add_argument('--model-review', action='store_true', help='Requires a real local Spark model')
     parser.add_argument('--model', default='spark-drift:1.7b-q4')
@@ -23,7 +25,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     checks, errors = [], []
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=None if args.channel == 'chromium' else args.channel, headless=True)
+        browser = launch_browser(pw, args.channel)
         page = browser.new_page(viewport={'width': 1440, 'height': 1100}, device_scale_factor=1)
         page.on('pageerror', lambda error: errors.append(str(error)))
 
@@ -174,9 +176,9 @@ def main() -> None:
         checks.append('four pages and navigation at 390px without horizontal document overflow')
 
         page.route('**/api/state*', lambda route: route.abort())
-        expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_be_visible(timeout=10000)
+        expect(page.get_by_role('alert').filter(has_text='当前数据可能已过期')).to_be_visible(timeout=10000)
         page.unroute('**/api/state*')
-        expect(page.get_by_role('alert').filter(has_text='当前数据显示可能已过期')).to_have_count(0, timeout=10000)
+        expect(page.get_by_role('alert').filter(has_text='当前数据可能已过期')).to_have_count(0, timeout=10000)
         checks.append('API disconnection visibly marks stale state and recovers')
         # Test-only transport fixture: exercise model-result rendering without a model
         # or writing invented model output to the evidence store.
