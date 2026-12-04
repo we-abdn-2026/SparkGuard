@@ -60,6 +60,7 @@ COMPATIBILITY_RESOURCES = {
     'src/evidence_attachments.py', 'tests/test_evidence_attachments.py',
     'tests/test_attachment_lifecycle.py',
     'tests/test_externalized_incident_writes.py',
+    'src/evidence_migration.py', 'scripts/migrate_evidence.py', 'tests/test_evidence_migration.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

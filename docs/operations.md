@@ -43,7 +43,13 @@ python run.py --database /path/to/restored/evidence.db --port 8502
 
 每个编号步骤在 `BEGIN IMMEDIATE` 后重新核对版本，DDL、回填与版本号同事务提交；任一步失败整体回滚该步骤，之前完成的版本保留，修复原因后可重试。禁止迁移函数调用隐式提交的 `executescript`。高于当前上限或非法版本明确报错，版本检查先于 WAL 等持久配置，不降级、不忽略、不截断；已标记支持版本但表字段不匹配也拒绝使用。
 
-可重建查询投影仅从 `events` 派生补充表而不触碰原事件字节；历史内联图像转外置附件及任何改写旧事件 payload 的迁移，仍须通过显式离线复制工具迁往新目录，严禁在服务启动时原地重写旧证据。要保留旧库全部原始字节，可先用上述恢复命令复制到新路径，再启动新库。专项验证入口为 `tests/test_sqlite_migrations.py` 与 `tests/test_evidence_projections.py`。
+可重建查询投影仅从 `events` 派生补充表而不触碰原事件字节；历史内联图像转外置附件则通过显式离线复制工具迁往新目录，严禁在服务启动时原地重写旧证据：
+
+```bash
+python scripts/migrate_evidence.py --source /path/to/legacy.db --destination /path/to/new/evidence.db
+```
+
+迁移命令仅用于已停止写入的源库（生产库或 `lab.db` 均适用）：先把源数据库及存在的 WAL 纯字节复制到私有 staging 中完成校验与恢复（绝不在源路径调用 checkpoint 或实例化 `Monitor`、`ModelTasks`、`LineControl`），按事件流式严格校验内联 base64 规范往返编码与 PNG 结构，落盘至 `<目标文件名>-attachments/` 后重建目标投影，并在发布前逐项对比全部 hydrated 事件、`sessions()`／`incident_page()`／`pending_incidents()` 全量分页及 `model_tasks`、`line_control`、`line_commands` 原始行；源库与 WAL 字节保持不变，失败自动清理未发布目标。专项验证入口为 `tests/test_sqlite_migrations.py`、`tests/test_evidence_projections.py` 与 `tests/test_evidence_migration.py`。
 
 ## 历史查询与保留
 
