@@ -127,6 +127,29 @@ def test_v2_to_v3_migration_preserves_events_tolerates_opaque_corrupt_and_rolls_
     assert sessions['s1']['count'] == 6
     assert sessions['s2']['count'] == 2
 
+    # Out-of-range >64-bit JSON integers degrade to partial NULL instead of raising OverflowError.
+    huge_id = store.append('s1', 'incident', 100.0, {
+        'frame': 2**100,
+        'incident_id': -(2**100),
+        'baseline_generation': 2**80,
+        'injected': 2**90,
+        'source': 'synthetic',
+        'trigger': 'rule_transition',
+        'rule_report': {'drift_type': 'optical'},
+    })
+    store.rebuild_projections()
+    with store.connect() as db:
+        proj_row = db.execute(
+            'SELECT frame, baseline_generation, injected FROM incident_projection WHERE incident_id=?',
+            (huge_id,),
+        ).fetchone()
+        status_row = db.execute(
+            'SELECT parse_status FROM event_projection WHERE event_id=?',
+            (huge_id,),
+        ).fetchone()
+    assert proj_row == (None, None, None)
+    assert status_row == ('partial',)
+
 
 def test_production_and_lab_databases_both_initialize_v3_projections(tmp_path):
     with TestClient(create_app(tmp_path / 'dual.db', serve_frontend=False)) as client:

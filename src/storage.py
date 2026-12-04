@@ -123,43 +123,45 @@ class EvidenceStore:
     def events(self, session: str, limit: int = 1000, kind: str | None = None) -> list[dict[str, Any]]:
         filter_sql = " AND kind=?" if kind is not None else ""
         parameters = (session, kind) if kind is not None else (session,)
-        with self.connect() as db:
-            rows = db.execute(
-                "SELECT id,kind,created,payload FROM events WHERE session=?" + filter_sql + " ORDER BY id DESC LIMIT ?",
-                (*parameters, max(1, min(limit, 10000))),
-            ).fetchall()
-        return [self._hydrate_row(row) for row in reversed(rows)]
+        with self.attachments.lifecycle.shared():
+            with self.connect() as db:
+                rows = db.execute(
+                    "SELECT id,kind,created,payload FROM events WHERE session=?" + filter_sql + " ORDER BY id DESC LIMIT ?",
+                    (*parameters, max(1, min(limit, 10000))),
+                ).fetchall()
+            return [self._hydrate_row(row) for row in reversed(rows)]
 
     def count(self, session: str) -> int:
         with self.connect() as db:
             return db.execute("SELECT COUNT(*) FROM events WHERE session=?", (session,)).fetchone()[0]
 
     def all_events(self, session: str, kind: str | None = None, incident_id: int | None = None):
-        with self.connect() as db:
-            if incident_id is not None:
-                conditions = ['p.session=?']
-                parameters: list[Any] = [session]
-                if kind is not None:
-                    conditions.append('p.kind=?')
-                    parameters.append(kind)
-                conditions.append('p.incident_id=?')
-                parameters.append(incident_id)
-                rows = db.execute(
-                    'SELECT e.id,e.kind,e.created,e.payload '
-                    'FROM event_projection p JOIN events e ON e.id=p.event_id '
-                    'WHERE ' + ' AND '.join(conditions) + ' ORDER BY p.event_id',
-                    parameters,
-                ).fetchall()
-            else:
-                conditions, parameters = ['session=?'], [session]
-                if kind is not None:
-                    conditions.append('kind=?')
-                    parameters.append(kind)
-                rows = db.execute(
-                    'SELECT id,kind,created,payload FROM events WHERE ' + ' AND '.join(conditions) + ' ORDER BY id',
-                    parameters,
-                ).fetchall()
-        return [self._hydrate_row(r) for r in rows]
+        with self.attachments.lifecycle.shared():
+            with self.connect() as db:
+                if incident_id is not None:
+                    conditions = ['p.session=?']
+                    parameters: list[Any] = [session]
+                    if kind is not None:
+                        conditions.append('p.kind=?')
+                        parameters.append(kind)
+                    conditions.append('p.incident_id=?')
+                    parameters.append(incident_id)
+                    rows = db.execute(
+                        'SELECT e.id,e.kind,e.created,e.payload '
+                        'FROM event_projection p JOIN events e ON e.id=p.event_id '
+                        'WHERE ' + ' AND '.join(conditions) + ' ORDER BY p.event_id',
+                        parameters,
+                    ).fetchall()
+                else:
+                    conditions, parameters = ['session=?'], [session]
+                    if kind is not None:
+                        conditions.append('kind=?')
+                        parameters.append(kind)
+                    rows = db.execute(
+                        'SELECT id,kind,created,payload FROM events WHERE ' + ' AND '.join(conditions) + ' ORDER BY id',
+                        parameters,
+                    ).fetchall()
+            return [self._hydrate_row(r) for r in rows]
 
     def export_session(self, session, metadata):
         """Stream one read snapshot without holding capture's lock or buffering images."""
@@ -337,12 +339,15 @@ class EvidenceStore:
         }
 
     def event(self, session: str, event_id: int) -> dict[str, Any]:
-        with self.connect() as db:
-            row = db.execute("SELECT id,kind,created,payload FROM events WHERE session=? AND id=?",
-                             (session, event_id)).fetchone()
-        if row is None:
-            raise ValueError("Evidence event does not exist in this session")
-        return self._hydrate_row(row)
+        with self.attachments.lifecycle.shared():
+            with self.connect() as db:
+                row = db.execute(
+                    "SELECT id,kind,created,payload FROM events WHERE session=? AND id=?",
+                    (session, event_id),
+                ).fetchone()
+            if row is None:
+                raise ValueError("Evidence event does not exist in this session")
+            return self._hydrate_row(row)
 
     def sessions(self, limit: int = 30, offset: int = 0) -> list[dict[str, Any]]:
         with self.connect() as db:
@@ -365,14 +370,22 @@ def restore_evidence(source: Path, destination: Path):
     if not source.is_file():
         raise ValueError('备份文件不存在')
     destination = raw_dest.parent.resolve(strict=False) / raw_dest.name
-    if source == destination:
-        raise ValueError('恢复目标已存在；请选择新数据库路径')
+    source_companions = (
+        source,
+        source.with_name(source.name + '-wal'),
+        source.with_name(source.name + '-shm'),
+        attachment_root_for(source),
+    )
     dest_companions = (
         destination,
         destination.with_name(destination.name + '-wal'),
         destination.with_name(destination.name + '-shm'),
         attachment_root_for(destination),
     )
+    for src_item in source_companions:
+        for dst_item in dest_companions:
+            if src_item == dst_item or src_item.is_relative_to(dst_item) or dst_item.is_relative_to(src_item):
+                raise ValueError('恢复目标与备份源或其伴随路径重叠；请选择新数据库路径')
     if any(path.exists() or _is_link(path) for path in dest_companions):
         raise ValueError('恢复目标已存在；请选择新数据库路径')
 

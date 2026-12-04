@@ -272,17 +272,23 @@ def migrate_evidence(source: Path, destination: Path, *, batch_size: int = 100) 
     if _is_link(source_att_root):
         raise ValueError('源伴随附件目录包含符号链接，拒绝迁移')
 
-    for left in (source_path, source_att_root):
-        for right in (dest_path, dest_att_root):
-            if _paths_overlap(left, right):
-                raise ValueError('迁移源路径与目标路径重叠；请指定独立新目录或文件名')
-
+    source_companions = (
+        source_path,
+        source_path.with_name(source_path.name + '-wal'),
+        source_path.with_name(source_path.name + '-shm'),
+        source_att_root,
+    )
     dest_companions = (
         dest_path,
         dest_path.with_name(dest_path.name + '-wal'),
         dest_path.with_name(dest_path.name + '-shm'),
         dest_att_root,
     )
+    for left in source_companions:
+        for right in dest_companions:
+            if _paths_overlap(left, right):
+                raise ValueError('迁移源路径或其伴随文件与目标路径重叠；请指定独立新目录或文件名')
+
     if any(p.exists() or _is_link(p) for p in dest_companions):
         raise ValueError('迁移目标或其伴随 WAL／附件路径已存在；请选择全新目标路径')
 

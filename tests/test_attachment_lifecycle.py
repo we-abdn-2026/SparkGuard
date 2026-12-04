@@ -169,6 +169,44 @@ def test_in_flight_export_blocks_archive_gc_until_snapshot_finishes_reading(tmp_
     assert not store.attachments.blob_path(ref.sha256).exists()
 
 
+def test_in_flight_event_read_holds_shared_lock_across_select_and_hydration(tmp_path, monkeypatch):
+    store = EvidenceStore(tmp_path / 'event_read_barrier.db')
+    png_bytes = _make_png(78)
+    ref = store.attachments.put_png_bytes(png_bytes)
+    inc_id = store.append('old', 'incident', 1.0, _external_incident(ref))
+    store.append('current', 'frame', 20.0, {'frame': 1})
+
+    reached_hydrate = threading.Event()
+    allow_hydrate = threading.Event()
+    original_hydrate = store._hydrate_row
+
+    def paused_hydrate(row):
+        reached_hydrate.set()
+        assert allow_hydrate.wait(5)
+        return original_hydrate(row)
+
+    monkeypatch.setattr(store, '_hydrate_row', paused_hydrate)
+    preview = retention_preview(store, 'current', before=10.0, keep_latest=0)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        read_future = pool.submit(store.event, 'old', inc_id)
+        assert reached_hydrate.wait(5)
+        # While store.event is paused BETWEEN SQLite SELECT and _hydrate_row,
+        # exclusive GC lock must NOT be acquirable!
+        with store.attachments.lifecycle.exclusive(blocking=False) as acquired:
+            assert acquired is False
+        archive_future = pool.submit(archive_sessions, store, preview)
+        threading.Event().wait(0.1)
+        assert store.attachments.blob_path(ref.sha256).is_file()
+        allow_hydrate.set()
+        hydrated = read_future.result(timeout=5)
+        archived = archive_future.result(timeout=5)
+
+    assert hydrated['payload']['images']['current'] == base64.b64encode(png_bytes).decode('ascii')
+    assert archived['attachment_gc']['removed_blobs'] == 1
+    assert not store.attachments.blob_path(ref.sha256).exists()
+
+
 def test_archive_failure_injections_preserve_active_or_verified_archive_evidence(tmp_path, monkeypatch):
     store = EvidenceStore(tmp_path / 'failures' / 'evidence.db')
     png_bytes = _make_png(88)

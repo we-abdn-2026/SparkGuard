@@ -269,9 +269,12 @@ def test_noncanonical_base64_corrupt_images_and_unsafe_paths_fail_closed_without
         'images': {'current': canonical_b64},
     })
 
-    # Same path & overlapping attachment path rejected
-    with pytest.raises(ValueError, match='相同'):
+    # Same path, WAL/SHM sidecar collision, & overlapping attachment path rejected
+    with pytest.raises(ValueError, match='相同|重叠'):
         migrate_evidence(good_src, good_src)
+    for sidecar_suffix in ('-wal', '-shm'):
+        with pytest.raises(ValueError, match='重叠'):
+            migrate_evidence(good_src, good_src.with_name(good_src.name + sidecar_suffix))
     with pytest.raises(ValueError, match='重叠'):
         migrate_evidence(good_src, attachment_root_for(good_src) / 'nested.db')
 

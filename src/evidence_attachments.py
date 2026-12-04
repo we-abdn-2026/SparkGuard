@@ -18,11 +18,15 @@ from typing import Any
 import uuid
 import zlib
 
+import cv2
+import numpy as np
+
 from src.query_projections import rebuild_projections_in_transaction
 from src.sqlite_store import connect
 
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
+MAX_PNG_DIMENSION = 16384
 HEX_DIGITS = frozenset('0123456789abcdef')
 REFERENCE_KEYS = frozenset({'storage', 'version', 'sha256', 'bytes', 'media_type'})
 
@@ -191,9 +195,11 @@ def verify_png_bytes(data: bytes) -> None:
             if chunk_type != b'IHDR' or length != 13:
                 raise EvidenceAttachmentError('证据图像附件缺少合法 IHDR 头')
             width, height = struct.unpack_from('>II', view, offset + 8)
-            if width <= 0 or height <= 0:
+            if width <= 0 or height <= 0 or width > MAX_PNG_DIMENSION or height > MAX_PNG_DIMENSION:
                 raise EvidenceAttachmentError('证据图像附件 PNG 尺寸非法')
             first_chunk = False
+        elif chunk_type == b'IHDR':
+            raise EvidenceAttachmentError('证据图像附件包含重复 IHDR 块')
         elif chunk_type == b'IDAT':
             if length > 0:
                 seen_idat = True
@@ -206,6 +212,10 @@ def verify_png_bytes(data: bytes) -> None:
 
     if not seen_idat or not seen_iend or offset != size:
         raise EvidenceAttachmentError('证据图像附件 PNG 结构不完整')
+
+    decoded = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+    if decoded is None or decoded.size == 0:
+        raise EvidenceAttachmentError('证据图像附件 PNG 像素解码校验失败')
 
 
 def parse_attachment_reference(value: Any, *, slot: str = '') -> AttachmentReference:

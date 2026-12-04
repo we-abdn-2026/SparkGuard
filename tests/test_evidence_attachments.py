@@ -228,7 +228,14 @@ def test_corrupt_missing_malformed_and_symlink_attachments_fail_closed_with_503(
                 store.event(session, bad_id)
 
 
-def test_png_verifier_rejects_broken_crc_and_trailing_bytes():
+def test_png_verifier_rejects_broken_crc_duplicate_ihdr_bad_idat_and_trailing_bytes():
+    import struct
+    import zlib
+    from src.evidence_attachments import PNG_SIGNATURE
+
+    def _chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body) & 0xFFFFFFFF)
+
     valid = _make_png(44)
     verify_png_bytes(valid)
     tampered = bytearray(valid)
@@ -237,6 +244,14 @@ def test_png_verifier_rejects_broken_crc_and_trailing_bytes():
         verify_png_bytes(bytes(tampered))
     with pytest.raises(EvidenceAttachmentError):
         verify_png_bytes(valid + b'\x00')
+
+    ihdr = _chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0))
+    dup_ihdr = PNG_SIGNATURE + ihdr + ihdr + _chunk(b'IDAT', zlib.compress(b'\x00\x00\x00\x00')) + _chunk(b'IEND', b'')
+    bad_idat = PNG_SIGNATURE + ihdr + _chunk(b'IDAT', b'not-a-zlib-stream') + _chunk(b'IEND', b'')
+    bad_depth = PNG_SIGNATURE + _chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 3, 2, 0, 0, 0)) + _chunk(b'IDAT', zlib.compress(bytes(4))) + _chunk(b'IEND', b'')
+    for crafted in (dup_ihdr, bad_idat, bad_depth):
+        with pytest.raises(EvidenceAttachmentError):
+            verify_png_bytes(crafted)
 
 
 def test_inline_fallback_helper_and_live_externalized_capture_coexist(tmp_path):

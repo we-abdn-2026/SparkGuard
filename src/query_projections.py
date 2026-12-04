@@ -120,8 +120,14 @@ def _reject_constant(value: str) -> Any:
     raise ValueError(f'non-JSON numeric constant: {value}')
 
 
+SQLITE_INT64_MIN = -(1 << 63)
+SQLITE_INT64_MAX = (1 << 63) - 1
+
+
 def _exact_int(value: Any) -> int | None:
-    return value if type(value) is int else None
+    if type(value) is int and SQLITE_INT64_MIN <= value <= SQLITE_INT64_MAX:
+        return value
+    return None
 
 
 def _exact_str(value: Any) -> str | None:
@@ -131,7 +137,7 @@ def _exact_str(value: Any) -> str | None:
 def _injected_int(value: Any) -> int | None:
     if isinstance(value, bool):
         return 1 if value else 0
-    if type(value) is int:
+    if type(value) is int and SQLITE_INT64_MIN <= value <= SQLITE_INT64_MAX:
         return value
     return None
 
@@ -182,7 +188,7 @@ def _parse_attachments(event_id: int, images: Any) -> tuple[tuple[ProjectedAttac
             and len(sha256) == 64
             and all(ch in HEX_DIGITS for ch in sha256)
             and type(byte_count) is int
-            and byte_count > 0
+            and 0 < byte_count <= SQLITE_INT64_MAX
             and media_type == 'image/png'
         ):
             attachments.append(
