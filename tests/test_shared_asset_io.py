@@ -268,3 +268,22 @@ def test_workspace_backup_preserves_production_studies_and_excludes_lab_private_
     assert Path(restored["database"]).is_file()
     assert (restored_dir / "review-studies" / prod_study["report_sha256"] / "input.json").is_file()
     assert not any(p.name == "lab.db" for p in restored_dir.rglob("*"))
+
+
+def test_workspace_backup_tempdir_failure_releases_maintenance_and_shared_write_freeze(
+    tmp_path, dataset_manifest, monkeypatch
+):
+    with TestClient(create_app(tmp_path / "tempfail.db", serve_frontend=False)) as client:
+        station = client.app.state.station
+        assert client.post("/api/capture", json={"action": "pause"}).status_code == 200
+        monkeypatch.setattr(
+            maintenance.tempfile,
+            "TemporaryDirectory",
+            lambda *a, **kw: (_ for _ in ()).throw(OSError("no space left for tempdir")),
+        )
+        resp = client.post("/api/maintenance/workspace-backup")
+        assert resp.status_code == 400
+        assert not station.maintenance_busy
+        assert not station.shared_assets.is_frozen()
+        monkeypatch.undo()
+        assert client.post("/api/lab/datasets/import", json={"path": str(dataset_manifest)}).status_code == 200

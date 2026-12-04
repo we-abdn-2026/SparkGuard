@@ -61,17 +61,20 @@ def workspace_backup(request: Request):
     except Exception:
         s.shared_assets.thaw_writes(freeze)
         raise
-    temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
+    temporary = None
     try:
+        temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
         target = Path(temporary.name) / 'spark-workspace.zip'
         backup_workspace(s.monitor.store, target)
         return FileResponse(target, media_type='application/zip', filename='spark-workspace.zip',
                             background=BackgroundTask(temporary.cleanup))
     except OSError as exc:
-        temporary.cleanup()
+        if temporary is not None:
+            temporary.cleanup()
         raise HTTPException(400, '工作空间备份无法完成，请检查磁盘空间和文件权限') from exc
     except Exception:
-        temporary.cleanup()
+        if temporary is not None:
+            temporary.cleanup()
         raise
     finally:
         try:

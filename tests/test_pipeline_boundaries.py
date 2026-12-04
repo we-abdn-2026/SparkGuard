@@ -198,6 +198,19 @@ def test_review_runtime_discards_stale_generation_and_preserves_failure_evidence
             review_snapshot(monitor.snapshot(), "op note", "spark-drift:1.7b-q4", "http://127.0.0.1:11435")
         assert raised.value.evidence["raw_response"] == "NOT_JSON_OUTPUT"
         assert len(raised.value.evidence["prompt_sha256"]) == 64
+
+        # 3. Completed-but-unpolled review is durably persisted before a new review submission replaces monitor.pending.
+        done_future = Future()
+        done_future.set_result({"created": 10.0, "review_id": "completed-before-poll"})
+        next_future = Future()
+        monitor.pending = done_future
+        monitor.pending_generation = monitor.baseline_generation
+        monitor.pending_incident_id = incident_id
+        monkeypatch.setattr("src.pipeline.REVIEW_POOL.submit", lambda *a, **kw: next_future)
+        monitor.request_review("second", "spark-drift:1.7b-q4", "http://127.0.0.1:11435")
+        persisted_reviews = monitor.store.events(monitor.session, kind="model_review")
+        assert any(item["payload"]["review_id"] == "completed-before-poll" for item in persisted_reviews)
+        assert monitor.pending is next_future
     finally:
         monitor.close()
 

@@ -87,7 +87,9 @@ def submit_review(
     submit_fn: Callable[..., Any],
     runner_fn: Callable[..., dict[str, Any]],
 ) -> None:
-    if monitor.pending and not monitor.pending.done():
+    # Consume any completed-but-unpolled review first so its durable evidence is never lost.
+    monitor.poll_review()
+    if monitor.pending is not None:
         raise RuntimeError("A review is already pending")
     if incident_id is None:
         snapshot = monitor.snapshot()

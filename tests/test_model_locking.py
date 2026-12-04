@@ -133,20 +133,21 @@ def test_m_to_w_lock_order_has_no_abba_deadlock_and_serializes_review_vs_model_o
 
         # Hold W on main thread while another thread enters station.request_review (acquires M, waits on W);
         # capture sampling under W must never need M, so releasing W lets request_review finish without deadlock.
-        review_started = threading.Event()
-        original_gate = manager.review_gate
-
-        def gated():
-            result = original_gate()
-            review_started.set()
-            return result
-
-        monkeypatch.setattr(manager, "review_gate", gated)
         with ThreadPoolExecutor(max_workers=2) as pool:
             station.lock.acquire()
             try:
                 rev_future = pool.submit(station.request_review, session, incident_id, "check")
-                assert review_started.wait(5)
+                # Wait on another thread until rev_future has acquired manager.lock (M) and is waiting on W.
+                def wait_m_held():
+                    deadline = threading.Event()
+                    for _ in range(200):
+                        if not manager.lock.acquire(blocking=False):
+                            return True
+                        manager.lock.release()
+                        deadline.wait(0.01)
+                    return False
+
+                assert pool.submit(wait_m_held).result(timeout=5)
                 # Main thread still holds W and can sample without acquiring M.
                 station.sample()
             finally:
@@ -168,6 +169,29 @@ def test_m_to_w_lock_order_has_no_abba_deadlock_and_serializes_review_vs_model_o
         assert station.monitor.pending is submitted_futures[1]
         with station.lock:
             station.monitor.pending = None
+
+        # Staleness advancing while waiting on W must be re-checked after acquiring M -> W.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            station.lock.acquire()
+            try:
+                stale_future = pool.submit(station.request_review, session, incident_id, "stale-check")
+                def wait_m_held_again():
+                    pause = threading.Event()
+                    for _ in range(200):
+                        if not manager.lock.acquire(blocking=False):
+                            return True
+                        manager.lock.release()
+                        pause.wait(0.01)
+                    return False
+
+                assert pool.submit(wait_m_held_again).result(timeout=5)
+                # Expire freshness before releasing W.
+                manager.checked_at = 0.0
+            finally:
+                station.lock.release()
+            with pytest.raises(RuntimeError, match="启动服务或核验连接"):
+                stale_future.result(timeout=5)
+            assert station.monitor.pending is None
 
         compact_entered, compact_release = threading.Event(), threading.Event()
         original_compact = maintenance.compact_store

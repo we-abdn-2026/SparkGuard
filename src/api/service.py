@@ -149,13 +149,13 @@ class Workstation:
         if self.models is None:
             raise RuntimeError('Lab 不启用实时语言模型复核')
         with self.models.lock:
-            model = self.models.review_gate()
             with self.lock:
                 if self.maintenance_busy:
                     raise RuntimeError('存储维护进行中，请等待完成后再操作')
                 self.require_transition_idle()
                 if session != self.monitor.session:
                     raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
+                model = self.models.review_gate()
                 if model['operation'] is not None:
                     raise RuntimeError('模型管理操作进行中，请等待完成')
                 if not model['connected']:

@@ -260,3 +260,54 @@ def test_vision_selection_save_and_old_close_happen_after_commit_with_explicit_p
         assert "旧视觉进程关闭失败" in cleanup_err.json()["detail"]
         assert station.monitor.vision is second_runtime and not second_runtime.closed
         assert len(client.get("/api/vision/models").json()["selections"]) == 1
+
+        # 4. Uncommitted candidate.close() raising must STILL release vision_loading and _transition_id.
+        class ExplodingCloseCandidate:
+            id = "b" * 64  # Mismatches model_id -> triggers uncommitted cleanup.
+            producer = {"provenance": "synthetic_fixture"}
+
+            def __init__(self, root, timeout):
+                pass
+
+            def close(self):
+                raise RuntimeError("worker termination exploded")
+
+        monkeypatch.setattr("src.inspection.runtime.VisionRuntime", ExplodingCloseCandidate)
+        exploded = client.post("/api/vision/connect", json={"model_id": model_id})
+        assert exploded.status_code == 409
+        assert not station.vision_loading
+        assert station._transition_id is None
+        assert station.monitor.vision is second_runtime
+
+        # 5. Slow old-runtime close holds reservation so a concurrent connect cannot invert selection order.
+        close_entered, close_release = threading.Event(), threading.Event()
+
+        class SlowClosingRuntime(HealthyRuntime):
+            def close(self):
+                self.closed = True
+                close_entered.set()
+                assert close_release.wait(5)
+
+        slow_old = SlowClosingRuntime(None, 1.0)
+        replacement = HealthyRuntime(None, 2.0)
+        monkeypatch.setattr("src.inspection.runtime.VisionRuntime", lambda r, t: slow_old)
+        assert client.post("/api/vision/connect", json={"model_id": model_id, "timeout_seconds": 1.0}).status_code == 200
+        assert station.monitor.vision is slow_old
+
+        monkeypatch.setattr("src.inspection.runtime.VisionRuntime", lambda r, t: replacement)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            switch_a = pool.submit(
+                client.post, "/api/vision/connect", json={"model_id": model_id, "timeout_seconds": 2.0}
+            )
+            try:
+                assert close_entered.wait(5)
+                # While switch_a is still closing slow_old and recording selection, a competing switch is rejected.
+                competing = pool.submit(
+                    client.post, "/api/vision/connect", json={"model_id": model_id, "timeout_seconds": 3.0}
+                ).result(timeout=5)
+                assert competing.status_code == 409
+            finally:
+                close_release.set()
+            assert switch_a.result(timeout=5).status_code == 200
+        assert not station.vision_loading
+        assert client.get("/api/vision/models").json()["selections"][-1]["timeout_seconds"] == 2.0

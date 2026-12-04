@@ -248,24 +248,27 @@ def run_replay_transition(
         prepared = prepare_replay(station, token, dataset_id, result_id)
         return commit_replay(station, token, prepared)
     finally:
-        if prepared is not None and not prepared.committed:
-            prepared.candidate.close()
-        release_transition(station, token)
+        try:
+            if prepared is not None and not prepared.committed:
+                prepared.candidate.close()
+        finally:
+            release_transition(station, token)
 
 
-def prepare_vision(root: Path, timeout_seconds: float, model_id: str | None = None):
+def prepare_vision(root: Path, timeout_seconds: float):
     # Late import preserves test monkeypatches on src.inspection.runtime.VisionRuntime.
     from src.inspection.runtime import VisionRuntime
 
-    candidate = VisionRuntime(root, timeout_seconds)
-    if model_id is not None and candidate.id != model_id:
-        candidate.close()
-        raise ValueError("已登记模型内容变化，请重新登记正确版本")
-    return candidate
+    return VisionRuntime(root, timeout_seconds)
 
 
 def commit_vision(station: "Workstation", token: TransitionToken, candidate) -> tuple[dict[str, Any], Any]:
-    """Verify reservation, reset baseline durably, swap vision runtime and return previous runtime."""
+    """Verify reservation, reset baseline durably, swap vision runtime and return previous runtime.
+
+    Note: `token` remains reserved until post-commit `previous.close()` and `record_selection()`
+    finish in `run_vision_transition`, preventing a second switch from overtaking selection history
+    or having its `vision_management_error` overwritten by an earlier switch's cleanup.
+    """
     with station.lock:
         _verify_token(station, token, "工作站状态已变化，请重新连接视觉模型")
         station.monitor.reset_baseline("visual_detector_changed")
@@ -281,7 +284,6 @@ def commit_vision(station: "Workstation", token: TransitionToken, candidate) -> 
         station.clear_preview()
         station.vision_management_error = ""
         station._state_epoch += 1
-        release_transition(station, token)
         return candidate.state(), previous
 
 
@@ -296,40 +298,44 @@ def run_vision_transition(
     committed = False
     previous = None
     try:
-        candidate = prepare_vision(root, timeout_seconds, model_id)
-        runtime_state, previous = commit_vision(station, token, candidate)
-        committed = True
-        candidate = None
-    except (OSError, EOFError, ValueError) as exc:
-        message = f"视觉模型连接失败：{exc}"
-        with station.lock:
-            station.vision_management_error = message
-        raise ValueError(message) from exc
-    except Exception as exc:
-        with station.lock:
-            station.vision_management_error = str(exc)
-        raise
-    finally:
-        if candidate is not None and not committed:
-            candidate.close()
-        release_transition(station, token)
-
-    cleanup_error = None
-    if previous is not None:
         try:
-            previous.close()
-        except Exception as exc:
-            cleanup_error = f"视觉模型已加载生效，但旧视觉进程关闭失败：{exc}"
-    if model_id is not None and station.vision_catalog is not None:
-        try:
-            station.vision_catalog.record_selection(model_id, timeout_seconds)
-        except Exception as exc:
-            message = f"视觉模型已加载生效，但最近选择配置未能保存：{exc}"
+            candidate = prepare_vision(root, timeout_seconds)
+            if model_id is not None and candidate.id != model_id:
+                raise ValueError("已登记模型内容变化，请重新登记正确版本")
+            runtime_state, previous = commit_vision(station, token, candidate)
+            committed = True
+            candidate = None
+        except (OSError, EOFError, ValueError) as exc:
+            message = f"视觉模型连接失败：{exc}"
             with station.lock:
                 station.vision_management_error = message
-            raise RuntimeError(message) from exc
-    if cleanup_error is not None:
-        with station.lock:
-            station.vision_management_error = cleanup_error
-        raise RuntimeError(cleanup_error)
-    return runtime_state
+            raise ValueError(message) from exc
+        except Exception as exc:
+            with station.lock:
+                station.vision_management_error = str(exc)
+            raise
+        finally:
+            if candidate is not None and not committed:
+                candidate.close()
+
+        cleanup_error = None
+        if previous is not None:
+            try:
+                previous.close()
+            except Exception as exc:
+                cleanup_error = f"视觉模型已加载生效，但旧视觉进程关闭失败：{exc}"
+        if model_id is not None and station.vision_catalog is not None:
+            try:
+                station.vision_catalog.record_selection(model_id, timeout_seconds)
+            except Exception as exc:
+                message = f"视觉模型已加载生效，但最近选择配置未能保存：{exc}"
+                with station.lock:
+                    station.vision_management_error = message
+                raise RuntimeError(message) from exc
+        if cleanup_error is not None:
+            with station.lock:
+                station.vision_management_error = cleanup_error
+            raise RuntimeError(cleanup_error)
+        return runtime_state
+    finally:
+        release_transition(station, token)
