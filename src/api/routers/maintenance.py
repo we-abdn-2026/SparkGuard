@@ -14,6 +14,7 @@ from starlette.background import BackgroundTask
 from src.api.deps import path_access, station, station_id
 from src.api.history import HistoryQueries, capture_history
 from src.diagnostics import workstation_diagnostics
+from src.evidence_attachments import materialize_inline_sqlite_copy, verify_snapshot_attachments
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -43,8 +44,11 @@ def local_paths(request: Request, path: str = Query(default='', max_length=4096)
 def backup(request: Request):
     temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
     try:
-        target = Path(temporary.name) / 'spark-evidence.sqlite'
-        capture_history(station(request)).store.backup(target)
+        root = Path(temporary.name)
+        raw_snapshot = root / 'raw-snapshot.sqlite'
+        capture_history(station(request)).store.backup(raw_snapshot)
+        target = root / 'spark-evidence.sqlite'
+        materialize_inline_sqlite_copy(raw_snapshot, target)
         return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
                             background=BackgroundTask(temporary.cleanup))
     except Exception:
@@ -118,9 +122,24 @@ def archives(request: Request):
         if re.fullmatch(r'[a-f0-9]{32}', path.stem):
             try:
                 info = json.loads(path.read_bytes())
-                items.append({'id': path.stem, 'created': info['created'], 'events': info['preview']['events'],
-                              'sessions': len(info['preview']['sessions']), 'bytes': path.with_suffix('.sqlite').stat().st_size})
-            except (OSError, ValueError, KeyError):
+                db_path = path.with_suffix('.sqlite')
+                blob_bytes = 0
+                attachments = info.get('attachments')
+                if isinstance(attachments, dict):
+                    blobs = attachments.get('blobs', {})
+                    if blobs:
+                        companion = db_path.with_name(db_path.name + '-attachments')
+                        if companion.is_symlink() or not companion.is_dir():
+                            raise ValueError('归档伴随附件缺失')
+                        blob_bytes = sum(int(entry['bytes']) for entry in blobs.values())
+                items.append({
+                    'id': path.stem,
+                    'created': info['created'],
+                    'events': info['preview']['events'],
+                    'sessions': len(info['preview']['sessions']),
+                    'bytes': db_path.stat().st_size + blob_bytes,
+                })
+            except (OSError, ValueError, KeyError, TypeError):
                 items.append({'id': path.stem, 'error': '归档记录或文件不可用，原文件保留'})
     return items
 
@@ -135,7 +154,26 @@ def archive_download(archive_id: str, request: Request):
     try: info = json.loads(target.with_suffix('.json').read_bytes())
     except (OSError, ValueError) as exc: raise HTTPException(400, '归档清单不可用') from exc
     if file_digest(target) != info['sha256']: raise HTTPException(400, '归档摘要不匹配，拒绝下载为有效备份')
-    return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
+    refs = verify_snapshot_attachments(target, expected_manifest=info.get('attachments'))
+    if not refs:
+        return FileResponse(target, media_type='application/octet-stream', filename=f'spark-archive-{archive_id}.sqlite')
+    temporary = tempfile.TemporaryDirectory(prefix='spark-archive-download-')
+    try:
+        download_copy = Path(temporary.name) / f'spark-archive-{archive_id}.sqlite'
+        materialize_inline_sqlite_copy(
+            target,
+            download_copy,
+            expected_manifest=info.get('attachments'),
+        )
+        return FileResponse(
+            download_copy,
+            media_type='application/octet-stream',
+            filename=f'spark-archive-{archive_id}.sqlite',
+            background=BackgroundTask(temporary.cleanup),
+        )
+    except Exception:
+        temporary.cleanup()
+        raise
 
 
 @router.get('/api/diagnostics')

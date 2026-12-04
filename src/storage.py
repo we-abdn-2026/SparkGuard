@@ -2,12 +2,21 @@
 
 import json
 import os
+import shutil
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any
 
-from src.evidence_attachments import AttachmentStore
+from src.evidence_attachments import (
+    AttachmentStore,
+    EvidenceAttachmentError,
+    _is_link,
+    attachment_root_for,
+    collect_database_attachment_references,
+    copy_verified_attachments,
+    verify_snapshot_attachments,
+)
 from src.query_projections import project_appended_event, rebuild_projections_in_transaction
 from src.sqlite_store import connect, initialize_database
 
@@ -262,36 +271,70 @@ class EvidenceStore:
         return 0 if row is None else int(row[0])
 
     def backup(self, destination: Path):
-        """Snapshot committed WAL evidence; no copy of a live database file."""
-        import time
+        """Snapshot committed WAL evidence and its referenced attachment closure."""
         destination = Path(destination)
-        if destination.exists(): raise ValueError('备份目标已存在，请选择新路径')
+        if _is_link(destination):
+            raise ValueError('备份目标不能是符号链接')
+        companions = (
+            destination,
+            destination.with_name(destination.name + '-wal'),
+            destination.with_name(destination.name + '-shm'),
+            attachment_root_for(destination),
+        )
+        if any(path.exists() or _is_link(path) for path in companions):
+            raise ValueError('备份目标已存在，请选择新路径')
         destination.parent.mkdir(parents=True, exist_ok=True)
         descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(descriptor)
         deadline = time.monotonic() + 60
+
         def progress(*_):
-            if time.monotonic() > deadline: raise RuntimeError('证据备份超时，请稍后重试')
+            if time.monotonic() > deadline:
+                raise RuntimeError('证据备份超时，请稍后重试')
+
         try:
-            with connect(self.path, readonly=True) as source, connect(destination, wal=False) as target:
-                source.backup(target, pages=128, progress=progress, sleep=.01)
-                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise RuntimeError('证据备份完整性检查失败')
+            with self.attachments.lifecycle.shared():
+                with connect(self.path, readonly=True) as source, connect(destination, wal=False) as target:
+                    source.backup(target, pages=128, progress=progress, sleep=.01)
+                    if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                        raise RuntimeError('证据备份完整性检查失败')
+                    # Authoritative closure comes strictly from the completed snapshot DB.
+                    refs = collect_database_attachment_references(target)
+                if refs:
+                    copy_verified_attachments(
+                        self.attachments,
+                        AttachmentStore(destination),
+                        refs,
+                        write_manifest_for_db=destination,
+                    )
+                    verify_snapshot_attachments(destination, require_manifest_when_nonempty=True)
         except Exception:
-            for path in (destination, destination.with_name(destination.name + '-wal'),
-                         destination.with_name(destination.name + '-shm')):
+            for path in (
+                destination,
+                destination.with_name(destination.name + '-wal'),
+                destination.with_name(destination.name + '-shm'),
+            ):
                 path.unlink(missing_ok=True)
+            shutil.rmtree(attachment_root_for(destination), ignore_errors=True)
             raise
 
     def storage_info(self):
         with self.connect() as db:
             events, sessions = db.execute('SELECT COUNT(*),COUNT(DISTINCT session) FROM events').fetchone()
-        try: wal_bytes = self.path.with_name(self.path.name + '-wal').stat().st_size
-        except FileNotFoundError: wal_bytes = 0
-        return {'database_bytes': self.path.stat().st_size,
-                'wal_bytes': wal_bytes,
-                'events': events, 'sessions': sessions,
-                'scope': '会话图像、指标、事件、人工记录和模型操作记录；不含外部数据集、模型文件及部署配置'}
+        try:
+            wal_bytes = self.path.with_name(self.path.name + '-wal').stat().st_size
+        except FileNotFoundError:
+            wal_bytes = 0
+        attachment_files, attachment_bytes = self.attachments.storage_usage()
+        return {
+            'database_bytes': self.path.stat().st_size,
+            'wal_bytes': wal_bytes,
+            'attachment_bytes': attachment_bytes,
+            'attachment_files': attachment_files,
+            'events': events,
+            'sessions': sessions,
+            'scope': '会话图像、指标、事件、人工记录和模型操作记录；不含外部数据集、模型文件及部署配置',
+        }
 
     def event(self, session: str, event_id: int) -> dict[str, Any]:
         with self.connect() as db:
@@ -312,34 +355,77 @@ class EvidenceStore:
 
 
 def restore_evidence(source: Path, destination: Path):
-    """Validate a backup and publish a new DB. Never replace a running workspace."""
-    source, destination = Path(source).resolve(), Path(destination).resolve()
-    if not source.is_file(): raise ValueError('备份文件不存在')
-    if destination.exists(): raise ValueError('恢复目标已存在；请选择新数据库路径')
+    """Validate a backup and its companion attachments, then publish a new DB."""
+    raw_source, raw_dest = Path(source), Path(destination)
+    if _is_link(raw_source):
+        raise ValueError('备份文件不能是符号链接')
+    if _is_link(raw_dest):
+        raise ValueError('恢复目标不能是符号链接')
+    source = raw_source.resolve()
+    if not source.is_file():
+        raise ValueError('备份文件不存在')
+    destination = raw_dest.parent.resolve(strict=False) / raw_dest.name
+    if source == destination:
+        raise ValueError('恢复目标已存在；请选择新数据库路径')
+    dest_companions = (
+        destination,
+        destination.with_name(destination.name + '-wal'),
+        destination.with_name(destination.name + '-shm'),
+        attachment_root_for(destination),
+    )
+    if any(path.exists() or _is_link(path) for path in dest_companions):
+        raise ValueError('恢复目标已存在；请选择新数据库路径')
+
     with connect(source, readonly=True) as backup:
         if backup.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             raise ValueError('备份数据库完整性检查失败')
         columns = {row[1] for row in backup.execute('PRAGMA table_info(events)')}
         if columns != {'id', 'session', 'kind', 'created', 'payload'}:
             raise ValueError('不是受支持的会话证据备份')
-        def invalid_constant(value): raise ValueError(f'证据含非法数值：{value}')
+
+        def invalid_constant(value):
+            raise ValueError(f'证据含非法数值：{value}')
+
         for (payload,) in backup.execute('SELECT payload FROM events'):
             if not isinstance(json.loads(payload, parse_constant=invalid_constant), dict):
                 raise ValueError('备份证据格式无效')
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        # Reserve exclusively: another process cannot make us overwrite its database.
-        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        os.close(descriptor)
-        try:
-            with connect(destination, wal=False) as target:
-                backup.backup(target)
-                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise RuntimeError('恢复数据库完整性检查失败')
-                count = target.execute('SELECT COUNT(*) FROM events').fetchone()[0]
-            initialize_database(destination)
-        except Exception:
-            for path in (destination, destination.with_name(destination.name + '-wal'),
-                         destination.with_name(destination.name + '-shm')):
-                path.unlink(missing_ok=True)
-            raise
-    return {'path': str(destination), 'events': count, 'source_preserved': True}
+
+    try:
+        refs = verify_snapshot_attachments(source)
+    except EvidenceAttachmentError as exc:
+        raise ValueError(str(exc)) from exc
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    # Reserve exclusively: another process cannot make us overwrite its database.
+    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+    try:
+        if refs:
+            copy_verified_attachments(
+                AttachmentStore(source),
+                AttachmentStore(destination),
+                refs,
+                write_manifest_for_db=None,
+            )
+        with connect(source, readonly=True) as backup, connect(destination, wal=False) as target:
+            backup.backup(target)
+            if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise RuntimeError('恢复数据库完整性检查失败')
+            count = target.execute('SELECT COUNT(*) FROM events').fetchone()[0]
+        initialize_database(destination)
+        verify_snapshot_attachments(destination)
+    except Exception:
+        for path in (
+            destination,
+            destination.with_name(destination.name + '-wal'),
+            destination.with_name(destination.name + '-shm'),
+        ):
+            path.unlink(missing_ok=True)
+        shutil.rmtree(attachment_root_for(destination), ignore_errors=True)
+        raise
+    return {
+        'path': str(destination),
+        'events': count,
+        'attachments': len(refs),
+        'source_preserved': True,
+    }

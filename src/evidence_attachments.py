@@ -5,15 +5,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import errno
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import stat
 import struct
 import threading
+import time
 from typing import Any
 import uuid
 import zlib
+
+from src.query_projections import rebuild_projections_in_transaction
+from src.sqlite_store import connect
 
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024
@@ -83,8 +89,9 @@ class AttachmentLifecycleLock:
                     self._readers_by_thread[tid] = remaining
 
     @contextmanager
-    def exclusive(self, *, blocking: bool = True):
+    def exclusive(self, *, blocking: bool = True, timeout: float | None = None):
         tid = threading.get_ident()
+        deadline = None if timeout is None else (time.monotonic() + max(0.0, timeout))
         with self._cond:
             if self._writer_thread == tid:
                 yield True
@@ -97,7 +104,14 @@ class AttachmentLifecycleLock:
             self._waiting_writers += 1
             try:
                 while self._writer_thread is not None or self._readers_by_thread:
-                    self._cond.wait()
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            yield False
+                            return
+                        self._cond.wait(remaining)
+                    else:
+                        self._cond.wait()
                 self._writer_thread = tid
             finally:
                 self._waiting_writers -= 1
@@ -442,4 +456,405 @@ class AttachmentStore:
                 **payload,
                 'images': hydrated_images,
             },
+        }
+
+    def storage_usage(self) -> tuple[int, int]:
+        root = self.root
+        if _is_link(root):
+            raise EvidenceAttachmentError(f'证据附件目录包含符号链接：{root.name}')
+        if not root.exists():
+            return 0, 0
+        sha_root = root / 'sha256'
+        if _is_link(sha_root):
+            raise EvidenceAttachmentError('证据附件目录包含符号链接：sha256')
+        if not sha_root.exists():
+            return 0, 0
+        files = 0
+        total_bytes = 0
+        with os.scandir(sha_root) as buckets:
+            for bucket in buckets:
+                bucket_path = Path(bucket.path)
+                if _is_link(bucket_path) or not bucket.is_dir(follow_symlinks=False):
+                    raise EvidenceAttachmentError(f'证据附件目录存在非法条目：{bucket.name}')
+                with os.scandir(bucket_path) as entries:
+                    for entry in entries:
+                        entry_path = Path(entry.path)
+                        if _is_link(entry_path):
+                            raise EvidenceAttachmentError(f'证据附件文件不能是符号链接：{entry.name}')
+                        if entry.name.startswith('.tmp-') and entry.name.endswith('.part'):
+                            continue
+                        if entry.is_file(follow_symlinks=False) and entry.name.endswith('.png'):
+                            files += 1
+                            total_bytes += entry.stat(follow_symlinks=False).st_size
+        return files, total_bytes
+
+
+def _reject_json_constant(value: str) -> Any:
+    raise EvidenceAttachmentError(f'证据 JSON 含非法数值常量：{value}')
+
+
+def _sha256_file_no_link(path: Path) -> str:
+    if _is_link(path) or not path.is_file():
+        raise EvidenceAttachmentError(f'待校验证据文件不存在或是符号链接：{path.name}')
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    if _is_link(path) or _is_link(path.parent):
+        raise EvidenceAttachmentError(f'附件清单目标包含符号链接：{path.name}')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f'.tmp-{uuid.uuid4().hex}.part')
+    encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, indent=2).encode('utf-8')
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    fd = os.open(temp, flags, 0o600)
+    try:
+        with os.fdopen(fd, 'wb') as writer:
+            writer.write(encoded)
+            writer.flush()
+            os.fsync(writer.fileno())
+        os.replace(temp, path)
+        _fsync_directory(path.parent)
+    finally:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def collect_database_attachment_references(db: sqlite3.Connection) -> dict[str, AttachmentReference]:
+    """Scan immutable events directly to build the authoritative blob closure."""
+    refs: dict[str, AttachmentReference] = {}
+    for event_id, kind, raw_payload in db.execute('SELECT id, kind, payload FROM events ORDER BY id'):
+        if kind != 'incident':
+            continue
+        try:
+            payload = json.loads(raw_payload, parse_constant=_reject_json_constant)
+        except (ValueError, TypeError) as exc:
+            raise EvidenceAttachmentError(f'事件 {event_id} JSON 格式损坏，无法核验图像附件') from exc
+        if not isinstance(payload, dict):
+            raise EvidenceAttachmentError(f'事件 {event_id} payload 不是 JSON 对象')
+        images = payload.get('images')
+        if images is None:
+            continue
+        if not isinstance(images, dict):
+            raise EvidenceAttachmentError(f'事件 {event_id} images 字段格式无效')
+        for slot, item in images.items():
+            if not isinstance(slot, str) or not slot:
+                raise EvidenceAttachmentError(f'事件 {event_id} 图像槽位名称无效')
+            if item is None or isinstance(item, str):
+                continue
+            ref = parse_attachment_reference(item, slot=f'event {event_id}.{slot}')
+            existing = refs.get(ref.sha256)
+            if existing is not None and existing != ref:
+                raise EvidenceAttachmentError(f'同一图像摘要字节元数据冲突：{ref.sha256}')
+            refs[ref.sha256] = ref
+    return refs
+
+
+def build_attachment_manifest(database_sha256: str, refs: dict[str, AttachmentReference]) -> dict[str, Any]:
+    return {
+        'schema_version': 1,
+        'database_sha256': database_sha256,
+        'blobs': {
+            sha: {'bytes': ref.byte_count, 'media_type': ref.media_type}
+            for sha, ref in sorted(refs.items())
+        },
+    }
+
+
+def validate_attachment_manifest_payload(
+    manifest: Any,
+    *,
+    expected_db_sha256: str,
+    expected_refs: dict[str, AttachmentReference],
+) -> None:
+    if not isinstance(manifest, dict) or manifest.get('schema_version') != 1:
+        raise EvidenceAttachmentError('证据附件清单版本或格式无效')
+    if manifest.get('database_sha256') != expected_db_sha256:
+        raise EvidenceAttachmentError('证据附件清单与数据库摘要不匹配')
+    blobs = manifest.get('blobs')
+    if not isinstance(blobs, dict):
+        raise EvidenceAttachmentError('证据附件清单 blobs 字段无效')
+    if set(blobs.keys()) != set(expected_refs.keys()):
+        raise EvidenceAttachmentError('证据附件清单记录集合与数据库事件引用不一致')
+    for sha, ref in expected_refs.items():
+        record = blobs[sha]
+        if (
+            not isinstance(record, dict)
+            or set(record.keys()) != {'bytes', 'media_type'}
+            or type(record.get('bytes')) is not int
+            or record['bytes'] != ref.byte_count
+            or record.get('media_type') != ref.media_type
+        ):
+            raise EvidenceAttachmentError(f'证据附件清单条目元数据不一致：{sha}')
+
+
+def _inspect_strict_snapshot_directory(root: Path) -> tuple[bool, set[str]]:
+    """Inspect `<db.name>-attachments` strictly, rejecting symlinks and stray files."""
+    if _is_link(root):
+        raise EvidenceAttachmentError(f'证据附件目录包含符号链接：{root.name}')
+    if not root.is_dir():
+        raise EvidenceAttachmentError(f'证据附件目录不存在或不是目录：{root.name}')
+
+    has_manifest = False
+    found_digests: set[str] = set()
+    with os.scandir(root) as top_entries:
+        for entry in top_entries:
+            entry_path = Path(entry.path)
+            if _is_link(entry_path):
+                raise EvidenceAttachmentError(f'证据附件目录包含符号链接：{entry.name}')
+            if entry.name == 'manifest.json':
+                if not entry.is_file(follow_symlinks=False):
+                    raise EvidenceAttachmentError('manifest.json 不是普通文件')
+                has_manifest = True
+            elif entry.name == 'sha256':
+                if not entry.is_dir(follow_symlinks=False):
+                    raise EvidenceAttachmentError('sha256 不是普通目录')
+                with os.scandir(entry_path) as buckets:
+                    for bucket in buckets:
+                        bucket_path = Path(bucket.path)
+                        if (
+                            _is_link(bucket_path)
+                            or not bucket.is_dir(follow_symlinks=False)
+                            or len(bucket.name) != 2
+                            or any(c not in HEX_DIGITS for c in bucket.name)
+                        ):
+                            raise EvidenceAttachmentError(f'证据附件分桶目录非法：{bucket.name}')
+                        with os.scandir(bucket_path) as files:
+                            for blob in files:
+                                blob_path = Path(blob.path)
+                                if _is_link(blob_path) or not blob.is_file(follow_symlinks=False):
+                                    raise EvidenceAttachmentError(f'证据附件条目非法：{blob.name}')
+                                stem, sep, ext = blob.name.partition('.')
+                                if (
+                                    sep != '.'
+                                    or ext != 'png'
+                                    or len(stem) != 64
+                                    or any(c not in HEX_DIGITS for c in stem)
+                                    or stem[:2] != bucket.name
+                                ):
+                                    raise EvidenceAttachmentError(f'证据附件文件名非法：{blob.name}')
+                                found_digests.add(stem)
+            else:
+                raise EvidenceAttachmentError(f'证据附件目录包含未知文件：{entry.name}')
+    return has_manifest, found_digests
+
+
+def verify_snapshot_attachments(
+    database_path: Path,
+    *,
+    expected_manifest: dict[str, Any] | None = None,
+    require_manifest_when_nonempty: bool = False,
+) -> dict[str, AttachmentReference]:
+    database_path = Path(database_path)
+    db_sha256 = _sha256_file_no_link(database_path)
+    with connect(database_path, readonly=True) as db:
+        refs = collect_database_attachment_references(db)
+
+    if expected_manifest is not None:
+        validate_attachment_manifest_payload(
+            expected_manifest,
+            expected_db_sha256=db_sha256,
+            expected_refs=refs,
+        )
+
+    root = attachment_root_for(database_path)
+    if _is_link(root):
+        raise EvidenceAttachmentError(f'证据附件目录包含符号链接：{root.name}')
+
+    if refs:
+        if not root.exists():
+            raise EvidenceAttachmentError('数据库包含外置图像引用，但缺少伴随附件目录')
+        has_manifest, physical_digests = _inspect_strict_snapshot_directory(root)
+        if require_manifest_when_nonempty and not has_manifest:
+            raise EvidenceAttachmentError('快照伴随附件目录缺少 manifest.json')
+        if has_manifest:
+            try:
+                manifest = json.loads((root / 'manifest.json').read_bytes(), parse_constant=_reject_json_constant)
+            except (OSError, ValueError, TypeError) as exc:
+                raise EvidenceAttachmentError('读取快照附件清单失败') from exc
+            validate_attachment_manifest_payload(
+                manifest,
+                expected_db_sha256=db_sha256,
+                expected_refs=refs,
+            )
+            if physical_digests != set(refs.keys()):
+                raise EvidenceAttachmentError('伴随附件目录实际文件集合与清单不一致')
+        elif not set(refs.keys()).issubset(physical_digests):
+            raise EvidenceAttachmentError('伴随附件目录缺少事件引用的图像文件')
+
+        attachment_store = AttachmentStore(database_path)
+        for ref in refs.values():
+            attachment_store.read_png_bytes(ref)
+    elif root.exists():
+        has_manifest, physical_digests = _inspect_strict_snapshot_directory(root)
+        if has_manifest:
+            try:
+                manifest = json.loads((root / 'manifest.json').read_bytes(), parse_constant=_reject_json_constant)
+            except (OSError, ValueError, TypeError) as exc:
+                raise EvidenceAttachmentError('读取快照附件清单失败') from exc
+            validate_attachment_manifest_payload(
+                manifest,
+                expected_db_sha256=db_sha256,
+                expected_refs={},
+            )
+        if physical_digests:
+            raise EvidenceAttachmentError('无引用快照包含未声明的伴随图像文件')
+
+    return refs
+
+
+def copy_verified_attachments(
+    source_store: AttachmentStore,
+    destination_store: AttachmentStore,
+    refs: dict[str, AttachmentReference],
+    *,
+    write_manifest_for_db: Path | None = None,
+) -> dict[str, Any] | None:
+    for ref in refs.values():
+        png_bytes = source_store.read_png_bytes(ref)
+        written = destination_store.put_png_bytes(png_bytes)
+        if written != ref:
+            raise EvidenceAttachmentError(f'复制附件后引用摘要或长度不一致：{ref.sha256}')
+        destination_store.read_png_bytes(ref)
+
+    if write_manifest_for_db is not None and refs:
+        db_sha256 = _sha256_file_no_link(Path(write_manifest_for_db))
+        manifest = build_attachment_manifest(db_sha256, refs)
+        _write_atomic_json(destination_store.root / 'manifest.json', manifest)
+        return manifest
+    return None
+
+
+def materialize_inline_sqlite_copy(
+    source_db: Path,
+    destination_db: Path,
+    *,
+    expected_manifest: dict[str, Any] | None = None,
+) -> None:
+    """Create a self-contained single-file SQLite copy with all externalized images hydrated inline."""
+    source_db = Path(source_db)
+    destination_db = Path(destination_db)
+    refs = verify_snapshot_attachments(source_db, expected_manifest=expected_manifest)
+    source_attachments = AttachmentStore(source_db)
+
+    destination_db.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(destination_db, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_BINARY', 0), 0o600)
+    os.close(fd)
+    try:
+        with connect(source_db, readonly=True) as source, connect(destination_db, wal=False) as target:
+            source.backup(target)
+            if refs:
+                target.execute('BEGIN IMMEDIATE')
+                try:
+                    rows = target.execute(
+                        "SELECT id, kind, created, payload FROM events WHERE kind='incident' ORDER BY id"
+                    ).fetchall()
+                    updates: list[tuple[str, int]] = []
+                    for event_id, kind, created, raw_payload in rows:
+                        hydrated = source_attachments.hydrate_event({
+                            'id': event_id,
+                            'kind': kind,
+                            'created': created,
+                            'payload': json.loads(raw_payload, parse_constant=_reject_json_constant),
+                        })
+                        encoded = json.dumps(hydrated['payload'], ensure_ascii=False, allow_nan=False)
+                        if encoded != raw_payload:
+                            updates.append((encoded, event_id))
+                    if updates:
+                        target.executemany('UPDATE events SET payload=? WHERE id=?', updates)
+                    if target.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_projection'"
+                    ).fetchone():
+                        rebuild_projections_in_transaction(target)
+                    target.commit()
+                except BaseException:
+                    target.rollback()
+                    raise
+            target.execute('PRAGMA journal_mode=DELETE')
+            if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise EvidenceAttachmentError('自包含下载副本完整性检查失败')
+    except BaseException:
+        for candidate in (
+            destination_db,
+            destination_db.with_name(destination_db.name + '-wal'),
+            destination_db.with_name(destination_db.name + '-shm'),
+        ):
+            candidate.unlink(missing_ok=True)
+        shutil.rmtree(attachment_root_for(destination_db), ignore_errors=True)
+        raise
+
+
+def prune_unreferenced_blobs(
+    database_path: Path,
+    *,
+    blocking: bool = True,
+    timeout: float | None = 10.0,
+) -> dict[str, Any]:
+    """Garbage-collect unreferenced blobs only under exclusive per-DB lifecycle protection.
+
+    Must never be called while holding an open SQLite transaction.
+    """
+    attachment_store = AttachmentStore(database_path)
+    with attachment_store.lifecycle.exclusive(blocking=blocking, timeout=timeout) as acquired:
+        if not acquired:
+            return {'status': 'deferred', 'removed_blobs': 0, 'removed_bytes': 0, 'retained_orphans': 0}
+
+        root = attachment_store.root
+        if _is_link(root) or not root.exists():
+            return {'status': 'completed', 'removed_blobs': 0, 'removed_bytes': 0, 'retained_orphans': 0}
+        sha_root = root / 'sha256'
+        if _is_link(sha_root) or not sha_root.exists():
+            return {'status': 'completed', 'removed_blobs': 0, 'removed_bytes': 0, 'retained_orphans': 0}
+
+        with connect(database_path, readonly=True) as db:
+            db.execute('BEGIN')
+            referenced = set(collect_database_attachment_references(db).keys())
+            if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='attachment_references'"
+            ).fetchone():
+                referenced.update(
+                    row[0] for row in db.execute('SELECT DISTINCT sha256 FROM attachment_references')
+                )
+
+        removed_blobs = 0
+        removed_bytes = 0
+        retained_orphans = 0
+        with os.scandir(sha_root) as buckets:
+            for bucket in buckets:
+                bucket_path = Path(bucket.path)
+                if _is_link(bucket_path) or not bucket.is_dir(follow_symlinks=False):
+                    continue
+                with os.scandir(bucket_path) as files:
+                    for entry in files:
+                        entry_path = Path(entry.path)
+                        if _is_link(entry_path) or not entry.is_file(follow_symlinks=False):
+                            continue
+                        if entry.name.startswith('.tmp-') and entry.name.endswith('.part'):
+                            continue
+                        stem, sep, ext = entry.name.partition('.')
+                        if sep != '.' or ext != 'png' or len(stem) != 64 or any(c not in HEX_DIGITS for c in stem):
+                            continue
+                        if stem not in referenced:
+                            try:
+                                size = entry.stat(follow_symlinks=False).st_size
+                                entry_path.unlink()
+                                removed_blobs += 1
+                                removed_bytes += size
+                            except OSError:
+                                retained_orphans += 1
+                try:
+                    bucket_path.rmdir()
+                except OSError:
+                    pass
+        _fsync_directory(sha_root)
+        return {
+            'status': 'completed',
+            'removed_blobs': removed_blobs,
+            'removed_bytes': removed_bytes,
+            'retained_orphans': retained_orphans,
         }
