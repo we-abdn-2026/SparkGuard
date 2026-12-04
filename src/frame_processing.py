@@ -93,8 +93,14 @@ def prepare_baseline(
         records = (
             reference_records
             if reference_records is not None
+            else [
+                monitor.live_stream_reference_resolver(image, index)
+                for index, image in enumerate(images)
+            ]
+            if monitor.inspection_source.get("kind") == "external_live_stream"
+            and monitor.live_stream_reference_resolver is not None
             else [monitor.detection(image) for image in images]
-            if monitor.vision is not None
+            if monitor.vision is not None or monitor.inspection_source.get("kind") == "external_live_stream"
             else [reference_detection(image, reference_gray, time.time()) for image in images]
         )
         if any(record.status != "ok" for record in records):
@@ -151,7 +157,10 @@ def measure_observation(
 ) -> FrameObservation:
     if not monitor.baseline:
         raise RuntimeError("A baseline is required")
-    if monitor.inspection_source["kind"] == "external_results" and detection_record is None:
+    if (
+        monitor.inspection_source["kind"] in ("external_results", "external_live_stream")
+        and detection_record is None
+    ):
         raise RuntimeError("外部检测结果不可用，禁止回退至演示代理")
     if monitor.vision is not None and scenario != "none":
         raise RuntimeError("实时视觉模式不允许叠加未对齐的演示扰动")

@@ -7,7 +7,7 @@ import { Camera, Cpu, Download, FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAccess } from "./AccessContext";
 import { AcquisitionPanel } from "./AcquisitionPanel";
-import { Panel } from "./components";
+import { Badge, Panel } from "./components";
 import { MaintenancePanel } from "./MaintenancePanel";
 import type { Act } from "./MonitorPage";
 import { PathInput } from "./PathInput";
@@ -247,6 +247,101 @@ export function SettingsPage({
           <div className="vision-layout">
             <div>
               <VisionPanel state={s} act={act} />
+              {s.inspection_stream && (
+                <Panel
+                  title="外部实时质检流"
+                  action={
+                    <Badge
+                      tone={
+                        s.inspection_stream.connected
+                          ? "blue"
+                          : s.inspection_stream.status ===
+                              "configured_pending_connect"
+                            ? "orange"
+                            : ""
+                      }
+                    >
+                      {s.inspection_stream.connected
+                        ? "已连接"
+                        : s.inspection_stream.status ===
+                            "configured_pending_connect"
+                          ? "待显式连接"
+                          : "未配置"}
+                    </Badge>
+                  }
+                >
+                  <dl className="fact-list">
+                    <div>
+                      <dt>协议版本</dt>
+                      <dd>{s.inspection_stream.contract}</dd>
+                    </div>
+                    <div>
+                      <dt>流标识 / Epoch</dt>
+                      <dd>
+                        {s.inspection_stream.stream_id ?? "—"} · E
+                        {s.inspection_stream.stream_epoch}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>有界队列占用</dt>
+                      <dd>
+                        {s.inspection_stream.queue_size}/
+                        {s.inspection_stream.queue_capacity}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>累计对齐 / 超时 / 冲突</dt>
+                      <dd>
+                        {s.inspection_stream.counters.matched} /{" "}
+                        {s.inspection_stream.counters.timeout} /{" "}
+                        {s.inspection_stream.counters.conflict}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="actions">
+                    <button
+                      disabled={
+                        !can(
+                          "inspection_stream",
+                          "connect_inspection_stream",
+                        ) ||
+                        s.running ||
+                        !!s.replay ||
+                        !s.inspection_stream.config ||
+                        s.inspection_stream.connected
+                      }
+                      onClick={() =>
+                        act(
+                          "/inspection-stream/connect",
+                          {},
+                          "实时检测流已连接，原基线已清空，请建立匹配基线或激活工况。",
+                        )
+                      }
+                    >
+                      连接实时流
+                    </button>
+                    <button
+                      disabled={
+                        !can(
+                          "inspection_stream",
+                          "disconnect_inspection_stream",
+                        ) ||
+                        s.running ||
+                        !s.inspection_stream.connected
+                      }
+                      onClick={() =>
+                        act(
+                          "/inspection-stream/disconnect",
+                          {},
+                          "已断开实时检测流并切回参考残差代理。",
+                        )
+                      }
+                    >
+                      断开实时流
+                    </button>
+                  </div>
+                </Panel>
+              )}
             </div>
             <aside className="vision-context">
               <Panel title="视觉接入与基线">

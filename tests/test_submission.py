@@ -64,6 +64,7 @@ COMPATIBILITY_RESOURCES = {
     'src/api/route_catalog.py', 'src/human_facts.py', 'src/hard_cases.py',
     'src/api/routers/hard_cases.py', 'tests/wave5_contracts.py', 'tests/test_human_facts_and_hard_cases.py',
     'src/regimes.py', 'src/api/routers/regimes.py', 'tests/test_regimes.py',
+    'src/inspection/live_stream.py', 'src/api/routers/inspection_stream.py', 'tests/test_live_inspection_stream.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

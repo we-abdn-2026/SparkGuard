@@ -98,6 +98,7 @@ class Monitor:
         self.baseline_attempt: dict[str, Any] | None = None
         self.inspection_source = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
         self.vision = None
+        self.live_stream_reference_resolver = None
 
     def open_source(
         self,
@@ -177,6 +178,8 @@ class Monitor:
         return cv2.resize(image, (640, 480), interpolation=cv2.INTER_AREA)
 
     def detection(self, frame: np.ndarray) -> DetectionRecord:
+        if self.inspection_source.get("kind") in ("external_results", "external_live_stream"):
+            raise RuntimeError("外部检测源必须使用显式对齐结果，禁止回退至演示代理")
         if self.vision is not None:
             return self.vision.infer(frame)
         if self.reference_gray is None:

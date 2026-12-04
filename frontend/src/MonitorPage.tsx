@@ -187,6 +187,8 @@ export function MonitorPage({
   const complete = !!s.replay?.completed;
   const pending = incidents.filter((x) => !x.assessment).length;
   const trendHistory = s.history.slice(-Number(windowSize));
+  const stream = s.inspection_stream;
+  const streamPending = stream?.status === "processing";
   return (
     <>
       <div className="page-heading">
@@ -201,6 +203,7 @@ export function MonitorPage({
               s.running ||
               complete ||
               s.vision_runtime.pending ||
+              streamPending ||
               s.vision_runtime.status === "loading"
             }
             onClick={() => act("/capture", { action: "sample" })}
@@ -216,6 +219,7 @@ export function MonitorPage({
               complete ||
               (!s.running &&
                 (s.vision_runtime.pending ||
+                  streamPending ||
                   s.vision_runtime.status === "loading"))
             }
             onClick={() =>
@@ -232,16 +236,24 @@ export function MonitorPage({
           {s.vision_runtime.error}。历史观测保留，当前视觉服务不可用。
         </div>
       )}
+      {stream?.status === "configured_pending_connect" && (
+        <div className="notice">
+          已保存实时检测流配置（{stream.stream_id}
+          ），当前处于待显式连接状态；未自动启用演示代理基线。
+        </div>
+      )}
       <div className="source-strip">
         <span>
           <span className={`status-dot ${s.running ? "live" : ""}`} />
           {s.vision_runtime.pending
             ? "当前帧视觉推理中"
-            : complete
-              ? "回放完成"
-              : s.running
-                ? "持续观测中"
-                : "采集已暂停"}
+            : streamPending
+              ? "等待实时质检流结果对齐"
+              : complete
+                ? "回放完成"
+                : s.running
+                  ? "持续观测中"
+                  : "采集已暂停"}
         </span>
         <span>
           {s.replay ? (
@@ -265,6 +277,29 @@ export function MonitorPage({
             ? `基线 B${s.baseline_generation} · ${s.baseline?.sample_count} 个样本${s.context?.active_regime ? ` · 工况 ${s.context.active_regime.recipe_code} (${s.context.active_regime.version_id.slice(0, 8)})` : ""}`
             : "尚未建立基线"}
         </span>
+        {stream && stream.status !== "disabled" && (
+          <span>
+            <Badge
+              tone={
+                stream.status === "processing" ||
+                stream.counters.conflict > 0 ||
+                stream.counters.timeout > 0
+                  ? "orange"
+                  : stream.connected
+                    ? "blue"
+                    : ""
+              }
+            >
+              {stream.status === "processing"
+                ? `实时流等待对齐 (${stream.in_flight?.remaining_ms ?? 0}ms)`
+                : stream.connected
+                  ? `实时流 ${stream.stream_id} · 队列 ${stream.queue_size}/${stream.queue_capacity}`
+                  : `实时流待连接 (${stream.stream_id})`}
+            </Badge>
+            {(stream.counters.conflict > 0 || stream.counters.timeout > 0) &&
+              ` 冲突 ${stream.counters.conflict} / 超时 ${stream.counters.timeout}`}
+          </span>
+        )}
         <span className="source-tail">
           {latest?.sample
             ? `${latest.synthetic ? "合成样本" : "真实采集（声明）"} · ${latest.injected ? `软件扰动：${latest.sample.perturbation}` : "无软件扰动"}`

@@ -14,6 +14,11 @@ WAVE5_ADDITIVE_ROUTES = (
     ("POST", "/api/regimes/{regime_id}/versions"),
     ("POST", "/api/regimes/{regime_id}/activate"),
     ("GET", "/api/regime-suggestions"),
+    ("GET", "/api/inspection-stream"),
+    ("POST", "/api/inspection-stream/configure"),
+    ("POST", "/api/inspection-stream/connect"),
+    ("POST", "/api/inspection-stream/disconnect"),
+    ("POST", "/api/inspection-stream/results"),
 )
 
 WAVE5_LAB_ADDITIVE_ROUTES: tuple[tuple[str, str], ...] = ()
@@ -27,6 +32,11 @@ WAVE5_ADDITIVE_AUTHORIZATION = (
     ("POST", "/api/regimes/00000000-0000-0000-0000-000000000001/versions", False, False, True),
     ("POST", "/api/regimes/00000000-0000-0000-0000-000000000001/activate", False, True, True),
     ("GET", "/api/regime-suggestions", True, True, True),
+    ("GET", "/api/inspection-stream", True, True, True),
+    ("POST", "/api/inspection-stream/configure", False, False, True),
+    ("POST", "/api/inspection-stream/connect", False, False, True),
+    ("POST", "/api/inspection-stream/disconnect", False, False, True),
+    ("POST", "/api/inspection-stream/results", False, False, True),
 )
 
 WAVE5_OPTIONAL_REQUEST_FIELDS = {
@@ -40,16 +50,21 @@ WAVE5_OPTIONAL_REQUEST_FIELDS = {
 
 WAVE5_COMPONENT_SCHEMAS = (
     "ActivateRegimeCommand",
+    "Alignment",
+    "ConfigureInspectionStreamCommand",
     "CreateRegimeCommand",
     "CreateRegimeVersionCommand",
     "CurrentBaselineSource",
     "DispositionAction",
     "ExpectedObservationContext",
     "HardCaseEnrollCommand",
+    "Producer",
     "PublishedDatasetSource",
+    "PushStreamResultCommand",
     "RecoveryEvidenceRef",
     "RecoveryObservation",
     "RegimeMetadata",
+    "StreamResultPayload",
 )
 
 WAVE5_ROUTER_PATHS = {
@@ -62,6 +77,13 @@ WAVE5_ROUTER_PATHS = {
         "/api/regimes/{regime_id}/versions",
         "/api/regimes/{regime_id}/activate",
         "/api/regime-suggestions",
+    }),
+    "inspection_stream": frozenset({
+        "/api/inspection-stream",
+        "/api/inspection-stream/configure",
+        "/api/inspection-stream/connect",
+        "/api/inspection-stream/disconnect",
+        "/api/inspection-stream/results",
     }),
 }
 

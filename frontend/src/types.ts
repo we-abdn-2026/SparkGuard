@@ -250,8 +250,47 @@ export interface RegimeSuggestionsResponse {
   suggestions: RegimeSuggestion[];
   scope?: string;
 }
+export interface LiveStreamState {
+  contract: string;
+  digest_protocol: string;
+  status:
+    | "disabled"
+    | "configured_pending_connect"
+    | "connected"
+    | "processing";
+  connected: boolean;
+  stream_id: string | null;
+  stream_epoch: number;
+  producer: InspectionProducer | null;
+  config: {
+    queue_capacity: number;
+    result_ttl_seconds: number;
+    frame_wait_seconds: number;
+  } | null;
+  queue_size: number;
+  queue_capacity: number;
+  tombstone_count: number;
+  counters: {
+    received: number;
+    matched: number;
+    duplicate: number;
+    conflict: number;
+    expired: number;
+    late_rejected: number;
+    full_rejected: number;
+    timeout: number;
+  };
+  in_flight: {
+    frame_id: string;
+    image_sha256: string;
+    digest_protocol: string;
+    stream_epoch: number;
+    remaining_ms: number;
+  } | null;
+}
 export interface State {
   context?: ObservationContext;
+  inspection_stream?: LiveStreamState | null;
   capabilities?: import("./AccessContext").Access["capabilities"];
   line_control?: {
     adapter: "simulator";
@@ -740,6 +779,7 @@ export const closureLabels: Record<string, string> = {
   source_changed: "采集源已切换，原周期终止",
   replay_replaced: "回放会话已切换，原周期终止",
   regime_changed: "工况已切换，原周期终止",
+  inspection_source_changed: "检测源已切换，原周期终止",
 };
 export interface Session {
   session: string;
