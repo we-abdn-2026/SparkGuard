@@ -901,5 +901,11 @@ def test_plugin_cache_invalidation_gap_refresh_and_bounded_queue(tmp_path, monke
         env_overflow = rt_bounded.snapshot_in_lock()["series"]["sharpness"]["envelope"]
         assert env_overflow["status"] == "unavailable"
         assert env_overflow["reason"] == "plugin_queue_overflow"
+
+        # Mixed cleanup + step submissions also obey strict total slot ceiling `<= 64`:
+        for _ in range(100):
+            rt_bounded._plugin_executor.submit_cleanup(lambda: None)
+            rt_bounded._plugin_executor.submit_step(lambda: None)
+            assert rt_bounded._plugin_executor.pending_count() <= 64
     finally:
         rt_bounded.close()

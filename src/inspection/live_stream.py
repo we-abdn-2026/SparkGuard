@@ -26,7 +26,15 @@ FRAME_DIGEST_PROTOCOL = "spark-frame-bgr640x480-u8-v1"
 PREFERENCE_KEY_STREAM = "inspection_stream_config"
 MAX_PUSH_BODY_BYTES = 64 * 1024
 MAX_TOMBSTONES = 2048
+MAX_CONSUMED_PAYLOAD_DIGESTS = 2048
 TOMBSTONE_TTL_SECONDS = 60.0
+
+
+def _payload_digest(payload: dict[str, Any]) -> str:
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()
 
 _FRAME_HEADER = b"spark-frame-bgr640x480-u8-v1\x00640\x00480\x003\x00uint8\x00bgr\x00"
 
@@ -324,16 +332,20 @@ class LiveInspectionStream:
     ) -> None:
         ttl = self._config.result_ttl_seconds if self._config is not None else 5.0
         existing = self._digest_tombstones.get(image_sha256)
-        consumed_list = list(existing["consumed_payloads"]) if existing else []
-        if consumed_payload is not None and consumed_payload not in consumed_list:
-            consumed_list.append(deepcopy(consumed_payload))
-            if len(consumed_list) > 32:
-                consumed_list = consumed_list[-32:]
+        consumed_digests: OrderedDict[str, None] = (
+            OrderedDict(existing["consumed_digests"]) if existing else OrderedDict()
+        )
+        if consumed_payload is not None:
+            p_dig = _payload_digest(consumed_payload)
+            consumed_digests[p_dig] = None
+            consumed_digests.move_to_end(p_dig)
+            while len(consumed_digests) > MAX_CONSUMED_PAYLOAD_DIGESTS:
+                consumed_digests.popitem(last=False)
         self._digest_tombstones[image_sha256] = {
             "finalized_mono": now_mono,
             "expires_mono": now_mono + max(ttl, float(self._config.frame_wait_seconds if self._config else 1.0)),
             "unresolved": bool(unresolved or (existing["unresolved"] if existing else False)),
-            "consumed_payloads": consumed_list,
+            "consumed_digests": consumed_digests,
         }
         self._digest_tombstones.move_to_end(image_sha256)
         while len(self._digest_tombstones) > MAX_TOMBSTONES:
@@ -449,7 +461,7 @@ class LiveInspectionStream:
                 if command.image_sha256 is not None:
                     dt = self._digest_tombstones.get(command.image_sha256)
                     if dt is not None:
-                        if payload_dict in dt["consumed_payloads"]:
+                        if _payload_digest(payload_dict) in dt["consumed_digests"]:
                             self._counters["late_rejected"] += 1
                             raise StreamConflictError(
                                 "frame_finalized: 该像素摘要结果已被先前帧消费，拒绝重复绑定后续帧",
@@ -631,8 +643,6 @@ class LiveInspectionStream:
         self,
         pending: _PendingStreamFrame,
         now_mono: float,
-        *,
-        is_calibration: bool = False,
     ) -> DetectionRecord | None:
         # 1. Exact `frame_id` match takes priority (and validates arrival <= deadline + `image_sha256` if supplied):
         for eid, entry in list(self._queue.items()):
@@ -664,7 +674,7 @@ class LiveInspectionStream:
             else:
                 digest_candidates.append(entry)
 
-        if digest_candidates and not is_calibration:
+        if digest_candidates:
             dt = self._digest_tombstones.get(pending.image_sha256)
             if dt is not None and dt["unresolved"]:
                 for cand in digest_candidates:
@@ -691,13 +701,12 @@ class LiveInspectionStream:
             chosen = digest_candidates[0]
             self._queue.pop(chosen.entry_id, None)
             self._record_tombstone_locked(pending.frame_id, now_mono)
-            if not is_calibration:
-                self._record_digest_tombstone_locked(
-                    pending.image_sha256,
-                    now_mono,
-                    unresolved=False,
-                    consumed_payload=chosen.payload,
-                )
+            self._record_digest_tombstone_locked(
+                pending.image_sha256,
+                now_mono,
+                unresolved=False,
+                consumed_payload=chosen.payload,
+            )
             return self._entry_to_record_locked(
                 chosen,
                 frame_id=pending.frame_id,
@@ -708,13 +717,12 @@ class LiveInspectionStream:
         if len(digest_candidates) > 1:
             for cand in digest_candidates:
                 self._queue.pop(cand.entry_id, None)
-                if not is_calibration:
-                    self._record_digest_tombstone_locked(
-                        pending.image_sha256,
-                        now_mono,
-                        unresolved=True,
-                        consumed_payload=cand.payload,
-                    )
+                self._record_digest_tombstone_locked(
+                    pending.image_sha256,
+                    now_mono,
+                    unresolved=True,
+                    consumed_payload=cand.payload,
+                )
             self._counters["conflict"] += 1
             self._record_tombstone_locked(pending.frame_id, now_mono)
             return self._build_unavailable_record(
@@ -841,7 +849,7 @@ class LiveInspectionStream:
                 submitted_mono=now_mono,
                 deadline_mono=now_mono,
             )
-            matched = self._try_match_locked(temp_pending, now_mono, is_calibration=True)
+            matched = self._try_match_locked(temp_pending, now_mono)
             if matched is None:
                 return self._build_unavailable_record(
                     status="missing",

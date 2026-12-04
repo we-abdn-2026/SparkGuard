@@ -609,3 +609,44 @@ def test_live_stream_forbids_scenario_perturbation_and_guards_digest_timeout_and
     rec_amb_b = amb_stream.poll_frame()
     assert rec_amb_b is not None and rec_amb_b.status == "error"
     assert rec_amb_b.metadata["error_code"] == "alignment_ambiguous"
+
+    # 4. Calibration (`resolve_reference_frame`) ambiguity with 40 (>32) candidates ALSO tombstones ALL 40 payloads!
+    cal_frame = np.clip(_dummy_frame(0).astype(np.int16) + 37, 0, 255).astype(np.uint8)
+    cal_dig = compute_normalized_frame_digest(cal_frame)
+    cal_cands = [
+        {
+            "schema_version": 1,
+            "station_id": "local",
+            "stream_id": "amb-tombstone",
+            "stream_epoch": amb_epoch,
+            "producer_identity": PRODUCER_CONF,
+            "frame_id": None,
+            "image_sha256": cal_dig,
+            "captured_at": f"2026-12-05T00:00:{i:02d}Z",
+            "result": {"status": "ok", "detected": False, "confidence": round(0.50 + i * 0.01, 4), "is_ng": False, "defect_types": [], "error": ""},
+        }
+        for i in range(40)
+    ]
+    for c in cal_cands:
+        amb_stream.push_result(PushStreamResultCommand.model_validate(c))
+    cal_res = amb_stream.resolve_reference_frame(cal_frame, session="s1", index=0)
+    assert cal_res.status == "error"
+    assert cal_res.metadata["error_code"] == "alignment_ambiguous"
+
+    # Even candidate #0 (the earliest of the 40!) is rejected on retransmission, AND subsequent monitoring Frame B never resolves as `ok`!
+    with pytest.raises(StreamConflictError) as cal_retransmit_0:
+        amb_stream.push_result(PushStreamResultCommand.model_validate(cal_cands[0]))
+    assert cal_retransmit_0.value.code == "frame_finalized"
+
+    _, imm_after_cal = amb_stream.submit_frame(cal_frame, session="s1", baseline_generation=1)
+    assert imm_after_cal is None
+    with pytest.raises(StreamConflictError):
+        amb_stream.push_result(PushStreamResultCommand.model_validate(cal_cands[0]))
+    amb_stream.push_result(
+        PushStreamResultCommand.model_validate(
+            {**cal_cands[0], "captured_at": "2026-12-05T00:01:59Z"}
+        )
+    )
+    rec_after_cal = amb_stream.poll_frame()
+    assert rec_after_cal is not None and rec_after_cal.status == "error"
+    assert rec_after_cal.metadata["error_code"] == "alignment_ambiguous"

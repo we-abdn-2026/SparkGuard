@@ -116,10 +116,7 @@ class _BoundedPluginWorker:
 
     def submit_step(self, fn: Any, *args: Any) -> bool:
         with self._cond:
-            if self._closed:
-                return False
-            step_like = sum(1 for item in self._queue if item[0] != "cleanup")
-            if step_like >= self.max_pending:
+            if self._closed or len(self._queue) >= self.max_pending:
                 return False
             self._queue.append(["step", fn, args, None])
             self._cond.notify()
@@ -148,10 +145,7 @@ class _BoundedPluginWorker:
                         return True
                     if fc is forecaster:
                         break
-            if len(buckets) > self.max_coalesced_buckets:
-                return False
-            step_like = sum(1 for item in self._queue if item[0] != "cleanup")
-            if step_like >= self.max_pending:
+            if len(buckets) > self.max_coalesced_buckets or len(self._queue) >= self.max_pending:
                 return False
             self._queue.append(
                 ["buckets", None, (), [forecaster, generation, list(buckets), list(horizons)]]
@@ -676,8 +670,7 @@ class ForecastRuntime:
         if self._plugin_executor is None or self._closed:
             forecaster.close()
             return
-        if not self._plugin_executor.submit_cleanup(forecaster.close):
-            forecaster.close()
+        self._plugin_executor.submit_cleanup(forecaster.close)
 
     def _rebuild_pipelines(self, *, explicit_reload: bool = False) -> None:
         if self._plugin_executor is not None:
