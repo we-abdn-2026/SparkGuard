@@ -12,8 +12,8 @@ def operating_workflow(station):
         running = station.running
         frame_count = monitor.frame_count
         generation = monitor.baseline_generation
-        model = station.models.snapshot()
         store = monitor.store
+    model = station.models.snapshot() if station.models is not None else station.inactive_model_state()
     queue = store.incident_page(session, limit=1)
     pending = store.incident_page(session, limit=1, status='pending')
     with store.connect() as db:

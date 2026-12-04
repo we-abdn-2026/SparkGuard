@@ -1,33 +1,33 @@
 """One local workstation per process, with serialized capture and explicit lifecycle."""
 
 from pathlib import Path
+from contextlib import nullcontext
 from datetime import datetime, timezone
+import copy
 import math
-import platform
 import sqlite3
 import threading
 import time
 import uuid
 
 import cv2
-import numpy as np
 
 from src.pipeline import Monitor, ROOT
 from src.api.profiles import claim_database, resolve_profile
-from src.datasets import DatasetStore, digest
-from src.acquisition import AcquisitionStore
+from src.api.transitions import run_replay_transition, run_vision_transition
+from src.asset_io import SharedAssets
+from src.acquisition import acquisition_io
 from src.composition import Composition
 from src.review_study import ReviewStudyStore
-from src.inspection.results import ResultStore, detection_record
+from src.inspection.results import detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
+from src.llm.policy import DEFAULT_POLICY
 from src.inspection.catalog import VisionCatalog
 from src.line_control import LineControl
 
-from src.monitoring.measurement import replay_measurement
-from src.monitoring.measurement_v1 import replay_measurement as legacy_replay_measurement
-from src.monitoring.measurement_identity import measurement_identity, orchestration_provenance
+from src.api.history import HistoryQueries, capture_history
 
 
 class Workstation:
@@ -45,25 +45,31 @@ class Workstation:
         self.intensity = 0.8
         self.line_control = (LineControl(self.monitor.store, self.monitor.session, station_id=station_id)
                              if self.profile != 'lab' else None)
-        self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
-                                   self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
-        self.datasets = shared_assets.datasets if shared_assets else DatasetStore(self.monitor.store.path.parent / "datasets")
-        self.acquisition = (shared_assets.acquisition if shared_assets else
-                            AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets))
+        self.models = (ModelManager(self.monitor.store.path, self.monitor.settings['model'],
+                                    threading.RLock(), self._model_busy)
+                       if self.profile != 'lab' else None)
+        self.shared_assets = (shared_assets if isinstance(shared_assets, SharedAssets) else
+                              shared_assets.shared_assets if shared_assets is not None else
+                              SharedAssets(self.monitor.store.path.parent))
+        self.datasets = self.shared_assets.datasets
+        self.acquisition = self.shared_assets.acquisition
         self.composition = Composition(self.datasets, self.acquisition)
         self.review_studies = ReviewStudyStore(self.monitor.store.path.parent / 'review-studies')
         self.preview = None
         self.preview_content: bytes | None = None
         self.preview_deadline = 0.0
         self.preview_error = ""
-        self.acquisition_revision = 0
-        self.results = (shared_assets.results if shared_assets else
-                        ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets))
+        self.preview_saving = 0
+        self.results = self.shared_assets.results
         self.replay = None
         self.vision_frame = None
         self.vision_loading = False
+        self.replay_loading = False
+        self._transition_id: str | None = None
+        self._transition_kind: str | None = None
+        self._state_epoch = 0
         self.vision_management_error = ''
-        self.vision_catalog = VisionCatalog(self.monitor.store.path)
+        self.vision_catalog = VisionCatalog(self.monitor.store.path) if self.profile != 'lab' else None
         if self.profile != 'lab':
             self.monitor.open_source("synthetic")
             self.monitor.calibrate()
@@ -71,18 +77,94 @@ class Workstation:
                 self.sample()
         self.thread = threading.Thread(target=self._loop, name=self.profile, daemon=True)
 
+    def _model_busy(self) -> bool:
+        with self.lock:
+            return self.stop.is_set() or self.monitor.pending is not None or self.maintenance_busy
+
+    @staticmethod
+    def inactive_model_state() -> dict:
+        return {
+            'status': 'disabled',
+            'name': '',
+            'endpoint': '',
+            'connected': False,
+            'details': {},
+            'checked_at': None,
+            'stale': False,
+            'error': '',
+            'log_error': '',
+            'fault': None,
+            'progress': None,
+            'health_error': '',
+            'operation': None,
+            'tasks': [],
+            'task_error': '',
+            'catalog': [],
+            'owned': False,
+            'pid': None,
+            'loaded': [],
+            'resident_checked_at': None,
+            'resources': {},
+            'resources_checked_at': None,
+            'deployment': None,
+            'executable': '',
+            'runtime_plan': None,
+            'policy': {**DEFAULT_POLICY, 'autostart': False, 'auto_restart': False},
+            'policy_presets': {},
+            'recovery': {'attempts_in_window': 0, 'message': ''},
+            'validation': None,
+            'previous_name': None,
+            'validations': [],
+            'config_path': '',
+            'health_interval_seconds': None,
+        }
+
     def start(self):
-        if self.profile != 'lab':
+        if self.models is not None:
             self.models.start_health()
         self.thread.start()
 
+    @property
+    def acquisition_revision(self) -> int:
+        return self.shared_assets.current_revision()
+
+    def require_preview_idle(self):
+        if self.preview_saving > 0:
+            raise RuntimeError('预览样本留存进行中，请等待完成后操作')
+
     def begin_maintenance(self):
-        with self.lock:
-            if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                    self.vision_frame is not None or self.monitor.pending is not None or self.models.operation or
-                    (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
-                raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
-            self.maintenance_busy = True
+        model_guard = self.models.lock if self.models is not None else nullcontext()
+        with model_guard:
+            with self.lock:
+                if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
+                        self.replay_loading or self.vision_frame is not None or self.preview_saving > 0 or
+                        self.monitor.pending is not None or
+                        (self.models is not None and self.models.operation is not None) or
+                        (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
+                    raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
+                self.maintenance_busy = True
+                self._state_epoch += 1
+
+    def request_review(self, session: str, event_id: int, context: str) -> None:
+        if self.models is None:
+            raise RuntimeError('Lab 不启用实时语言模型复核')
+        with self.models.lock:
+            with self.lock:
+                if self.maintenance_busy:
+                    raise RuntimeError('存储维护进行中，请等待完成后再操作')
+                self.require_transition_idle()
+                if session != self.monitor.session:
+                    raise ValueError("历史会话可人工复核，模型复核仅支持当前会话")
+                model = self.models.review_gate()
+                if model['operation'] is not None:
+                    raise RuntimeError('模型管理操作进行中，请等待完成')
+                if not model['connected']:
+                    raise RuntimeError("请先在本地模型页启动服务或核验连接")
+                self.monitor.request_review(
+                    context, model['name'], model['endpoint'],
+                    incident_id=event_id, deployment=model['validation'], policy=model['policy'],
+                )
+                self._state_epoch += 1
 
     def end_maintenance(self):
         with self.lock: self.maintenance_busy = False
@@ -110,6 +192,9 @@ class Workstation:
             raise RuntimeError('Lab 只允许显式固定回放，不允许实时采样')
         if self.vision_loading or self.vision_frame is not None:
             raise RuntimeError('视觉模型加载或上一帧推理进行中，请等待完成')
+        if self.replay_loading:
+            raise RuntimeError('回放准备进行中，请等待完成后操作')
+        self.require_preview_idle()
         self.clear_preview()
         try:
             if self.replay is None:
@@ -135,8 +220,10 @@ class Workstation:
                 self.line_control.session = self.monitor.session
                 self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ""
+            self._state_epoch += 1
         except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
+            self._state_epoch += 1
             if self.line_control is not None:
                 self.line_control.interrupt('采集失败，连续触发计数已清除')
             self.monitor.alerts.interrupt()
@@ -162,8 +249,10 @@ class Workstation:
             self.line_control.session = self.monitor.session
             self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ''
+            self._state_epoch += 1
         except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
             self.running = False
+            self._state_epoch += 1
             self.line_control.interrupt('视觉推理失败，连续触发计数已清除')
             self.monitor.capture_error = str(exc)
             self.monitor.alerts.interrupt()
@@ -173,8 +262,38 @@ class Workstation:
         if self.vision_loading or self.vision_frame is not None:
             raise RuntimeError('请等待当前视觉模型加载／推理完成后操作')
 
-    def activate_vision(self, runtime):
+    def require_transition_idle(self):
         self.require_vision_idle()
+        if self.replay_loading:
+            raise RuntimeError('回放准备进行中，请等待完成后操作')
+
+    def connect_vision(self, root: Path, timeout_seconds: float, model_id: str | None = None) -> dict:
+        return run_vision_transition(self, root, timeout_seconds, model_id)
+
+    def disconnect_vision(self) -> dict:
+        previous = None
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running or self.replay is not None:
+                raise RuntimeError('请暂停监测并切回普通采集源，再连接视觉模型')
+            if self.monitor.pending is not None:
+                raise RuntimeError('语言模型复核进行中，请等待完成')
+            self.monitor.reset_baseline('visual_detector_changed')
+            previous = self.monitor.vision
+            self.monitor.vision = None
+            self.monitor.inspection_source = {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'}
+            self.scenario = 'none'
+            self.clear_preview()
+            self.vision_management_error = ''
+            self._state_epoch += 1
+        if previous is not None:
+            previous.close()
+        return {'status': 'disabled'}
+
+    def activate_vision(self, runtime):
+        self.require_transition_idle()
+        self.require_preview_idle()
         if self.running or self.replay is not None:
             raise RuntimeError('请暂停监测并切回普通采集源，再连接视觉模型')
         if self.monitor.pending is not None:
@@ -186,6 +305,7 @@ class Workstation:
             'producer': runtime.producer, 'model_id': runtime.id} if runtime else
             {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'})
         self.scenario = 'none'; self.clear_preview()
+        self._state_epoch += 1
         if previous is not None: previous.close()
 
     def clear_preview(self):
@@ -195,7 +315,8 @@ class Workstation:
         self.preview_error = ""
 
     def preview_capture(self):
-        self.require_vision_idle()
+        self.require_transition_idle()
+        self.require_preview_idle()
         if self.running or self.replay is not None:
             raise RuntimeError("请暂停监测并切回普通采集源，再进行取景预检")
         self.clear_preview()
@@ -227,111 +348,72 @@ class Workstation:
             raise RuntimeError(str(exc)) from exc
 
     def save_preview(self, batch_id: str, token: str, split: str, origin: str, conditions: dict, label: dict):
-        if self.running or self.replay is not None:
-            raise RuntimeError("请暂停监测并切回普通采集源，再留存预览")
-        preview = self.preview
-        if (preview is None or token != preview["token"] or self.preview_content is None or
-                preview["session"] != self.monitor.session or preview["generation"] != self.monitor.baseline_generation
-                or time.monotonic() > self.preview_deadline):
-            raise RuntimeError("预览已失效，请重新采集一帧再留存")
-        if preview["source"] == "synthetic":
-            origin = "synthetic"
-        elif preview["source"] == "camera":
-            origin = "real"
-        record = self.acquisition.save(batch_id, preview, self.preview_content, split=split,
-                                       origin=origin, conditions=conditions, label=label)
-        self.acquisition_revision += 1
-        return record
+        write_token = self.shared_assets.begin_write()
+        reserved = False
+        published = False
+        try:
+            with self.lock:
+                self.require_transition_idle()
+                if self.running or self.replay is not None:
+                    raise RuntimeError("请暂停监测并切回普通采集源，再留存预览")
+                preview = self.preview
+                content = self.preview_content
+                if (preview is None or token != preview["token"] or content is None or
+                        preview["session"] != self.monitor.session or preview["generation"] != self.monitor.baseline_generation
+                        or time.monotonic() > self.preview_deadline):
+                    raise RuntimeError("预览已失效，请重新采集一帧再留存")
+                preview_snapshot = copy.deepcopy(preview)
+                content_bytes = bytes(content)
+                effective_origin = ("synthetic" if preview_snapshot["source"] == "synthetic"
+                                    else "real" if preview_snapshot["source"] == "camera" else origin)
+                self.preview_saving += 1
+                reserved = True
+            with self.shared_assets.io_lock, acquisition_io():
+                record = self.acquisition.save(
+                    batch_id, preview_snapshot, content_bytes,
+                    split=split, origin=effective_origin, conditions=conditions, label=label,
+                )
+            published = True
+            return record
+        finally:
+            if reserved:
+                with self.lock:
+                    self.preview_saving -= 1
+            self.shared_assets.end_write(write_token, bump_revision=published)
 
     def prepare_replay(self, dataset_id: str, result_id: str | None = None):
-        """Validate before replacing the workstation; failure leaves the old session usable."""
-        self.require_vision_idle()
-        if self.running:
-            raise RuntimeError("请先暂停当前监测，再建立回放")
-        self.monitor.poll_review()
-        if self.monitor.pending is not None:
-            raise RuntimeError("模型复核进行中，请等待完成后切换回放")
-        manifest = self.datasets.load(dataset_id)
-        references = [s for s in manifest["samples"] if s["split"] == "baseline"]
-        evaluations = [s for s in manifest["samples"] if s["split"] == "evaluation"]
-        package = self.results.load(result_id) if result_id else None
-        reference_records = None
-        if package:
-            if package["dataset_id"] != dataset_id:
-                raise ValueError("检测结果包与所选数据集不匹配")
-            reference_records = [detection_record(package, sample, i) for i, sample in enumerate(references)]
-            if any(record.status != "ok" for record in reference_records):
-                raise ValueError("基线检测结果不完整或存在失败，不能建立外部检测回放")
-        # Preflight all assets, including evaluation frames, before changing the source.
-        images = []
-        for sample in manifest["samples"]:
-            frame = self.datasets.image(dataset_id, sample)
-            if sample["split"] == "baseline":
-                images.append(frame)
-        candidate = Monitor(self.monitor.store.path)
-        candidate.source = "dataset"
-        if package:
-            candidate.inspection_source = {"kind": "external_results", "result_id": result_id,
-                                           "provenance": package["producer"]["provenance"],
-                                           "producer": package["producer"]}
-        identity = measurement_identity()
-        config = {
-            "dataset_id": dataset_id, "baseline_ids": [s["id"] for s in references],
-            "evaluation_ids": [s["id"] for s in evaluations],
-            "window_size": candidate.settings["monitoring"]["window_size"],
-            "alert_policy": {"recovery_samples": candidate.settings["monitoring"]["alert_recovery_samples"],
-                             "complete_detection_window_required": True},
-            "thresholds": candidate.detector.thresholds,
-            "detector": candidate.inspection_source["kind"], "inspection_source": candidate.inspection_source,
-            "normalization": manifest["normalization"],
-            "software": {"python": platform.python_version(), "opencv": cv2.__version__, "numpy": np.__version__},
-            "measurement_version": identity["measurement_version"],
-            "measurement_identity": identity,
-            "measurement_source_sha256": identity["measurement_source_sha256"],
-        }
-        fingerprint = digest(config)
-        try:
-            candidate.calibrate(reference_images=images, reference_records=reference_records,
-                                provenance={"config": config, "fingerprint": fingerprint,
-                                            "orchestration": orchestration_provenance()})
-        except Exception:
-            candidate.close()
-            raise
-        try:
-            self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("replay_replaced"))
-        except Exception:
-            candidate.close()
-            raise
-        self.monitor.close()
-        self.monitor = candidate
-        self.clear_preview()
-        self.scenario = "none"
-        self.replay = {"dataset_id": dataset_id, "manifest": manifest, "samples": evaluations,
-                       "position": 0, "config": config, "fingerprint": fingerprint, "inspection_results": package}
+        """Validate and calibrate outside workstation lock; commit atomically on verification."""
+        return run_replay_transition(self, dataset_id, result_id)
 
     def open_source(self, mode: str, device: int, path: Path | None):
         if self.profile == 'lab':
             raise RuntimeError('Lab 禁止打开实时采集源')
-        self.require_vision_idle()
-        if self.replay is not None:
-            self.monitor.poll_review()
-            if self.monitor.pending is not None:
-                raise RuntimeError("模型复核进行中，请等待完成后切换采集源")
-            candidate = Monitor(self.monitor.store.path)
-            try:
-                candidate.open_source(mode, device, path)
-                self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("source_changed"))
-            except Exception:
-                candidate.close()
-                raise
-            self.monitor.close()
-            self.monitor = candidate
-        else:
-            self.monitor.open_source(mode, device, path)
-        self.running = False
-        self.clear_preview()
-        self.replay = None
-        self.scenario = "none"
+        old_monitor = None
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.replay is not None:
+                self.monitor.poll_review()
+                if self.monitor.pending is not None:
+                    raise RuntimeError("模型复核进行中，请等待完成后切换采集源")
+                candidate = Monitor(self.monitor.store.path)
+                try:
+                    candidate.open_source(mode, device, path)
+                    self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("source_changed"))
+                except Exception:
+                    candidate.close()
+                    raise
+                old_monitor = self.monitor
+                self.monitor = candidate
+            else:
+                self.monitor.open_source(mode, device, path)
+            self.running = False
+            self.clear_preview()
+            self.replay = None
+            self.scenario = "none"
+            self._state_epoch += 1
+        if old_monitor is not None:
+            old_monitor.close()
 
     def replay_state(self):
         if self.replay is None:
@@ -342,71 +424,43 @@ class Workstation:
                 "completed": r["position"] == len(r["samples"]), "fingerprint": r["fingerprint"]}
 
     def replay_history(self):
-        history = []
-        for session in self.monitor.store.sessions(limit=100):
-            baselines = self.monitor.store.events(session["session"], kind="baseline", limit=1)
-            if baselines and "replay" in baselines[0]["payload"]:
-                replay = baselines[0]["payload"]["replay"]
-                history.append({**session, "dataset_id": replay["config"]["dataset_id"],
-                                "fingerprint": replay["fingerprint"],
-                                "inspection_source": replay["config"].get("inspection_source", {
-                                    "kind": "reference_residual_demo", "provenance": "synthetic_fixture"})})
-        return history
+        return HistoryQueries(capture_history(self)).replay_history()
 
     def export_replay(self, session: str | None = None):
-        session = session or self.monitor.session
-        baselines = self.monitor.store.events(session, limit=1, kind="baseline")
-        if not baselines or "replay" not in baselines[0]["payload"]:
-            raise ValueError("此会话没有数据集回放")
-        provenance = baselines[0]["payload"]["replay"]
-        config = provenance["config"]
-        manifest = self.datasets.load(config["dataset_id"])
-        results = []
-        for event in self.monitor.store.all_events(session, kind="frame"):
-            payload = event["payload"]
-            measured = (legacy_replay_measurement(payload) if config.get("measurement_version", 1) == 1
-                        else replay_measurement(payload))
-            results.append({**measured, "measurement_sha256": digest(measured),
-                            "sample": payload["sample"], "vision_ms": payload["vision_ms"]})
-        total = len(config["evaluation_ids"])
-        return {"schema_version": 1, "session": session,
-                "replay": {"dataset_id": config["dataset_id"], "name": manifest["name"],
-                           "position": len(results), "total": total, "completed": len(results) == total,
-                           "fingerprint": provenance["fingerprint"]},
-                **({"provenance": {"orchestration": provenance["orchestration"]}}
-                   if "orchestration" in provenance else {}),
-                "config": config, "dataset": manifest, "results": results,
-                "inspection_results": (self.results.load(config["inspection_source"]["result_id"])
-                                       if config.get("inspection_source", {}).get("kind") == "external_results" else None),
-                "results_sha256": digest([r["measurement_sha256"] for r in results]),
-                "label_provenance": "imported_user_annotations_not_independently_verified",
-                "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
+        return HistoryQueries(capture_history(self)).export_replay(session)
 
     def state(self, history_token=None):
-        m = self.monitor
-        token = f'{m.session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
-        result = {
-            "session": m.session, "running": self.running, "source": m.source,
-            "maintenance_busy": self.maintenance_busy,
-            "line_control": self.line_control.snapshot() if self.line_control is not None else None,
-            "scenario": self.scenario, "intensity": self.intensity,
-            "frame_count": m.frame_count, "baseline": m.baseline, "latest": m.latest,
-            "history_token": token, "event_revision": m.store.revision(m.session), "capture_error": m.capture_error,
-            "replay": self.replay_state(),
-            "inspection_source": m.inspection_source,
-            "vision_management_error": self.vision_management_error,
-            "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
-                              m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
-            "acquisition": {"preview": None if self.preview is None else {
-                                **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
-                            "error": self.preview_error,
-                            "revision": self.acquisition_revision},
-            "alert": m.alerts.snapshot(), "baseline_attempt": m.baseline_attempt,
-            "thresholds": m.detector.thresholds, "baseline_generation": m.baseline_generation,
-            "model": {**self.models.snapshot(), "pending": m.pending is not None,
-                      "review_error": m.review_error},
-        }
-        if history_token != token: result['history'] = list(m.history)
+        with self.lock:
+            m = self.monitor
+            store = m.store
+            session = m.session
+            token = f'{session}:{m.baseline_generation}:{m.frame_count}:{len(m.history)}'
+            pending_review = m.pending is not None
+            review_error = m.review_error
+            result = {
+                "session": session, "running": self.running, "source": m.source,
+                "maintenance_busy": self.maintenance_busy,
+                "line_control": self.line_control.snapshot() if self.line_control is not None else None,
+                "scenario": self.scenario, "intensity": self.intensity,
+                "frame_count": m.frame_count, "baseline": copy.deepcopy(m.baseline), "latest": copy.deepcopy(m.latest),
+                "history_token": token, "capture_error": m.capture_error,
+                "replay": self.replay_state(),
+                "inspection_source": copy.deepcopy(m.inspection_source),
+                "vision_management_error": self.vision_management_error,
+                "vision_runtime": {'status': 'loading', 'pending': False, 'error': ''} if self.vision_loading else
+                                  m.vision.state() if m.vision else {'status': 'disabled', 'pending': False, 'error': ''},
+                "acquisition": {"preview": None if self.preview is None else {
+                                    **self.preview, "remaining_seconds": max(0.0, self.preview_deadline - time.monotonic())},
+                                "error": self.preview_error,
+                                "revision": self.acquisition_revision},
+                "alert": m.alerts.snapshot(), "baseline_attempt": copy.deepcopy(m.baseline_attempt),
+                "thresholds": copy.deepcopy(m.detector.thresholds), "baseline_generation": m.baseline_generation,
+            }
+            if history_token != token:
+                result['history'] = list(m.history)
+        model_snapshot = self.models.snapshot() if self.models is not None else self.inactive_model_state()
+        result["event_revision"] = store.revision(session)
+        result["model"] = {**model_snapshot, "pending": pending_review, "review_error": review_error}
         return result
 
     def close(self):
@@ -416,7 +470,8 @@ class Workstation:
                 if self.line_control is not None:
                     self.line_control.close()
             finally:
-                self.models.close()
+                if self.models is not None:
+                    self.models.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
 from src.api.deps import path_access, station, station_id
+from src.api.history import HistoryQueries, capture_history
 from src.diagnostics import workstation_diagnostics
 from src.workspace import backup_workspace, retention_preview, archive_sessions, compact_store
 
@@ -30,7 +31,7 @@ router = APIRouter()
 
 @router.get('/api/maintenance/storage')
 def storage_info(request: Request):
-    return station(request).monitor.store.storage_info()
+    return capture_history(station(request)).store.storage_info()
 
 
 @router.get('/api/local/paths')
@@ -43,7 +44,7 @@ def backup(request: Request):
     temporary = tempfile.TemporaryDirectory(prefix='spark-evidence-backup-')
     try:
         target = Path(temporary.name) / 'spark-evidence.sqlite'
-        station(request).monitor.store.backup(target)
+        capture_history(station(request)).store.backup(target)
         return FileResponse(target, media_type='application/octet-stream', filename='spark-evidence.sqlite',
                             background=BackgroundTask(temporary.cleanup))
     except Exception:
@@ -54,26 +55,38 @@ def backup(request: Request):
 @router.post('/api/maintenance/workspace-backup')
 def workspace_backup(request: Request):
     s = station(request)
-    s.begin_maintenance()
-    temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
+    freeze = s.shared_assets.freeze_writes()
     try:
+        s.begin_maintenance()
+    except Exception:
+        s.shared_assets.thaw_writes(freeze)
+        raise
+    temporary = None
+    try:
+        temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
         target = Path(temporary.name) / 'spark-workspace.zip'
         backup_workspace(s.monitor.store, target)
         return FileResponse(target, media_type='application/zip', filename='spark-workspace.zip',
                             background=BackgroundTask(temporary.cleanup))
     except OSError as exc:
-        temporary.cleanup()
+        if temporary is not None:
+            temporary.cleanup()
         raise HTTPException(400, '工作空间备份无法完成，请检查磁盘空间和文件权限') from exc
     except Exception:
-        temporary.cleanup()
+        if temporary is not None:
+            temporary.cleanup()
         raise
-    finally: s.end_maintenance()
+    finally:
+        try:
+            s.end_maintenance()
+        finally:
+            s.shared_assets.thaw_writes(freeze)
 
 
 @router.post('/api/maintenance/retention-preview')
 def retention(command: RetentionCommand, request: Request):
-    s = station(request)
-    return retention_preview(s.monitor.store, s.monitor.session, command.before, command.keep_latest)
+    context = capture_history(station(request))
+    return retention_preview(context.store, context.session, command.before, command.keep_latest)
 
 
 @router.post('/api/maintenance/archive')
@@ -99,7 +112,7 @@ def compact(request: Request):
 
 @router.get('/api/maintenance/archives')
 def archives(request: Request):
-    root = station(request).monitor.store.path.parent / 'archives'
+    root = capture_history(station(request)).store.path.parent / 'archives'
     items = []
     for path in sorted(root.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True):
         if re.fullmatch(r'[a-f0-9]{32}', path.stem):
@@ -115,7 +128,7 @@ def archives(request: Request):
 @router.get('/api/maintenance/archives/{archive_id}')
 def archive_download(archive_id: str, request: Request):
     if not re.fullmatch(r'[a-f0-9]{32}', archive_id): raise HTTPException(404, '归档不存在')
-    root = station(request).monitor.store.path.parent / 'archives'
+    root = capture_history(station(request)).store.path.parent / 'archives'
     target = root / (archive_id + '.sqlite')
     if target.is_symlink() or not target.is_file(): raise HTTPException(404, '归档文件不存在或不属于受管文件')
     from src.datasets import file_digest
@@ -133,10 +146,6 @@ def diagnostics(request: Request):
 
 @router.get("/api/export")
 def export(request: Request):
-    s = station(request)
-    with s.lock:
-        session, baseline = s.monitor.session, s.monitor.baseline
-    return StreamingResponse(s.monitor.store.export_session(session, {'baseline': baseline, 'exported': time.time(),
-        'station_id': station_id(request),
-        'disclaimer': 'Synthetic/injected records are not field validation. Scores are heuristic; software-only simulated line control; no physical actuation.'}),
+    return StreamingResponse(
+        HistoryQueries(capture_history(station(request))).export_session(station_id(request)),
         media_type="application/json", headers={"Content-Disposition": 'attachment; filename="spark-evidence.json"'})

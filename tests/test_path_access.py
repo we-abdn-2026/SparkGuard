@@ -11,6 +11,7 @@ import pytest
 
 from src.api.app import create_app
 from src.fleet import create_fleet
+from src.path_access import host_path_endpoint
 from src.remote_access import RemoteAccess
 from src.remote_identity import UserDraft, permitted
 from test_datasets import dataset_manifest
@@ -246,8 +247,28 @@ def test_fleet_never_forwards_paths_to_unrestricted_or_old_edge(tmp_path, upstre
         hub.headers['Authorization'] = 'Bearer '+KEY
         assert hub.get('/stations/a/api/local/paths').status_code == 502
         assert hub.post('/stations/a/api/datasets/import', json={'path': '/etc/hosts'}).status_code == 502
+        assert hub.get('/stations/a/api/lab/local/paths').status_code == 502
+        assert hub.post('/stations/a/api/lab/datasets/import', json={'path': '/etc/hosts'}).status_code == 502
+        assert hub.post('/stations/a/api/lab/inspection-results/import', json={'path': '/etc/hosts'}).status_code == 502
+        assert hub.post('/stations/a/api/lab/review-studies/import', json={'path': '/etc/hosts'}).status_code == 502
         assert hub.get('/stations/a/api/access').status_code == 502
-        assert sent == [('GET', '/api/access')] * 3
+        assert sent == [('GET', '/api/access')] * 7
+
+
+def test_host_path_endpoint_covers_single_lab_prefix_and_remote_lab_escapes_are_blocked(edge, tmp_path):
+    assert host_path_endpoint('GET', 'lab/local/paths')
+    assert host_path_endpoint('POST', 'lab/datasets/import')
+    assert host_path_endpoint('POST', 'lab/inspection-results/import')
+    assert host_path_endpoint('POST', 'lab/review-studies/import')
+    assert not host_path_endpoint('GET', 'lab/lab/local/paths')
+    assert not host_path_endpoint('GET', 'lab/datasets')
+
+    client, _, root = edge
+    outside = tmp_path / 'outside.json'
+    outside.write_text('{}')
+    assert client.get('/api/lab/local/paths', params={'path': str(tmp_path)}).status_code == 403
+    for endpoint in ('/api/lab/datasets/import', '/api/lab/inspection-results/import', '/api/lab/review-studies/import'):
+        assert client.post(endpoint, json={'path': str(outside)}).status_code == 403
 
 
 def test_remote_startup_retains_rejected_legacy_executable_without_starting_it(tmp_path, monkeypatch):

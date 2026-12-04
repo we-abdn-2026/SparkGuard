@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.acquisition import acquisition_io
 from src.api.commands import DatasetImportCommand
 from src.api.deps import path_access, station
 from src.datasets import Label, Text
@@ -59,56 +58,48 @@ def preview_image(request: Request, token: str = Query(pattern=r"^[a-f0-9]{32}$"
 @router.get("/api/acquisition/batches")
 def capture_batches(request: Request):
     s = station(request)
-    with s.lock:
+    with s.shared_assets.read_scope(map_os_error=True):
         return s.acquisition.catalog()
 
 
 @router.post("/api/acquisition/batches")
 def create_capture_batch(command: CaptureBatchCommand, request: Request):
     s = station(request)
-    with s.lock, acquisition_io():
-        batch = s.acquisition.create(command.name, command.description)
-        s.acquisition_revision += 1
-        return batch
+    with s.shared_assets.write_scope(bump_revision=True, map_os_error=True):
+        return s.acquisition.create(command.name, command.description)
 
 
 @router.get("/api/acquisition/batches/{batch_id}")
 def capture_batch(batch_id: str, request: Request):
     s = station(request)
-    with s.lock:
+    with s.shared_assets.read_scope():
         return s.acquisition.load(batch_id)
 
 
 @router.post("/api/acquisition/batches/{batch_id}/samples")
 def save_capture(batch_id: str, command: SavePreviewCommand, request: Request):
-    s = station(request)
-    with s.lock, acquisition_io():
-        return s.save_preview(batch_id, **command.model_dump())
+    return station(request).save_preview(batch_id, **command.model_dump())
 
 
 @router.patch("/api/acquisition/batches/{batch_id}/samples/{sample_id}")
 def annotate_capture(batch_id: str, sample_id: str, command: CaptureAnnotation, request: Request):
     s = station(request)
-    with s.lock, acquisition_io():
-        record = s.acquisition.annotate(batch_id, sample_id, **command.model_dump())
-        s.acquisition_revision += 1
-        return record
+    with s.shared_assets.write_scope(bump_revision=True, map_os_error=True):
+        return s.acquisition.annotate(batch_id, sample_id, **command.model_dump())
 
 
 @router.get("/api/acquisition/batches/{batch_id}/samples/{sample_id}/image")
 def capture_image(batch_id: str, sample_id: str, request: Request):
     s = station(request)
-    with s.lock:
+    with s.shared_assets.read_scope():
         return Response(s.acquisition.image_bytes(batch_id, sample_id), media_type="image/png")
 
 
 @router.post("/api/acquisition/batches/{batch_id}/publish")
 def publish_capture(batch_id: str, request: Request):
     s = station(request)
-    with s.lock, acquisition_io():
-        result = s.acquisition.publish(batch_id)
-        s.acquisition_revision += 1
-        return result
+    with s.shared_assets.write_scope(bump_revision=True, map_os_error=True):
+        return s.acquisition.publish(batch_id)
 
 
 @router.get("/api/datasets")
@@ -119,7 +110,10 @@ def datasets(request: Request):
 @router.post("/api/datasets/import")
 def import_dataset(command: DatasetImportCommand, request: Request):
     # Import is isolated from capture; it never changes the active session.
-    return station(request).datasets.import_manifest(path_access(request).dataset(command.path))
+    s = station(request)
+    checked = path_access(request).dataset(command.path)
+    with s.shared_assets.write_scope():
+        return s.datasets.import_manifest(checked)
 
 
 @router.get("/api/datasets/{dataset_id}")
@@ -142,7 +136,10 @@ def dataset_image(dataset_id: str, index: int, request: Request):
 
 @router.post("/api/inspection-results/import")
 def import_results(command: DatasetImportCommand, request: Request):
-    return station(request).results.import_file(path_access(request).checked(command.path))
+    s = station(request)
+    checked = path_access(request).checked(command.path)
+    with s.shared_assets.write_scope():
+        return s.results.import_file(checked)
 
 
 @router.get("/api/datasets/{dataset_id}/inspection-results")

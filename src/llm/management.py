@@ -46,8 +46,8 @@ def validate_executable(value):
 
 
 class ModelManager:
-    def __init__(self, database: Path, defaults: dict, lock, pending):
-        self.lock = lock
+    def __init__(self, database: Path, defaults: dict, lock=None, pending=lambda: False):
+        self.lock = threading.RLock() if lock is None else lock
         self.pending = pending
         self.config_path = database.with_name(database.name + '-model.json')
         self.directory = database.parent / (database.name + '-model-runtime')
@@ -440,11 +440,37 @@ class ModelManager:
                     self.connected = False
                     self.health_error = str(exc)
 
+    def _connected_flag(self, stale: bool | None = None) -> bool:
+        if stale is None:
+            stale = self.checked_at is not None and time.time() - self.checked_at > STALE_AFTER
+        return bool(
+            self.connected
+            and (not self.want_owned or self.runtime.owned)
+            and not stale
+            and self.operation not in ('start', 'stop', 'restart')
+        )
+
+    def review_gate(self) -> dict:
+        with self.lock:
+            return {
+                'name': self.name,
+                'endpoint': self.endpoint,
+                'connected': self._connected_flag(),
+                'operation': self.operation,
+                'validation': copy.deepcopy(self.active_validation()),
+                'policy': copy.deepcopy(self.policy),
+            }
+
     def snapshot(self):
         with self.lock:
+            executable = self.executable
+        plan = runtime_plan(executable or None)
+        with self.lock:
+            if self.executable != executable:
+                plan = runtime_plan(self.executable or None)
             stale = self.checked_at is not None and time.time() - self.checked_at > STALE_AFTER
             return copy.deepcopy({'name': self.name, 'endpoint': self.endpoint,
-                'connected': self.connected and (not self.want_owned or self.runtime.owned) and not stale and self.operation not in ('start', 'stop', 'restart'),
+                'connected': self._connected_flag(stale),
                 'details': self.details, 'checked_at': self.checked_at, 'stale': stale,
                 'error': self.error, 'log_error': self.runtime.log.error if self.runtime.log else '', 'fault': self.fault, 'progress': self.progress, 'health_error': self.health_error, 'operation': self.operation,
                 'tasks': self.tasks.snapshot(), 'task_error': self.task_error,
@@ -452,7 +478,7 @@ class ModelManager:
                 'owned': self.runtime.owned, 'pid': self.runtime.process.pid if self.runtime.owned else None,
                 'loaded': self.loaded, 'resident_checked_at': self.resident_checked_at,
                 'resources': self.resources, 'resources_checked_at': self.resources_checked_at, 'deployment': self.deployment,
-                'executable': self.executable, 'runtime_plan': runtime_plan(self.executable or None),
+                'executable': self.executable, 'runtime_plan': plan,
                 'policy': self.policy, 'policy_presets': PRESETS, 'recovery': {'attempts_in_window':len(self.recovery_attempts), 'message':self.recovery_message},
                 'validation': self.active_validation(), 'previous_name': self.previous_name, 'validations': self.validations,
                 'config_path': str(self.config_path), 'health_interval_seconds': HEALTH_INTERVAL})

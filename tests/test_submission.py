@@ -51,6 +51,11 @@ COMPATIBILITY_RESOURCES = {
     'src/api/commands.py', 'src/api/routers/llm.py', 'src/api/routers/vision.py',
     'src/api/routers/maintenance.py', 'tests/fixtures/api_openapi_slice7.json',
     'src/api/routers/acquisition.py', 'src/api/routers/datasets_eval.py', 'src/api/routers/review.py',
+    'src/api/history.py', 'tests/test_history_queries.py',
+    'src/asset_io.py', 'tests/test_shared_asset_io.py',
+    'tests/test_model_locking.py',
+    'src/api/transitions.py', 'tests/test_workstation_transitions.py',
+    'src/frame_processing.py', 'src/frame_evidence.py', 'src/review_runtime.py', 'tests/test_pipeline_boundaries.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

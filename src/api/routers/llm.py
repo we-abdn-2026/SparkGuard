@@ -35,7 +35,9 @@ router = APIRouter()
 
 
 def executable_path(request, value=None):
-    effective = station(request).models.executable if value is None else value
+    manager = station(request).models
+    with manager.lock:
+        effective = manager.executable if value is None else value
     if effective and remote_config(request):
         return str(path_access(request).checked(effective))
     return value

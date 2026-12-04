@@ -62,10 +62,9 @@ def state(request: Request, history_token: str | None = Query(default=None, max_
     remote = remote_config(request)
     actor = remote.actor(request) if remote else {'role': 'admin'}
     metadata = access_metadata(request, actor['role'] if actor else None)
-    with s.lock:
-        return {**s.state(history_token), **metadata, 'station': {
-            'id': station_id(request),
-            'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
+    return {**s.state(history_token), **metadata, 'station': {
+        'id': station_id(request),
+        'name': os.environ.get('SPARK_STATION_NAME', '视觉质检工位')}}
 
 
 @router.post("/api/capture")
@@ -74,8 +73,11 @@ def capture(command: CaptureCommand, request: Request):
     with s.lock:
         if command.action == "pause":
             s.running = False
+            s._state_epoch += 1
         else:
-            s.require_vision_idle()
+            s.require_transition_idle()
+            if command.action in ("start", "sample"):
+                s.require_preview_idle()
             if s.monitor.baseline is None:
                 raise RuntimeError("请先采集正常基线")
             if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:
@@ -83,12 +85,15 @@ def capture(command: CaptureCommand, request: Request):
             if command.action == "start":
                 s.clear_preview()
                 s.running = True
+                s._state_epoch += 1
             elif command.action == "sample":
                 if s.running:
                     raise RuntimeError("请暂停连续监测后再单帧采样")
                 s.sample()
             else:
-                return {"id": s.monitor.capture_incident()}
+                incident_id = s.monitor.capture_incident()
+                s._state_epoch += 1
+                return {"id": incident_id}
         return {"running": s.running}
 
 
@@ -96,23 +101,23 @@ def capture(command: CaptureCommand, request: Request):
 def scenario(command: ScenarioCommand, request: Request):
     s = station(request)
     with s.lock:
-        s.require_vision_idle()
+        s.require_transition_idle()
         if s.monitor.vision is not None:
             raise RuntimeError('实时视觉模式不允许叠加演示扰动；请使用显式标记的视频输入')
         if s.replay is not None:
             raise RuntimeError("固定回放不允许叠加软件扰动；请切换采集源后操作")
         s.scenario, s.intensity = command.scenario, command.intensity
+        s._state_epoch += 1
     return {"ok": True}
 
 
 @router.post("/api/source")
 def source(command: SourceCommand, request: Request):
     s = station(request)
-    with s.lock:
-        path = path_access(request).checked(command.video) if command.video else None
-        if command.mode == "video" and (path is None or not path.is_file()):
-            raise ValueError("请选择存在的本地视频文件")
-        s.open_source(command.mode, command.device, path)
+    path = path_access(request).checked(command.video) if command.video else None
+    if command.mode == "video" and (path is None or not path.is_file()):
+        raise ValueError("请选择存在的本地视频文件")
+    s.open_source(command.mode, command.device, path)
     return {"ok": True}
 
 
