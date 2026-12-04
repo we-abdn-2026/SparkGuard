@@ -284,20 +284,33 @@ def execute_rolling_origin_backtest(
             else reference_detection(img, ref_gray, utc_ts)
         )
         det_ok = rec.status == "ok"
+        raw_anom = (
+            ((rec.metadata or {}).get("result") or {}).get("anomaly_score")
+            if isinstance(rec.metadata, dict)
+            else None
+        )
+        if raw_anom is None:
+            raw_anom = rec.confidence
         vals: dict[str, float | None] = {
             "sharpness": float(iq["sharpness"]),
             "brightness": float(iq["brightness"]),
             "contrast": float(iq["contrast"]),
             "noise_level": float(iq["noise_level"]),
             "confidence": float(rec.confidence)
-            if (det_ok and semantics != "anomaly_score" and rec.confidence is not None)
-            else None,
-            "anomaly_score": float(
-                ((rec.metadata or {}).get("result") or {}).get("anomaly_score")
-                if ((rec.metadata or {}).get("result") or {}).get("anomaly_score") is not None
-                else rec.confidence
+            if (
+                det_ok
+                and semantics != "anomaly_score"
+                and rec.confidence is not None
+                and math.isfinite(float(rec.confidence))
             )
-            if (det_ok and semantics == "anomaly_score" and rec.confidence is not None)
+            else None,
+            "anomaly_score": float(raw_anom)
+            if (
+                det_ok
+                and semantics == "anomaly_score"
+                and raw_anom is not None
+                and math.isfinite(float(raw_anom))
+            )
             else None,
             "ng_rate": (1.0 if bool(rec.is_ng) else 0.0)
             if (det_ok and rec.is_ng in (True, False))

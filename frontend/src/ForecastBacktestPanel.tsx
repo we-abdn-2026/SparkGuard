@@ -160,36 +160,44 @@ export function ForecastBacktestPanel() {
 
   const currentJob = jobs.find((j) => j.job_id === selectedJobId) ?? null;
 
+  const activeJobId = currentJob?.job_id ?? "";
+  const activeJobRunning =
+    currentJob?.status === "pending" || currentJob?.status === "running";
+
   useEffect(() => {
-    if (
-      !currentJob ||
-      (currentJob.status !== "pending" && currentJob.status !== "running")
-    ) {
+    if (!activeJobId || !activeJobRunning) {
       return;
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      api<ForecastBacktestJob>(
-        `/forecasting/backtests/${currentJob.job_id}`,
-        "GET",
-        undefined,
-        controller.signal,
-      )
-        .then((updated) => {
-          if (controller.signal.aborted) return;
-          setJobs((prev) =>
-            prev.map((j) => (j.job_id === updated.job_id ? updated : j)),
-          );
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setError((e as Error).message);
-        });
-    }, 700);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const updated = await api<ForecastBacktestJob>(
+          `/forecasting/backtests/${activeJobId}`,
+          "GET",
+          undefined,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setJobs((prev) =>
+          prev.map((j) => (j.job_id === updated.job_id ? updated : j)),
+        );
+        if (updated.status === "pending" || updated.status === "running") {
+          timer = setTimeout(() => void poll(), 700);
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          setError((e as Error).message);
+          timer = setTimeout(() => void poll(), 1500);
+        }
+      }
+    };
+    timer = setTimeout(() => void poll(), 500);
     return () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       controller.abort();
     };
-  }, [currentJob?.job_id, currentJob?.status, currentJob?.updated]);
+  }, [activeJobId, activeJobRunning]);
 
   useEffect(() => {
     setReport(null);
@@ -637,7 +645,7 @@ export function ForecastBacktestPanel() {
               aria-label="预测候选分步长对比表"
               tabIndex={0}
             >
-              <table className="comparison-table">
+              <table className="comparison-table forecast-report-table">
                 <thead>
                   <tr>
                     <th>候选预测器</th>
@@ -699,7 +707,7 @@ export function ForecastBacktestPanel() {
               aria-label="单步耗时与变点评估表"
               tabIndex={0}
             >
-              <table className="comparison-table">
+              <table className="comparison-table forecast-report-table">
                 <thead>
                   <tr>
                     <th>候选预测器</th>

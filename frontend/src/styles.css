@@ -491,11 +491,16 @@ main {
 }
 .panel-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 16px 18px;
   border-bottom: 1px solid #2b3138;
+}
+.panel-heading > div:first-child {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 .panel-heading > svg {
   color: #7a8998;
@@ -3294,4 +3299,11 @@ input[type="range"] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+}
+.forecast-report-table {
+  min-width: 780px;
+}
+.forecast-report-table th,
+.forecast-report-table td {
+  white-space: nowrap;
 }

@@ -162,8 +162,11 @@ def measure_observation(
         and detection_record is None
     ):
         raise RuntimeError("外部检测结果不可用，禁止回退至演示代理")
-    if monitor.vision is not None and scenario != "none":
-        raise RuntimeError("实时视觉模式不允许叠加未对齐的演示扰动")
+    if (
+        monitor.vision is not None
+        or monitor.inspection_source.get("kind") == "external_live_stream"
+    ) and scenario != "none":
+        raise RuntimeError("实时视觉或外部实时检测流模式不允许叠加未对齐的演示扰动")
 
     start = time.perf_counter()
     injected = scenario != "none" and intensity > 0

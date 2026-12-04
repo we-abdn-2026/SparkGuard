@@ -541,3 +541,49 @@ def test_rbac_lab_readonly_and_composition_root_lineage_preservation(tmp_path, d
         assert composed_eval["lineage"] == record["root_lineage"]
         assert composed_eval["origin"] == eval_sample["origin"]
         assert composed_eval["perturbation"] == eval_sample["perturbation"]
+
+
+def test_partial_failure_hard_case_remains_repairable_after_newer_assessment(tmp_path, monkeypatch):
+    with TestClient(create_app(tmp_path / "repair_newer.db", serve_frontend=False)) as client:
+        session, incident_id, sha = _create_bookmark_incident(client)
+        aid_first = client.post(
+            f"/api/sessions/{session}/incidents/{incident_id}/assessment",
+            json={"outcome": "confirmed_change", "note": "first ng", "product_verdict": "ng"},
+        ).json()["id"]
+
+        store = client.app.state.station.monitor.store
+        orig_append = store.append
+
+        def fail_completion(sess, kind, created, payload, connection=None):
+            if kind == "hard_case_enrolled":
+                raise sqlite3.OperationalError("simulated completion write failure")
+            return orig_append(sess, kind, created, payload, connection=connection)
+
+        with monkeypatch.context() as mp:
+            mp.setattr(store, "append", fail_completion)
+            partial = client.post(
+                f"/api/sessions/{session}/incidents/{incident_id}/hard-case",
+                json={"assessment_id": aid_first, "image_sha256": sha},
+            )
+            assert partial.status_code == 503
+            assert partial.json()["status"] == "verification_required"
+
+        # Operator saves a newer assessment BEFORE repairing `hard_case_enrolled`.
+        aid_second = client.post(
+            f"/api/sessions/{session}/incidents/{incident_id}/assessment",
+            json={"outcome": "false_alarm", "note": "updated review", "product_verdict": "ok"},
+        ).json()["id"]
+        assert aid_second > aid_first
+
+        # Repair succeeds cleanly using the bound `aid_first` (or `aid_second` while unrepaired),
+        # recording completion for `aid_first` and surfacing `matches_latest_assessment == False`!
+        repaired = client.post(
+            f"/api/sessions/{session}/incidents/{incident_id}/hard-case",
+            json={"assessment_id": aid_first, "image_sha256": sha},
+        )
+        assert repaired.status_code == 200, repaired.text
+        assert repaired.json()["assessment_id"] == aid_first
+        bundle = client.get(f"/api/sessions/{session}/incidents/{incident_id}").json()
+        assert bundle["hard_case"]["status"] == "enrolled"
+        assert bundle["hard_case"]["assessment_id"] == aid_first
+        assert bundle["hard_case"]["matches_latest_assessment"] is False

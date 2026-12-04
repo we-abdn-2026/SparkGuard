@@ -328,3 +328,109 @@ def test_remote_role_authorization_and_workspace_backup_excludes_lab_forecast_re
     with connect(restored_dir / "production.db", readonly=True) as rdb:
         assert rdb.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
         assert rdb.execute("SELECT COUNT(*) FROM regimes").fetchone() == (1,)
+
+
+def test_lab_backtest_anomaly_score_series_with_null_confidence(tmp_path):
+    with TestClient(create_app(tmp_path / "anom_bt.db", False)) as client:
+        manifest_path = _write_timed_dataset(tmp_path, with_timezone=True, count_baseline=12, count_eval=16)
+        ds_id = client.post("/api/lab/datasets/import", json={"path": str(manifest_path)}).json()["id"]
+        ds_manifest = client.get(f"/api/lab/datasets/{ds_id}").json()
+
+        # Build valid upstream anomaly_score result package where `confidence` is `None` per contract!
+        results_dir = tmp_path / "imports" / "anom-results"
+        results_dir.mkdir(parents=True, exist_ok=True)
+        res_file = results_dir / "results.json"
+        res_payload = {
+            "schema_version": 2,
+            "dataset_id": ds_id,
+            "producer": {
+                "name": "padim-ref",
+                "version": "1.0",
+                "provenance": "upstream",
+                "score_semantics": "anomaly_score",
+                "decision_threshold": 0.5,
+            },
+            "results": [
+                {
+                    "sample_id": s["id"],
+                    "image_sha256": s["sha256"],
+                    "status": "ok",
+                    "detected": round(0.15 + 0.02 * idx, 4) > 0.5,
+                    "confidence": None,
+                    "anomaly_score": round(0.15 + 0.02 * idx, 4),
+                    "is_ng": round(0.15 + 0.02 * idx, 4) > 0.5,
+                    "defect_types": ["scratch"] if round(0.15 + 0.02 * idx, 4) > 0.5 else [],
+                    "error": "",
+                }
+                for idx, s in enumerate(ds_manifest["samples"])
+            ],
+        }
+        res_file.write_text(json.dumps(res_payload), encoding="utf-8")
+        res_imported = client.post("/api/lab/inspection-results/import", json={"path": str(res_file)})
+        assert res_imported.status_code == 200, res_imported.text
+        res_id = res_imported.json()["id"]
+
+        accepted = client.post(
+            "/api/lab/forecasting/backtests",
+            json={
+                "dataset_id": ds_id,
+                "result_id": res_id,
+                "series": ["anomaly_score"],
+                "forecaster_specs": [{"spec_id": "kh_uncal", "algorithm": "kalman_holt_v1", "enable_conformal": False}],
+                "initial_training_buckets": 20,
+                "horizons": [1, 2],
+            },
+        )
+        assert accepted.status_code == 202, accepted.text
+        done = _wait_for_job(client, accepted.json()["job_id"])
+        assert done["status"] == "succeeded", done
+        rep = client.get(f"/api/lab/forecasting/reports/{done['report_id']}").json()
+        anom_s = rep["candidates"][0]["series"]["anomaly_score"]
+        assert anom_s["gap_bucket_entries"] == 0
+        # Note: initial_training_buckets=20 < 30 warmup, so let's also run with >=30 buckets to verify non-null MAE!
+
+        manifest_large = _write_timed_dataset(tmp_path / "large", with_timezone=True, count_baseline=15, count_eval=25)
+        ds_large_id = client.post("/api/lab/datasets/import", json={"path": str(manifest_large)}).json()["id"]
+        ds_large_manifest = client.get(f"/api/lab/datasets/{ds_large_id}").json()
+        res_file2 = results_dir / "results_large.json"
+        res_file2.write_text(
+            json.dumps(
+                {
+                    **res_payload,
+                    "dataset_id": ds_large_id,
+                    "results": [
+                        {
+                            "sample_id": s["id"],
+                            "image_sha256": s["sha256"],
+                            "status": "ok",
+                            "detected": False,
+                            "confidence": None,
+                            "anomaly_score": round(0.12 + 0.008 * idx, 4),
+                            "is_ng": False,
+                            "defect_types": [],
+                            "error": "",
+                        }
+                        for idx, s in enumerate(ds_large_manifest["samples"])
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        res_large_id = client.post("/api/lab/inspection-results/import", json={"path": str(res_file2)}).json()["id"]
+        acc2 = client.post(
+            "/api/lab/forecasting/backtests",
+            json={
+                "dataset_id": ds_large_id,
+                "result_id": res_large_id,
+                "series": ["anomaly_score"],
+                "forecaster_specs": [{"spec_id": "kh_uncal", "algorithm": "kalman_holt_v1", "enable_conformal": False}],
+                "initial_training_buckets": 32,
+                "horizons": [1],
+            },
+        )
+        assert acc2.status_code == 202
+        done2 = _wait_for_job(client, acc2.json()["job_id"])
+        assert done2["status"] == "succeeded"
+        rep2 = client.get(f"/api/lab/forecasting/reports/{done2['report_id']}").json()
+        h1 = rep2["candidates"][0]["series"]["anomaly_score"]["horizons"]["1"]
+        assert h1["paired_count"] > 0 and h1["mae"] is not None

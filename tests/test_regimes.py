@@ -537,3 +537,30 @@ def test_workspace_zip_restore_single_sqlite_restore_and_rbac_boundaries(tmp_pat
             json={"version_id": vid, "expected_context": _ctx(c_zip), "note": "restored workspace switch"},
         )
         assert act_ok.status_code == 200, act_ok.text
+
+    # 3. Restoring onto a workstation with a different `window_size` verifies sealed bundle integrity
+    # instead of failing restore; live activation then marks it incompatible until settings match!
+    from src.config import load_settings
+
+    base_cfg = load_settings()
+    altered_cfg = {
+        **base_cfg,
+        "monitoring": {**base_cfg["monitoring"], "window_size": base_cfg["monitoring"]["window_size"] + 25},
+    }
+    diff_dest = tmp_path / "zip-restored-diff-window"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("src.config.load_settings", lambda: altered_cfg)
+        mp.setattr("src.pipeline.load_settings", lambda: altered_cfg)
+        mp.setattr("src.regimes.load_settings", lambda: altered_cfg, raising=False)
+        rep_diff = restore_workspace(zip_path, diff_dest)
+        with TestClient(create_app(Path(rep_diff["database"]), serve_frontend=False)) as c_diff:
+            reg_diff = c_diff.get("/api/regimes").json()
+            assert reg_diff["total"] == 1
+            assert reg_diff["items"][0]["latest_version"]["activatable"] is False
+            assert (
+                c_diff.post(
+                    f"/api/regimes/{rid}/activate",
+                    json={"version_id": vid, "expected_context": _ctx(c_diff), "note": "mismatch"},
+                ).status_code
+                in (400, 409)
+            )

@@ -454,3 +454,97 @@ def test_live_stream_remote_rbac_service_auth_station_guard_and_lab_exclusion(tm
         # Lab never exposes inspection-stream endpoints!
         assert client.get("/api/lab/inspection-stream", headers=svc_headers).status_code == 404
         assert client.post("/api/lab/inspection-stream/results", json=valid_body, headers=svc_headers).status_code == 404
+
+
+def test_live_stream_forbids_scenario_perturbation_and_guards_digest_timeout_and_arrival_deadline(tmp_path):
+    # 1. Arrival deadline guard & digest-only post-timeout bleed prevention.
+    clock = [500.0]
+    wall = [1_700_000_500.0]
+    stream = LiveInspectionStream(
+        None,
+        station_id="local",
+        monotonic_fn=lambda: clock[0],
+        wall_fn=lambda: wall[0],
+    )
+    stream.configure(
+        ConfigureInspectionStreamCommand.model_validate(
+            {
+                "stream_id": "deadline-check",
+                "producer": PRODUCER_CONF,
+                "queue_capacity": 16,
+                "result_ttl_seconds": 5.0,
+                "frame_wait_seconds": 1.0,
+            }
+        )
+    )
+    epoch = stream.connect_stream()["stream_epoch"]
+    frame_same = _dummy_frame(0)
+    dig_same = compute_normalized_frame_digest(frame_same)
+
+    # Frame A waits 1.0s; result arrives at +1.8s (> deadline), poll runs at +2.0s -> MUST timeout, not match `ok`!
+    fid_late, imm = stream.submit_frame(frame_same, session="s1", baseline_generation=1)
+    assert imm is None
+    clock[0] += 1.8
+    stream.push_result(
+        PushStreamResultCommand.model_validate(
+            {
+                "schema_version": 1,
+                "station_id": "local",
+                "stream_id": "deadline-check",
+                "stream_epoch": epoch,
+                "producer_identity": PRODUCER_CONF,
+                "frame_id": fid_late,
+                "image_sha256": dig_same,
+                "result": {"status": "ok", "detected": True, "confidence": 0.99, "is_ng": True, "defect_types": ["x"], "error": ""},
+            }
+        )
+    )
+    clock[0] += 0.2
+    rec_late = stream.poll_frame()
+    assert rec_late is not None and rec_late.status == "timeout"
+
+    # Digest-only late push after Frame A timed out is rejected with 409 `frame_finalized` while idle,
+    # and if pushed while identical-pixel Frame B is waiting within TTL, Frame B resolves as `alignment_ambiguous` (never inheriting A's verdict)!
+    with pytest.raises(StreamConflictError) as late_dig_exc:
+        stream.push_result(
+            PushStreamResultCommand.model_validate(
+                {
+                    "schema_version": 1,
+                    "station_id": "local",
+                    "stream_id": "deadline-check",
+                    "stream_epoch": epoch,
+                    "producer_identity": PRODUCER_CONF,
+                    "frame_id": None,
+                    "image_sha256": dig_same,
+                    "result": {"status": "ok", "detected": True, "confidence": 0.91, "is_ng": True, "defect_types": ["x"], "error": ""},
+                }
+            )
+        )
+    assert late_dig_exc.value.code == "frame_finalized"
+
+    _, imm_b = stream.submit_frame(frame_same, session="s1", baseline_generation=1)
+    assert imm_b is None
+    stream.push_result(
+        PushStreamResultCommand.model_validate(
+            {
+                "schema_version": 1,
+                "station_id": "local",
+                "stream_id": "deadline-check",
+                "stream_epoch": epoch,
+                "producer_identity": PRODUCER_CONF,
+                "frame_id": None,
+                "image_sha256": dig_same,
+                "result": {"status": "ok", "detected": True, "confidence": 0.91, "is_ng": True, "defect_types": ["x"], "error": ""},
+            }
+        )
+    )
+    rec_b = stream.poll_frame()
+    assert rec_b is not None and rec_b.status == "error"
+    assert rec_b.metadata["error_code"] == "alignment_ambiguous"
+
+    # 2. `/api/scenario` is forbidden when `external_live_stream` is active so aligned pixels are never mutated.
+    with TestClient(create_app(tmp_path / "no_scenario.db", serve_frontend=False)) as client:
+        assert client.post("/api/capture", json={"action": "pause"}).status_code == 200
+        assert client.post("/api/inspection-stream/configure", json={"stream_id": "s1", "producer": PRODUCER_CONF}).status_code == 200
+        assert client.post("/api/inspection-stream/connect").status_code == 200
+        assert client.post("/api/scenario", json={"scenario": "focus_change", "intensity": 0.8}).status_code == 409

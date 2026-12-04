@@ -54,7 +54,7 @@ class _MetricShiftState:
         self.valid_reference_count = len(valid_ref)
         self.reference_digest = _digest_floats(valid_ref) if valid_ref else None
         self.ref_array = np.asarray(valid_ref, dtype=np.float64)
-        self.current_valid: deque[float] = deque(maxlen=self.window_max)
+        self.current_window: deque[float | None] = deque(maxlen=self.window_max)
         self.current_total_count = 0
 
         self.psi_interior_edges: np.ndarray | None = None
@@ -105,10 +105,14 @@ class _MetricShiftState:
     def observe(self, value: float | None) -> None:
         self.current_total_count += 1
         if value is not None and math.isfinite(value):
-            self.current_valid.append(float(value))
+            self.current_window.append(float(value))
+        else:
+            self.current_window.append(None)
 
     def snapshot(self, binding: dict[str, Any]) -> dict[str, Any]:
-        valid_cur = len(self.current_valid)
+        valid_values = [v for v in self.current_window if v is not None]
+        valid_cur = len(valid_values)
+        total_in_window = len(self.current_window)
         base = {
             **binding,
             "metric": self.metric,
@@ -117,9 +121,7 @@ class _MetricShiftState:
             "valid_reference_count": self.valid_reference_count,
             "total_reference_count": self.total_reference_count,
             "valid_current_count": valid_cur,
-            "total_current_count": min(self.current_total_count, self.window_max)
-            if self.current_total_count >= valid_cur
-            else valid_cur,
+            "total_current_count": total_in_window,
             "observed_total_frames": self.current_total_count,
             "min_required_samples": self.min_samples,
         }
@@ -161,7 +163,7 @@ class _MetricShiftState:
                 else round(self.mmd_bandwidth, 6),
             }
 
-        cur_arr = np.asarray(self.current_valid, dtype=np.float64)
+        cur_arr = np.asarray(valid_values, dtype=np.float64)
         w_dist = float(wasserstein_distance(self.ref_array, cur_arr))
 
         psi_val: float | None = None

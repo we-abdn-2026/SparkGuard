@@ -66,6 +66,7 @@ def compute_override_stats(
         }
 
     with connect(db_path, readonly=True) as db:
+        db.execute("BEGIN")
         as_of_event_id = int(
             db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
         )
@@ -196,7 +197,7 @@ def compute_override_stats(
         assess = latest_assessment.get((str(sess), int(inc_id)))
         if assess is not None:
             payload = assess["payload"]
-            schema_ver = payload.get("schema_version", 1)
+            schema_ver = payload.get("assessment_version", payload.get("schema_version", 1))
             prod_verdict = payload.get("product_verdict")
             if (
                 isinstance(schema_ver, int)

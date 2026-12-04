@@ -100,7 +100,13 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
         if (controller.signal.aborted) return;
         setRegimeData(listRes);
         setSuggestions(sugRes);
-        setForecastSnap(fcRes);
+        if (
+          fcRes.context.session === s.session &&
+          fcRes.context.baseline_generation === s.baseline_generation &&
+          fcRes.context.context_epoch === contextEpoch
+        ) {
+          setForecastSnap(fcRes);
+        }
         if (!selectedRegimeId && listRes.items.length > 0) {
           const initialReg =
             listRes.active_regime?.regime_id ?? listRes.items[0].regime_id;

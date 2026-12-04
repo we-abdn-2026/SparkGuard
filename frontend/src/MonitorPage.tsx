@@ -141,7 +141,8 @@ export function MonitorPage({
         if (controller.signal.aborted) return;
         if (
           res.context.session === s.session &&
-          res.context.baseline_generation === s.baseline_generation
+          res.context.baseline_generation === s.baseline_generation &&
+          res.context.context_epoch === contextEpoch
         ) {
           setForecastState({ scope, data: res });
         }

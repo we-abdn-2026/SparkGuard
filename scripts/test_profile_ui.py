@@ -61,6 +61,7 @@ def main():
             page.get_by_role('button', name='连续回放', exact=True).click()
             expect(page.get_by_role('button', name='暂停回放', exact=True)).to_be_visible()
             page.get_by_role('button', name='暂停回放', exact=True).click()
+            expect(page.get_by_role('button', name='连续回放', exact=True)).to_be_visible()
             for _ in range(15):
                 assert page.request.post(url+'/api/lab/replay/step').ok
             after = page.request.get(url+'/api/state').json()

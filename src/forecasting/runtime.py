@@ -1,5 +1,6 @@
 """Bounded streaming `SeriesForecaster` and workstation-owned `ForecastRuntime`."""
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 import json
@@ -41,6 +42,7 @@ class _SealedPrediction:
     adapted_median: float
     interval80: tuple[float, float] | None
     interval90: tuple[float, float] | None
+    track_conformal: bool = True
 
 
 class InProcessSeriesForecaster:
@@ -176,13 +178,14 @@ class InProcessSeriesForecaster:
                         reference_value=y_val,
                         changepoint_boost=cp_boost,
                     )
-                self.conformal.record_matured(
-                    horizon=pred.horizon,
-                    actual=y_val,
-                    predicted_median=pred.adapted_median,
-                    issued_interval80=pred.interval80,
-                    issued_interval90=pred.interval90,
-                )
+                if pred.track_conformal:
+                    self.conformal.record_matured(
+                        horizon=pred.horizon,
+                        actual=y_val,
+                        predicted_median=pred.adapted_median,
+                        issued_interval80=pred.interval80,
+                        issued_interval90=pred.interval90,
+                    )
 
             # 2. Update primary recursive state (Kalman & Damped Holt).
             if self.algorithm in ("kalman_holt_v1", "kalman_v1"):
@@ -193,26 +196,35 @@ class InProcessSeriesForecaster:
             self.last_valid_bucket = closed_bucket
 
             # 3. Issue & seal new predictions into bounded target map (<= max_horizon keys).
-            max_h = max(self.horizons) if self.horizons else 1
-            for h in self.horizons:
+            # Always include internal `h=1` even when `1` is not in `self.horizons` so frozen 1-step
+            # residual changepoint monitoring and bias adaptation stay active across any horizon spec!
+            requested_set = set(self.horizons)
+            seal_horizons = sorted(requested_set | {1})
+            max_h = max(seal_horizons)
+            for h in seal_horizons:
                 base_m = self._base_forecast(h)
                 adapted_m = base_m + self.adapter.offset_for_horizon(h)
-                cal = self.conformal.calibrate_point(
-                    horizon=h,
-                    point_forecast=adapted_m,
-                    valid_bucket_count=self.valid_bucket_count,
-                    bucket_seconds=self.bucket_seconds,
-                )
-                i80 = (
-                    (float(cal["p10"]), float(cal["p90"]))
-                    if cal["p10"] is not None and cal["p90"] is not None
-                    else None
-                )
-                i90 = (
-                    (float(cal["interval90"][0]), float(cal["interval90"][1]))
-                    if isinstance(cal["interval90"], list) and len(cal["interval90"]) == 2
-                    else None
-                )
+                in_requested = h in requested_set
+                if in_requested:
+                    cal = self.conformal.calibrate_point(
+                        horizon=h,
+                        point_forecast=adapted_m,
+                        valid_bucket_count=self.valid_bucket_count,
+                        bucket_seconds=self.bucket_seconds,
+                    )
+                    i80 = (
+                        (float(cal["p10"]), float(cal["p90"]))
+                        if cal["p10"] is not None and cal["p90"] is not None
+                        else None
+                    )
+                    i90 = (
+                        (float(cal["interval90"][0]), float(cal["interval90"][1]))
+                        if isinstance(cal["interval90"], list) and len(cal["interval90"]) == 2
+                        else None
+                    )
+                else:
+                    i80 = None
+                    i90 = None
                 target_idx = k + h
                 bucket_list = self._pending_by_target.setdefault(target_idx, [])
                 bucket_list.append(
@@ -225,6 +237,7 @@ class InProcessSeriesForecaster:
                         adapted_median=adapted_m,
                         interval80=i80,
                         interval90=i90,
+                        track_conformal=in_requested,
                     )
                 )
             # Enforce strict upper bound on pending target keys.
@@ -459,6 +472,12 @@ class ForecastRuntime:
         self._inspection_source: dict[str, Any] | None = None
         self._bucketers: dict[str, SeriesBucketer] = {}
         self._forecasters: dict[str, Any] = {}
+        self._plugin_executor: ThreadPoolExecutor | None = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="forecast-plugin-bg")
+            if self.enabled
+            else None
+        )
+        self._closed = False
         self.shift_tracker = DistributionShiftTracker()
         self.runtime_error: str = ""
         self._rebuild_pipelines()
@@ -497,11 +516,27 @@ class ForecastRuntime:
         self._forecasters.clear()
         self._bucketers.clear()
 
+    def _dispatch_plugin_op(self, fn: Any, *args: Any) -> None:
+        if self._plugin_executor is None or self._closed:
+            return
+        try:
+            self._plugin_executor.submit(fn, *args)
+        except RuntimeError:
+            pass
+
     def _rebuild_pipelines(self, *, explicit_reload: bool = False) -> None:
-        self._close_forecasters()
+        old_forecasters = list(self._forecasters.values())
+        self._forecasters.clear()
+        self._bucketers.clear()
+        for f in old_forecasters:
+            if isinstance(f, SubprocessSeriesForecaster):
+                self._dispatch_plugin_op(f.close)
+            else:
+                f.close()
         self.runtime_error = ""
         if not self.enabled:
             return
+        ctx_copy = dict(self.context)
         for name in self.config.series:
             self._bucketers[name] = SeriesBucketer(self.config.bucket_seconds)
             if self.config.forecaster == "plugin" and self.config.plugin_id:
@@ -513,9 +548,9 @@ class ForecastRuntime:
                     timeout_seconds=self.config.plugin_timeout_seconds,
                 )
                 if explicit_reload and self._baseline is not None:
-                    plugin.reload(self.context)
+                    self._dispatch_plugin_op(plugin.reload, ctx_copy)
                 elif self._baseline is not None:
-                    plugin.reset(self.context)
+                    self._dispatch_plugin_op(plugin.reset, ctx_copy)
                 self._forecasters[name] = plugin
             else:
                 forecaster = InProcessSeriesForecaster(
@@ -524,7 +559,7 @@ class ForecastRuntime:
                     horizons=self.config.horizons,
                     algorithm="kalman_holt_v1",
                 )
-                forecaster.reset(self.context)
+                forecaster.reset(ctx_copy)
                 self._forecasters[name] = forecaster
 
     def configure(self, command: ForecastConfigureCommand) -> None:
@@ -556,10 +591,14 @@ class ForecastRuntime:
         self._thresholds = deepcopy(thresholds)
         self._inspection_source = deepcopy(inspection_source)
         self.runtime_error = ""
+        ctx_copy = dict(self.context)
         for bucketer in self._bucketers.values():
             bucketer.reset()
         for forecaster in self._forecasters.values():
-            forecaster.reset(self.context)
+            if isinstance(forecaster, SubprocessSeriesForecaster):
+                self._dispatch_plugin_op(forecaster.reset, ctx_copy)
+            else:
+                forecaster.reset(ctx_copy)
         self.shift_tracker.reset_context(
             baseline_generation=baseline_generation,
             regime_version=regime_version_id,
@@ -590,6 +629,22 @@ class ForecastRuntime:
             )
             forecaster = self._forecasters.get(series_name)
             if forecaster is None:
+                continue
+            if isinstance(forecaster, SubprocessSeriesForecaster):
+                if closed_list:
+                    horizons_copy = list(self.config.horizons)
+
+                    def _bg_step(
+                        fc: SubprocessSeriesForecaster = forecaster,
+                        buckets: list[ClosedBucket] = list(closed_list),
+                        hs: list[int] = horizons_copy,
+                    ) -> None:
+                        for cb in buckets:
+                            fc.update(cb)
+                            if not cb.is_gap:
+                                fc.predict(hs)
+
+                    self._dispatch_plugin_op(_bg_step)
                 continue
             for closed_b in closed_list:
                 forecaster.update(closed_b)
@@ -750,7 +805,11 @@ class ForecastRuntime:
                 },
             }
 
-        pred = forecaster.predict(self.config.horizons)
+        pred = (
+            forecaster.predict_nonblocking(self.config.horizons)
+            if isinstance(forecaster, SubprocessSeriesForecaster)
+            else forecaster.predict(self.config.horizons)
+        )
         slope = pred.get("slope") or {}
         ttd = compute_time_to_threshold(
             threshold_meta=thr_meta,
@@ -835,4 +894,7 @@ class ForecastRuntime:
         }
 
     def close(self) -> None:
+        self._closed = True
+        if self._plugin_executor is not None:
+            self._plugin_executor.shutdown(wait=True, cancel_futures=True)
         self._close_forecasters()

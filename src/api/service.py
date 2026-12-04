@@ -264,7 +264,7 @@ class Workstation:
                     )
                     if immediate_record is not None:
                         self.monitor.process(
-                            frame, self.scenario, self.intensity, detection_record=immediate_record
+                            frame, detection_record=immediate_record
                         )
                         self._observe_forecast(captured_utc, captured_mono)
                     else:
@@ -341,7 +341,7 @@ class Workstation:
         cap_times, self.stream_frame_captured = self.stream_frame_captured, None
         cap_utc, cap_mono = cap_times if cap_times is not None else (time.time(), time.monotonic())
         try:
-            self.monitor.process(frame, self.scenario, self.intensity, detection_record=record)
+            self.monitor.process(frame, detection_record=record)
             self._observe_forecast(cap_utc, cap_mono)
             if self.line_control is not None:
                 self.line_control.session = self.monitor.session

@@ -644,3 +644,118 @@ def test_subprocess_plugin_worker_and_timeout_isolation_without_silent_fallback(
         assert slow.needs_reload
     finally:
         slow.close()
+
+
+def test_real_assessment_v2_override_rate_nonblocking_plugin_horizon3_and_missing_window_aging(
+    tmp_path, monkeypatch
+):
+    # 1. Horizons `[3]` (without `1`) still activates frozen 1-step changepoint & residual bias adapter!
+    fc_h3 = InProcessSeriesForecaster(series_name="sharpness", bucket_seconds=10, horizons=[3])
+    fc_h3.reset({"context_epoch": 1})
+    for k in range(35):
+        y = 150.0 if k < 20 else 95.0
+        fc_h3.update(
+            ClosedBucket(
+                bucket_index=k,
+                end_bucket_index=k,
+                start_utc=k * 10.0,
+                end_utc=(k + 1) * 10.0,
+                start_mono=k * 10.0,
+                end_mono=(k + 1) * 10.0,
+                total_count=1,
+                valid_count=1,
+                unavailable_count=0,
+                value=y,
+                is_gap=False,
+            )
+        )
+    pred_h3 = fc_h3.predict([3])
+    assert pred_h3["changepoint"]["last_detected"] is not None
+    assert abs(fc_h3.adapter.bias) > 0.0
+
+    # 2. Missing observations age out old valid values in DistributionShiftTracker!
+    tracker = DistributionShiftTracker()
+    ref_40 = [{"sharpness": 100.0 + i * 0.5, "brightness": 120.0 + i * 0.2, "contrast": 35.0 + i * 0.1, "noise_level": 4.0 + i * 0.05} for i in range(40)]
+    ref_recs = [DetectionRecord(timestamp=float(i), detected=False, confidence=0.85 + 0.001 * i, is_ng=False) for i in range(40)]
+    tracker.reset_context(
+        baseline_generation=1,
+        regime_version=None,
+        baseline={"sample_count": 40, "quality_samples": ref_40},
+        reference_records=ref_recs,
+        inspection_source={"kind": "reference_residual_demo", "provenance": "synthetic_fixture"},
+    )
+    for _ in range(40):
+        tracker.observe_frame(
+            {
+                "inspection_source": {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"},
+                "rule_report": {"metrics": {"image_quality": {"sharpness": 105.0, "brightness": 125.0, "contrast": 36.0, "noise_level": 4.2}}},
+                "detection": {"status": "ok", "confidence": 0.86, "is_ng": False},
+            }
+        )
+    assert tracker.snapshot()["metrics"]["confidence"]["status"] == "ok"
+    for _ in range(240):
+        tracker.observe_frame(
+            {
+                "inspection_source": {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"},
+                "rule_report": {"metrics": {"image_quality": {"sharpness": 105.0, "brightness": 125.0, "contrast": 36.0, "noise_level": 4.2}}},
+                "detection": {"status": "timeout", "confidence": None, "is_ng": None},
+            }
+        )
+    conf_after_missing = tracker.snapshot()["metrics"]["confidence"]
+    assert conf_after_missing["valid_current_count"] == 16
+    assert conf_after_missing["status"] == "insufficient_current_samples"
+
+    # 3. Real HTTP `POST .../assessment` (`assessment_version=2`) is paired by `override_stats`,
+    # AND slow subprocess plugin NEVER blocks `Workstation.lock`!
+    monkeypatch.setitem(
+        REGISTERED_FORECAST_PLUGINS,
+        "test_blocking_plugin",
+        RegisteredPluginSpec(
+            plugin_id="test_blocking_plugin",
+            name="Slow Plugin",
+            version="0.1",
+            command_factory=lambda: [sys.executable, "-c", "import time; time.sleep(5)"],
+        ),
+    )
+    with TestClient(create_app(tmp_path / "real_v2_override.db", False)) as client:
+        station = client.app.state.station
+        # Record a real-upstream incident and submit AssessmentV2 through the real HTTP endpoint!
+        station.monitor.source = "camera"
+        station.monitor.inspection_source = {
+            "kind": "local_visual",
+            "provenance": "upstream",
+            "producer": {"name": "padim", "version": "1", "provenance": "upstream", "score_semantics": "anomaly_score"},
+        }
+        station.monitor.latest = {
+            **station.monitor.latest,
+            "source": "camera",
+            "synthetic": False,
+            "injected": False,
+            "detection": {"detected": True, "status": "ok", "is_ng": True, "confidence": None, "metadata": {}},
+        }
+        inc_id = station.monitor.capture_incident("operator_bookmark")
+        sess = station.monitor.session
+        assess_res = client.post(
+            f"/api/sessions/{sess}/incidents/{inc_id}/assessment",
+            json={"outcome": "false_alarm", "note": "human checked ok", "product_verdict": "ok"},
+        )
+        assert assess_res.status_code == 200
+        fc_before = client.get("/api/forecasting").json()
+        prod_stats = fc_before["override_stats"]["production"]
+        assert prod_stats["paired_count"] == 1
+        assert prod_stats["overridden_count"] == 1
+        assert prod_stats["override_rate"] == pytest.approx(1.0)
+
+        # Configure slow plugin and verify `station.lock` and `/api/forecasting` return immediately without blocking!
+        t0 = time.perf_counter()
+        cfg = client.post(
+            "/api/forecasting/configure",
+            json={"forecaster": "plugin", "plugin_id": "test_blocking_plugin", "plugin_timeout_seconds": 0.4},
+        )
+        assert cfg.status_code == 200
+        snap_fast = client.get("/api/forecasting")
+        assert snap_fast.status_code == 200
+        assert (time.perf_counter() - t0) < 0.35
+        got_lock = station.lock.acquire(timeout=0.05)
+        assert got_lock
+        station.lock.release()

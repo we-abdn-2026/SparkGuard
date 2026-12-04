@@ -315,16 +315,13 @@ def enroll_incident_hard_case(
                 "ORDER BY p.event_id DESC LIMIT 1",
                 (session, incident_id),
             ).fetchone()
-            if latest_assessment_row is None or int(latest_assessment_row[0]) != assessment_id:
-                raise RuntimeError(
-                    "评估记录不属于该事件或已不是最新人工结论，请刷新后使用最新结论入池"
-                )
-
-            assessment_snapshot = project_assessment(json.loads(latest_assessment_row[2]))
-            assert assessment_snapshot is not None
-            product_verdict = assessment_snapshot.get("product_verdict")
-            if product_verdict not in ("ok", "ng"):
-                raise RuntimeError("难例入池要求最新人工结论具备明确的产品判定（OK 或 NG）")
+            target_assessment_row = db.execute(
+                "SELECT e.id, e.created, e.payload FROM event_projection p "
+                "JOIN events e ON e.id = p.event_id "
+                "WHERE p.session = ? AND p.kind = 'incident_assessment' "
+                "  AND p.incident_id = ? AND p.event_id = ?",
+                (session, incident_id, assessment_id),
+            ).fetchone()
 
             enrolled_rows = [
                 json.loads(r[0])
@@ -352,32 +349,56 @@ def enroll_incident_hard_case(
         )
         batch_id, sample_id = hard_case_ids(session, incident_id)
 
-        # Check existing published asset under `A` before writing a new intent row.
+        # Check existing published asset under `A` before enforcing latest-assessment gate,
+        # so partial-failure repair remains recoverable even if a newer assessment was saved later.
         with station.shared_assets.io_lock, acquisition_io():
             existing = station.acquisition.find_incident_hard_case(session, incident_id)
 
         if existing is not None:
             record = existing["record"]
-            if (
-                record.get("assessment_id") != assessment_id
-                or record.get("image_sha256") != actual_sha256
-            ):
+            bound_assessment_id = int(record.get("assessment_id"))
+            if record.get("image_sha256") != actual_sha256:
                 raise HardCaseConflictError(
-                    "该事件已按其他人工评估或图像摘要入池，拒绝覆盖已有难例样本",
+                    "该事件已按其他图像摘要入池，拒绝覆盖已有难例样本",
                     batch_id=batch_id,
                     sample_id=sample_id,
                     existing={
                         "batch_id": batch_id,
                         "sample_id": sample_id,
-                        "assessment_id": record.get("assessment_id"),
+                        "assessment_id": bound_assessment_id,
                         "image_sha256": record.get("image_sha256"),
                     },
                 )
             already_recorded = any(
                 item.get("batch_id") == batch_id
                 and item.get("sample_id") == sample_id
-                and item.get("assessment_id") == assessment_id
+                and item.get("assessment_id") == bound_assessment_id
                 for item in enrolled_rows
+            )
+            if assessment_id != bound_assessment_id:
+                # If the previous enrollment left `hard_case_enrolled` unwritten (partial failure),
+                # allow repairing the bound `bound_assessment_id` even when caller passed the newer latest assessment_id,
+                # as long as `assessment_id` is a valid latest assessment on this incident; otherwise report conflict.
+                if (
+                    not already_recorded
+                    and latest_assessment_row is not None
+                    and int(latest_assessment_row[0]) == assessment_id
+                ):
+                    assessment_id = bound_assessment_id
+                else:
+                    raise HardCaseConflictError(
+                        "该事件已按其他人工评估入池，拒绝覆盖已有难例样本",
+                        batch_id=batch_id,
+                        sample_id=sample_id,
+                        existing={
+                            "batch_id": batch_id,
+                            "sample_id": sample_id,
+                            "assessment_id": bound_assessment_id,
+                            "image_sha256": record.get("image_sha256"),
+                        },
+                    )
+            product_verdict = (
+                "ng" if (record.get("label") or {}).get("defect") == "defect" else "ok"
             )
             if already_recorded:
                 return {
@@ -385,13 +406,26 @@ def enroll_incident_hard_case(
                     "created": False,
                     "batch_id": batch_id,
                     "sample_id": sample_id,
-                    "assessment_id": assessment_id,
+                    "assessment_id": bound_assessment_id,
                     "image_sha256": actual_sha256,
                     "origin": record["origin"],
                     "perturbation": record["perturbation"],
                     "label": record["label"],
                 }
         else:
+            if (
+                latest_assessment_row is None
+                or target_assessment_row is None
+                or int(latest_assessment_row[0]) != assessment_id
+            ):
+                raise RuntimeError(
+                    "评估记录不属于该事件或已不是最新人工结论，请刷新后使用最新结论入池"
+                )
+            assessment_snapshot = project_assessment(json.loads(latest_assessment_row[2]))
+            assert assessment_snapshot is not None
+            product_verdict = assessment_snapshot.get("product_verdict")
+            if product_verdict not in ("ok", "ng"):
+                raise RuntimeError("难例入池要求最新人工结论具备明确的产品判定（OK 或 NG）")
             # Step 4: Persist enrollment intent before mutating SharedAssets.
             store.append(
                 session,

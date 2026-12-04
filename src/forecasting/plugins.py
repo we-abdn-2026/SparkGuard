@@ -4,6 +4,7 @@ Never executes arbitrary request-supplied Python/shell commands and never falls 
 silently to `kalman_holt_v1` on timeout or plugin failure.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 import math
@@ -68,12 +69,50 @@ class SubprocessSeriesForecaster:
         self.horizons = list(horizons)
         self.timeout_seconds = float(timeout_seconds)
         self._lock = threading.Lock()
+        self._cache_lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
         self._reader_queue: queue.Queue[bytes | Exception] = queue.Queue()
         self._reader_thread: threading.Thread | None = None
         self._context: dict[str, Any] = {}
         self.failed_reason: str = ""
         self.needs_reload: bool = False
+        self._cached_prediction: dict[str, Any] = self._make_empty_prediction(
+            status="warmup", reason="awaiting_closed_valid_bucket"
+        )
+
+    @staticmethod
+    def _make_empty_prediction(*, status: str, reason: str) -> dict[str, Any]:
+        return {
+            "status": status,
+            "reason": reason,
+            "as_of_bucket": None,
+            "issued_at_utc": None,
+            "valid_bucket_count": 0,
+            "gap_reset_count": 0,
+            "quantiles": [],
+            "slope": None,
+            "changepoint": None,
+            "recent_coverage": {
+                "recent_coverage80": None,
+                "recent_coverage90": None,
+                "coverage_denominator": 0,
+            },
+        }
+
+    def _set_cached_prediction(self, pred: dict[str, Any]) -> dict[str, Any]:
+        with self._cache_lock:
+            self._cached_prediction = deepcopy(pred)
+        return pred
+
+    def predict_nonblocking(self, horizons: list[int]) -> dict[str, Any]:
+        """Read-only lock-free snapshot for Workstation.lock callers; never touches IPC pipes."""
+        with self._cache_lock:
+            if self.needs_reload:
+                return self._make_empty_prediction(
+                    status="unavailable",
+                    reason=self.failed_reason or "plugin_needs_reload",
+                )
+            return deepcopy(self._cached_prediction)
 
     def descriptor(self) -> dict[str, Any]:
         return {
@@ -154,15 +193,25 @@ class SubprocessSeriesForecaster:
             self.needs_reload = False
             self.failed_reason = ""
             self._context = dict(context)
-            self._start_worker_locked()
-            self._rpc_locked(
-                "reset",
-                {
-                    "series": self.series_name,
-                    "bucket_seconds": self.bucket_seconds,
-                    "horizons": self.horizons,
-                },
+            self._set_cached_prediction(
+                self._make_empty_prediction(
+                    status="warmup", reason="awaiting_closed_valid_bucket"
+                )
             )
+            try:
+                self._start_worker_locked()
+                self._rpc_locked(
+                    "reset",
+                    {
+                        "series": self.series_name,
+                        "bucket_seconds": self.bucket_seconds,
+                        "horizons": self.horizons,
+                    },
+                )
+            except (RuntimeError, ValueError) as exc:
+                self._set_cached_prediction(
+                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                )
 
     def _rpc_locked(self, op: str, payload: dict[str, Any]) -> dict[str, Any]:
         if self.needs_reload or self._proc is None or self._proc.poll() is not None:
@@ -251,7 +300,18 @@ class SubprocessSeriesForecaster:
         with self._lock:
             self._context = dict(context)
             if self.needs_reload:
+                self._set_cached_prediction(
+                    self._make_empty_prediction(
+                        status="unavailable",
+                        reason=self.failed_reason or "plugin_needs_reload",
+                    )
+                )
                 return
+            self._set_cached_prediction(
+                self._make_empty_prediction(
+                    status="warmup", reason="awaiting_closed_valid_bucket"
+                )
+            )
             try:
                 self._start_worker_locked()
                 self._rpc_locked(
@@ -262,94 +322,73 @@ class SubprocessSeriesForecaster:
                         "horizons": self.horizons,
                     },
                 )
-            except RuntimeError:
-                pass
+            except (RuntimeError, ValueError) as exc:
+                self._set_cached_prediction(
+                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                )
 
     def update(self, closed_bucket: ClosedBucket) -> None:
         with self._lock:
             if self.needs_reload:
                 return
-            self._rpc_locked(
-                "update",
-                {
-                    "bucket": {
-                        "bucket_index": closed_bucket.bucket_index,
-                        "end_bucket_index": closed_bucket.end_bucket_index,
-                        "start_utc": closed_bucket.start_utc,
-                        "end_utc": closed_bucket.end_utc,
-                        "start_mono": closed_bucket.start_mono,
-                        "end_mono": closed_bucket.end_mono,
-                        "total_count": closed_bucket.total_count,
-                        "valid_count": closed_bucket.valid_count,
-                        "unavailable_count": closed_bucket.unavailable_count,
-                        "value": closed_bucket.value,
-                        "is_gap": closed_bucket.is_gap,
-                        "gap_span": closed_bucket.gap_span,
-                    }
-                },
-            )
+            try:
+                self._rpc_locked(
+                    "update",
+                    {
+                        "bucket": {
+                            "bucket_index": closed_bucket.bucket_index,
+                            "end_bucket_index": closed_bucket.end_bucket_index,
+                            "start_utc": closed_bucket.start_utc,
+                            "end_utc": closed_bucket.end_utc,
+                            "start_mono": closed_bucket.start_mono,
+                            "end_mono": closed_bucket.end_mono,
+                            "total_count": closed_bucket.total_count,
+                            "valid_count": closed_bucket.valid_count,
+                            "unavailable_count": closed_bucket.unavailable_count,
+                            "value": closed_bucket.value,
+                            "is_gap": closed_bucket.is_gap,
+                            "gap_span": closed_bucket.gap_span,
+                        }
+                    },
+                )
+            except (RuntimeError, ValueError) as exc:
+                self._set_cached_prediction(
+                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                )
 
     def predict(self, horizons: list[int]) -> dict[str, Any]:
         with self._lock:
             if self.needs_reload:
-                return {
-                    "status": "unavailable",
-                    "reason": self.failed_reason or "plugin_needs_reload",
-                    "as_of_bucket": None,
-                    "issued_at_utc": None,
-                    "quantiles": [],
-                    "slope": None,
-                    "changepoint": None,
-                    "recent_coverage": {
-                        "recent_coverage80": None,
-                        "recent_coverage90": None,
-                        "coverage_denominator": 0,
-                    },
-                }
+                return self._set_cached_prediction(
+                    self._make_empty_prediction(
+                        status="unavailable",
+                        reason=self.failed_reason or "plugin_needs_reload",
+                    )
+                )
             try:
                 result = self._rpc_locked("predict", {"horizons": [int(h) for h in horizons]})
             except RuntimeError as exc:
-                return {
-                    "status": "unavailable",
-                    "reason": str(exc),
-                    "as_of_bucket": None,
-                    "issued_at_utc": None,
-                    "quantiles": [],
-                    "slope": None,
-                    "changepoint": None,
-                    "recent_coverage": {
-                        "recent_coverage80": None,
-                        "recent_coverage90": None,
-                        "coverage_denominator": 0,
-                    },
-                }
+                return self._set_cached_prediction(
+                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                )
             except ValueError as exc:
-                return {
-                    "status": "error",
-                    "reason": str(exc),
-                    "as_of_bucket": None,
-                    "issued_at_utc": None,
-                    "quantiles": [],
-                    "slope": None,
-                    "changepoint": None,
-                    "recent_coverage": {
-                        "recent_coverage80": None,
-                        "recent_coverage90": None,
-                        "coverage_denominator": 0,
-                    },
-                }
+                return self._set_cached_prediction(
+                    self._make_empty_prediction(status="error", reason=str(exc))
+                )
 
             # Validate numerical invariants on plugin output; never trust external quantiles blindly.
             for q in result.get("quantiles") or []:
                 vals = [q.get("p10"), q.get("p50"), q.get("p90")]
                 i90 = q.get("interval90")
                 if any(v is not None and not math.isfinite(float(v)) for v in vals):
-                    return {
-                        **result,
-                        "status": "error",
-                        "reason": "plugin_non_finite_quantiles",
-                        "quantiles": [],
-                    }
+                    return self._set_cached_prediction(
+                        {
+                            **result,
+                            "status": "error",
+                            "reason": "plugin_non_finite_quantiles",
+                            "quantiles": [],
+                        }
+                    )
                 if all(v is not None for v in vals) and isinstance(i90, list) and len(i90) == 2:
                     p05, p95 = float(i90[0]), float(i90[1])
                     p10, p50, p90 = float(vals[0]), float(vals[1]), float(vals[2])
@@ -358,13 +397,15 @@ class SubprocessSeriesForecaster:
                         and math.isfinite(p95)
                         and p05 <= p10 <= p50 <= p90 <= p95
                     ):
-                        return {
-                            **result,
-                            "status": "error",
-                            "reason": "plugin_unordered_quantiles",
-                            "quantiles": [],
-                        }
-            return result
+                        return self._set_cached_prediction(
+                            {
+                                **result,
+                                "status": "error",
+                                "reason": "plugin_unordered_quantiles",
+                                "quantiles": [],
+                            }
+                        )
+            return self._set_cached_prediction(result)
 
     def close(self) -> None:
         with self._lock:

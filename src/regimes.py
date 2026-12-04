@@ -377,6 +377,7 @@ class RegimeStore:
         *,
         settings: dict[str, Any],
         check_visual_catalog: bool = True,
+        enforce_live_settings: bool = True,
     ) -> tuple[dict[str, Any], list[bytes], list[np.ndarray], list[DetectionRecord], Any, np.ndarray]:
         """Full cryptographic, quality-gate, frozen-statistics and binding verification."""
         if _is_link(self.root):
@@ -426,13 +427,33 @@ class RegimeStore:
         if db_manifest.get("normalization") != NORMALIZATION_SPEC:
             raise ValueError("工况图像归一化规格不兼容")
 
-        candidate = detector_for(settings)
-        expected_settings = {
-            "window_size": settings["monitoring"]["window_size"],
-            "thresholds": candidate.thresholds,
-        }
-        if not _close_dicts(db_manifest.get("effective_monitoring_settings", {}), expected_settings):
-            raise ValueError("工况保存时的监测窗口或阈值配置与当前工位不一致")
+        sealed_eff = db_manifest.get("effective_monitoring_settings")
+        if (
+            not isinstance(sealed_eff, dict)
+            or not isinstance(sealed_eff.get("window_size"), int)
+            or sealed_eff["window_size"] < 1
+            or not isinstance(sealed_eff.get("thresholds"), dict)
+        ):
+            raise ValueError("工况清单缺少有效的封存监测窗口或阈值配置")
+
+        if enforce_live_settings:
+            candidate = detector_for(settings)
+            expected_settings = {
+                "window_size": settings["monitoring"]["window_size"],
+                "thresholds": candidate.thresholds,
+            }
+            if not _close_dicts(sealed_eff, expected_settings):
+                raise ValueError("工况保存时的监测窗口或阈值配置与当前工位不一致")
+        else:
+            sealed_runtime_settings = {
+                **settings,
+                "monitoring": {
+                    **settings.get("monitoring", {}),
+                    "window_size": sealed_eff["window_size"],
+                    "thresholds": deepcopy(sealed_eff["thresholds"]),
+                },
+            }
+            candidate = detector_for(sealed_runtime_settings)
 
         png_list: list[bytes] = []
         decoded_images: list[np.ndarray] = []
@@ -902,6 +923,16 @@ class RegimeStore:
             version_id, manifest_sha256, bundle_sha256, manifest
         )
         visual_status = self._visual_binding_status(station, manifest.get("visual_binding"))
+        live_settings = station.monitor.settings
+        expected_eff = {
+            "window_size": live_settings["monitoring"]["window_size"],
+            "thresholds": station.monitor.detector.thresholds,
+        }
+        settings_ok = _close_dicts(
+            manifest.get("effective_monitoring_settings", {}), expected_eff
+        )
+        if asset_status == "ready" and not settings_ok:
+            asset_detail = "工况保存时的监测窗口或阈值配置与当前工位不一致"
         return {
             "version_id": version_id,
             "regime_id": manifest["regime_id"],
@@ -924,6 +955,7 @@ class RegimeStore:
             "asset_status": asset_status,
             "asset_detail": asset_detail,
             "activatable": asset_status == "ready"
+            and settings_ok
             and visual_status["status"] in ("not_required", "ready"),
         }
 
@@ -1629,4 +1661,5 @@ def verify_restored_regimes(database_path: Path) -> None:
             bundle_sha,
             settings=settings,
             check_visual_catalog=False,
+            enforce_live_settings=False,
         )

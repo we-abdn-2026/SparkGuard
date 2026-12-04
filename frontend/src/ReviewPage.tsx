@@ -646,11 +646,9 @@ export function ReviewPage({
                     <div className="saved-assessment">
                       <Check size={16} />
                       <div>
-                        <strong>
-                          已记录：{outcomes[assessment.outcome]}
-                          {assessment.actor ? ` · ${assessment.actor}` : ""}
-                        </strong>
+                        <strong>已记录：{outcomes[assessment.outcome]}</strong>
                         <p className="muted small">
+                          {assessment.actor ? `${assessment.actor} · ` : ""}
                           产品：
                           {
                             productVerdictLabels[
@@ -965,20 +963,26 @@ export function ReviewPage({
                           type="button"
                           disabled={
                             !can("hard_cases", "enroll_hard_case") ||
-                            !hardCaseEligible ||
                             enrolling ||
-                            (hardCase?.status === "enrolled" &&
-                              hardCase.matches_latest_assessment === true)
+                            (hardCase?.status === "verification_required"
+                              ? !currentImageSha256
+                              : !hardCaseEligible ||
+                                (hardCase?.status === "enrolled" &&
+                                  hardCase.matches_latest_assessment === true))
                           }
                           onClick={async () => {
-                            if (!latestAssessmentEvent || !currentImageSha256)
-                              return;
+                            const repairId =
+                              hardCase?.status === "verification_required" &&
+                              hardCase.assessment_id !== null
+                                ? hardCase.assessment_id
+                                : latestAssessmentEvent?.id;
+                            if (!repairId || !currentImageSha256) return;
                             const target = `${session}:${selected}`;
                             setEnrolling(true);
                             setError("");
                             try {
                               await api(base + "/hard-case", "POST", {
-                                assessment_id: latestAssessmentEvent.id,
+                                assessment_id: repairId,
                                 image_sha256: currentImageSha256,
                               });
                               const updated = await api<Bundle>(base);
