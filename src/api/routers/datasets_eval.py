@@ -6,8 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.acquisition import acquisition_io
 from src.api.deps import path_access, station
+from src.api.history import HistoryQueries, capture_history
 from src.composition import CompositionCommand, PublishCompositionCommand
-from src.evaluation import evaluate_replay, compare_replays
 from src.review_study import Ratings
 
 
@@ -51,32 +51,24 @@ def replay(command: ReplayCommand, request: Request):
 
 @router.get("/api/replay/export")
 def replay_export(request: Request):
-    s = station(request)
-    with s.lock:
-        return JSONResponse(s.export_replay(), headers={
-            "Content-Disposition": 'attachment; filename="spark-replay.json"'})
+    return JSONResponse(HistoryQueries(capture_history(station(request))).export_replay(), headers={
+        "Content-Disposition": 'attachment; filename="spark-replay.json"'})
 
 
 @router.get("/api/replays")
 def replays(request: Request):
-    s = station(request)
-    with s.lock:
-        return s.replay_history()
+    return HistoryQueries(capture_history(station(request))).replay_history()
 
 
 @router.get("/api/sessions/{session}/replay")
 def past_replay(session: str, request: Request):
-    s = station(request)
-    with s.lock:
-        return JSONResponse(s.export_replay(session), headers={
-            "Content-Disposition": 'attachment; filename="spark-replay.json"'})
+    return JSONResponse(HistoryQueries(capture_history(station(request))).export_replay(session), headers={
+        "Content-Disposition": 'attachment; filename="spark-replay.json"'})
 
 
 @router.get("/api/sessions/{session}/evaluation")
 def evaluation(session: str, request: Request):
-    s = station(request)
-    with s.lock:
-        return evaluate_replay(s.export_replay(session))
+    return HistoryQueries(capture_history(station(request))).evaluate_replay(session)
 
 
 @router.get('/api/review-studies')
@@ -112,6 +104,4 @@ def review_ratings(report_id: str, command: Ratings, request: Request):
 def evaluation_comparison(request: Request,
                           left: str = Query(min_length=1, max_length=64),
                           right: str = Query(min_length=1, max_length=64)):
-    s = station(request)
-    with s.lock:
-        return compare_replays(s.export_replay(left), s.export_replay(right))
+    return HistoryQueries(capture_history(station(request))).compare_replays(left, right)

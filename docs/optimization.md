@@ -307,3 +307,9 @@ Slice 12 本次检查：`.venv/bin/python -m pytest tests -q` 为 **1079 passed*
 4. **端侧时序预测隔离（归入 `S26`）**：新增 `src/forecasting/` 独立于 `src/monitoring/*.py` 冻结的 v2 回放测量身份，生产侧负责恒定内存流式递推、冻结基座旁挂轻量残差适配与风险感知 TTD 预警，Lab 侧直接利用共享样本与独立回放通道运行滚动时间起点回测对比。
 
 全站删除装饰副标、说明卡、页脚口号、RuntimeBoundary、重复教学与免责声明，仅保留实际操作、数据、来源状态及异常／特殊状态提示。具体路由与使用流程见 quickstart、workflow 和 ui-design。测试脚本保留显式无头 Chromium 单进程模式供受限 runner 使用，默认使用真实多进程 Chrome。本轮在 macOS arm64／Python 3.12／真实无头 Chrome 158 下完成：后端 1080 项测试、前端 build、format:check 与 git diff --check 通过；六套隔离工作站浏览器流程（监测、采集、样本、编排、评估、上游结果）、delivery／profile／fleet 及 operations 专项全部通过（`page_errors: []`）。1440px／390px 全工作区与分区检查无文档横向溢出、面板文字内边距至少 12px，逐页审阅截图并修正侧栏工位卡片图标左对齐。仅更新 artifacts/delivery-ui 的两张监测图及来源清单，其他检查图留在独立临时目录；无真实模型、摄像头或 PLC 验收，PPT 与提交包未更新。
+
+---
+
+## 六、Wave 3 实施记录（精确去锁、双实例资产协同与管线解耦）
+
+**Slice 13 已实施边界**：新增 `src/api/history.py`（`HistoryContext`、`capture_history()`、`HistoryQueries`、`IncidentNotFoundError`），将事件分页／详情／生命周期、待办汇总、会话列表、基线列表、回放历史／导出／离线评估／双会话比较及流式会话导出统一收口为“短持工作站锁捕获查询身份 + 锁外执行 SQLite／数据集／结果包读取与评估序列化”。`capture_history()` 仅在微秒级临界区内固定 `store`、`session`、`baseline_generation`、`frame_count`、深拷贝 `baseline`／`alert` 快照以及 `datasets`／`results` 引用，释放工作站锁后不再回调 `station.monitor`；修复原 `/api/export` 流式生成器与维护路由直接解引用可变 `station.monitor.store` 的换源竞态。事件生命周期计算优先采用已持久化的 `incident_recovered`／`incident_closed` 终态，未落终态时仅按捕获时刻的会话与告警 episode 判定 `active`／`unresolved`，消除分页循环逐条重取工作站锁的竞争。专项回归 `tests/test_history_queries.py` 通过线程屏障与换源注入证明慢分页／慢回放评估不阻塞实时采样、Monitor 替换不串入旧查询与流式导出、流式提前中断可正常释放连接，以及 404 错误语义与隔离源码包字节保持不变。

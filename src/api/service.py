@@ -25,8 +25,7 @@ from src.llm.management import ModelManager
 from src.inspection.catalog import VisionCatalog
 from src.line_control import LineControl
 
-from src.monitoring.measurement import replay_measurement
-from src.monitoring.measurement_v1 import replay_measurement as legacy_replay_measurement
+from src.api.history import HistoryQueries, capture_history
 from src.monitoring.measurement_identity import measurement_identity, orchestration_provenance
 
 
@@ -342,45 +341,10 @@ class Workstation:
                 "completed": r["position"] == len(r["samples"]), "fingerprint": r["fingerprint"]}
 
     def replay_history(self):
-        history = []
-        for session in self.monitor.store.sessions(limit=100):
-            baselines = self.monitor.store.events(session["session"], kind="baseline", limit=1)
-            if baselines and "replay" in baselines[0]["payload"]:
-                replay = baselines[0]["payload"]["replay"]
-                history.append({**session, "dataset_id": replay["config"]["dataset_id"],
-                                "fingerprint": replay["fingerprint"],
-                                "inspection_source": replay["config"].get("inspection_source", {
-                                    "kind": "reference_residual_demo", "provenance": "synthetic_fixture"})})
-        return history
+        return HistoryQueries(capture_history(self)).replay_history()
 
     def export_replay(self, session: str | None = None):
-        session = session or self.monitor.session
-        baselines = self.monitor.store.events(session, limit=1, kind="baseline")
-        if not baselines or "replay" not in baselines[0]["payload"]:
-            raise ValueError("此会话没有数据集回放")
-        provenance = baselines[0]["payload"]["replay"]
-        config = provenance["config"]
-        manifest = self.datasets.load(config["dataset_id"])
-        results = []
-        for event in self.monitor.store.all_events(session, kind="frame"):
-            payload = event["payload"]
-            measured = (legacy_replay_measurement(payload) if config.get("measurement_version", 1) == 1
-                        else replay_measurement(payload))
-            results.append({**measured, "measurement_sha256": digest(measured),
-                            "sample": payload["sample"], "vision_ms": payload["vision_ms"]})
-        total = len(config["evaluation_ids"])
-        return {"schema_version": 1, "session": session,
-                "replay": {"dataset_id": config["dataset_id"], "name": manifest["name"],
-                           "position": len(results), "total": total, "completed": len(results) == total,
-                           "fingerprint": provenance["fingerprint"]},
-                **({"provenance": {"orchestration": provenance["orchestration"]}}
-                   if "orchestration" in provenance else {}),
-                "config": config, "dataset": manifest, "results": results,
-                "inspection_results": (self.results.load(config["inspection_source"]["result_id"])
-                                       if config.get("inspection_source", {}).get("kind") == "external_results" else None),
-                "results_sha256": digest([r["measurement_sha256"] for r in results]),
-                "label_provenance": "imported_user_annotations_not_independently_verified",
-                "scope": "Fixed input/order/config; no claim of ground-truth accuracy or deterministic model output."}
+        return HistoryQueries(capture_history(self)).export_replay(session)
 
     def state(self, history_token=None):
         m = self.monitor

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from src.api.deps import station
+from src.api.history import HistoryQueries, capture_history
 
 
 class BaselineCommand(BaseModel):
@@ -42,6 +43,4 @@ def reset(request: Request):
 
 @router.get("/api/baselines")
 def baselines(request: Request):
-    s = station(request)
-    with s.lock:
-        return s.monitor.store.events(s.monitor.session, kind="baseline")
+    return HistoryQueries(capture_history(station(request))).baselines()
