@@ -246,8 +246,18 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
               </button>
             </form>
           )}
-          <details>
-            <summary>模拟反馈场景</summary>
+          <details
+            className="demo-drawer"
+            open={control.simulation.scenario !== "normal"}
+          >
+            <summary>
+              模拟反馈场景 <Badge tone="orange">演练</Badge>
+              <span>
+                {control.simulation.scenario === "normal"
+                  ? "正常反馈，按需展开"
+                  : "已启用模拟故障"}
+              </span>
+            </summary>
             <form
               onSubmit={(e) => {
                 e.preventDefault();

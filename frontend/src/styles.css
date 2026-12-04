@@ -2700,6 +2700,7 @@ input[type="range"] {
   line-height: 1.7;
 }
 .capture-layout,
+.vision-layout,
 .maintenance-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 310px;
@@ -2707,6 +2708,8 @@ input[type="range"] {
   align-items: start;
 }
 .capture-preview,
+.vision-layout > div,
+.vision-context,
 .capture-controls,
 .maintenance-layout > div,
 .maintenance-context,
@@ -2714,6 +2717,7 @@ input[type="range"] {
   min-width: 0;
 }
 .capture-controls .panel,
+.vision-context .panel,
 .maintenance-context .panel {
   margin-bottom: 18px;
 }
@@ -2721,6 +2725,7 @@ input[type="range"] {
   line-height: 1.7;
 }
 .capture-controls .panel > .button,
+.vision-context .panel > button,
 .maintenance-context .panel > .button {
   display: inline-flex;
   margin: 0 18px 18px;
@@ -2737,6 +2742,7 @@ input[type="range"] {
 }
 @media (max-width: 1200px) {
   .capture-layout,
+  .vision-layout,
   .maintenance-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3196,4 +3202,81 @@ input[type="range"] {
   .fleet-inbox-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.demo-drawer,
+.line-control-body .demo-drawer {
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 0;
+  margin: 16px 0;
+}
+.demo-drawer > summary,
+.line-control-body .demo-drawer > summary {
+  padding: 16px;
+  margin: 0;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.8;
+  cursor: pointer;
+}
+.demo-drawer > summary .badge {
+  display: inline-flex;
+  margin: 0 0 0 6px;
+}
+.demo-drawer > summary > span:not(.badge) {
+  display: block;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.line-control-body .demo-drawer > form {
+  padding: 0 16px 16px;
+}
+.vision-layout > div,
+.maintenance-layout > div {
+  display: grid;
+  gap: 20px;
+}
+.vision-layout .panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.vision-context .panel > p {
+  overflow-wrap: anywhere;
+}
+.baseline-alert-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  margin-bottom: 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.baseline-alert-status > a {
+  width: 100%;
+}
+.baseline-vision-link {
+  margin: 0 0 18px;
+}
+.runtime-boundary {
+  margin: 20px 0;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--muted);
+}
+.runtime-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.runtime-boundary > details {
+  padding: 12px 0;
+}
+.runtime-boundary summary {
+  cursor: pointer;
 }

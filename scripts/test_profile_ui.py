@@ -59,6 +59,13 @@ def main():
                         page.goto(url+'/#settings/capture')
                         expect(page.get_by_role('tab', name='样本与回放', exact=True)).to_have_attribute('aria-selected', 'true')
                         expect(page.get_by_role('heading', name='采集预检与样本留存', exact=True)).to_have_count(0)
+                        expect(page.get_by_role('tab')).to_have_count(1)
+                        for absent in ('本地视觉检测', '环境与部署帮助', '证据存储与备份', '账号与操作记录'):
+                            expect(page.get_by_role('heading', name=absent, exact=True)).to_have_count(0)
+                        expect(page.get_by_role('link', name='配置视觉检测', exact=True)).to_have_count(0)
+                        for unavailable_section in ('vision', 'maintenance'):
+                            page.goto(url+'/#settings/'+unavailable_section)
+                            expect(page).to_have_url(url+'/#settings/data')
                         manifest = create_demo(root/'demo')
                         page.get_by_label('数据集清单路径', exact=True).fill(str(manifest))
                         page.get_by_role('button', name='导入数据集', exact=True).click()
@@ -68,9 +75,14 @@ def main():
                         page.get_by_role('button', name='回放下一帧', exact=True).click()
                         expect(page.get_by_test_id('replay-progress')).to_contain_text('1/30')
                         expect(page.get_by_role('button', name='连续回放', exact=True)).to_have_count(0)
+                    if profile == 'edge':
+                        page.goto(url+'/#models/vision')
+                        expect(page).to_have_url(url+'/#settings/vision')
+                        expect(page.get_by_role('tab', name='视觉检测', exact=True)).to_have_attribute('aria-selected', 'true')
+                        expect(page.get_by_role('tab')).to_have_count(5)
                     routes = [('baseline','基线与漂移'),('review','事件复核'),('settings/data','采集与维护')]
                     if profile == 'lab': routes += [('evaluation','回放评估')]
-                    else: routes += [('monitor','监测工作台'),('settings/capture','采集与维护'),('settings/guide','采集与维护'),('settings/maintenance','采集与维护')]
+                    else: routes += [('monitor','监测工作台'),('models/runtime','本地模型'),('models/deployment','本地模型'),('models/maintenance','本地模型'),('settings/vision','采集与维护'),('settings/capture','采集与维护'),('settings/guide','采集与维护'),('settings/maintenance','采集与维护')]
                     for width in (1440, 390):
                         page.set_viewport_size({'width': width, 'height': 1000})
                         for route, title in routes:

@@ -26,7 +26,6 @@ import { ModelPage } from "./ModelPage";
 import { SettingsPage } from "./SettingsPage";
 import { EvaluationPage } from "./EvaluationPage";
 import "./styles.css";
-import { RemoteAdminPanel } from "./RemoteAdminPanel";
 import { useAccess } from "./AccessContext";
 
 const pages = [
@@ -37,6 +36,9 @@ const pages = [
   { id: "models", name: "本地模型", sub: "Models", icon: Cpu },
   { id: "settings", name: "采集与维护", sub: "Workspace", icon: Settings2 },
 ];
+const canonicalRoute = (route: string) =>
+  route.replace(/^models\/vision(?=\?|$)/, "settings/vision");
+
 export default function App({
   stationName,
   remoteMode = false,
@@ -61,7 +63,7 @@ export default function App({
         : true,
   );
   const defaultPage = profile === "lab" ? "evaluation" : "monitor";
-  const initial = location.hash.slice(1);
+  const initial = canonicalRoute(location.hash.slice(1));
   const [route, setRoute] = useState(
     visiblePages.some((p) => p.id === initial.split("/")[0].split("?")[0])
       ? initial
@@ -146,7 +148,9 @@ export default function App({
   }, [refresh]);
   useEffect(() => {
     const listener = () => {
-      const id = location.hash.slice(1);
+      const id = canonicalRoute(location.hash.slice(1));
+      if (id !== location.hash.slice(1))
+        history.replaceState(null, "", `#${id}`);
       if (visiblePages.some((p) => p.id === id.split("/")[0].split("?")[0])) {
         const query = new URLSearchParams(id.split("?")[1]);
         const event = query.get("event"),
@@ -182,6 +186,7 @@ export default function App({
     }
   }, [toast]);
   const navigate = (id: string) => {
+    id = canonicalRoute(id);
     if (!visiblePages.some((p) => p.id === id.split("/")[0].split("?")[0]))
       id = defaultPage;
     location.hash = id;
@@ -461,7 +466,7 @@ export default function App({
                     state={state}
                     act={act}
                     navigate={navigate}
-                    requestedSection={route.split("/")[1]}
+                    requestedSection={route.split("/")[1]?.split("?")[0]}
                   />
                 )}
                 {page === "settings" && (
@@ -469,17 +474,18 @@ export default function App({
                     state={state}
                     act={act}
                     navigate={navigate}
-                    requestedSection={route.split("/")[1]}
+                    requestedSection={route.split("/")[1]?.split("?")[0]}
+                    showRemoteAdmin={
+                      remoteMode &&
+                      !fleetMode &&
+                      accountLogin &&
+                      role === "admin"
+                    }
                   />
                 )}
               </>
             )}
           </>
-          {remoteMode &&
-            !fleetMode &&
-            accountLogin &&
-            role === "admin" &&
-            page === "settings" && <RemoteAdminPanel />}
         </main>
         <footer className="app-footer">
           <span>

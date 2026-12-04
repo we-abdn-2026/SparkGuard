@@ -1,3 +1,7 @@
+import { VisionPanel } from "./VisionPanel";
+import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { RemoteAdminPanel } from "./RemoteAdminPanel";
+import { RuntimeBoundary } from "./RuntimeBoundary";
 import { apiUrl } from "./api";
 import { useEffect, useState } from "react";
 import { PathInput } from "./PathInput";
@@ -20,16 +24,19 @@ export function SettingsPage({
   act,
   navigate,
   requestedSection,
+  showRemoteAdmin = false,
 }: {
   state: State;
   act: Act;
   navigate: (page: string) => void;
   requestedSection?: string;
+  showRemoteAdmin?: boolean;
 }) {
   const { profile = "workstation", can } = useAccess();
   const sections = [
     { id: "guide", title: "操作引导" },
     { id: "capture", title: "采集准备" },
+    { id: "vision", title: "视觉检测" },
     { id: "data", title: "样本与回放" },
     { id: "maintenance", title: "证据与维护" },
   ].filter((item) => profile !== "lab" || item.id === "data");
@@ -56,6 +63,10 @@ export function SettingsPage({
     capture: {
       title: "连接输入，确认取景，再留存样本",
       detail: "先连接数据源，再预览与留存；软件变化仅用于演示。",
+    },
+    vision: {
+      title: "接入视觉检测，重新确认参考基线",
+      detail: "视觉检测源属于采集与基线链路，与 Spark 文本复核引擎独立。",
     },
     data: {
       title: "导入固定数据，建立可重复回放",
@@ -185,11 +196,11 @@ export function SettingsPage({
                 </form>
               </Panel>
               <details
-                className="settings-disclosure"
+                className="settings-disclosure demo-drawer"
                 open={s.scenario !== "none"}
               >
                 <summary>
-                  软件扰动演示{" "}
+                  软件扰动演示 <Badge tone="orange">演示</Badge>
                   <span>
                     {s.scenario === "none"
                       ? "未应用扰动，按需展开"
@@ -271,6 +282,52 @@ export function SettingsPage({
       </section>
       <section
         role="tabpanel"
+        id="settings-panel-vision"
+        aria-labelledby="settings-tab-vision"
+        hidden={activeSection !== "vision"}
+      >
+        {profile !== "lab" && (
+          <div className="vision-layout">
+            <div>
+              <VisionPanel state={s} act={act} />
+            </div>
+            <aside className="vision-context">
+              <Panel title="视觉接入与基线">
+                <dl className="fact-list">
+                  <div>
+                    <dt>当前检测源类型</dt>
+                    <dd>
+                      {
+                        {
+                          reference_residual_demo: "参考残差演示代理",
+                          external_results: "外部质检结果",
+                          local_visual: "本地视觉模型",
+                        }[s.inspection_source.kind]
+                      }
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>当前参考基线</dt>
+                    <dd>
+                      {s.baseline
+                        ? `B${s.baseline.generation} · ${s.baseline.sample_count} 帧`
+                        : "未建立基线"}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="muted small">
+                  切换／重载视觉模型会清空当前基线并暂停监测，但保留历史事件。请确认检测源与取景后重新建立参考基线。
+                </p>
+                <button onClick={() => navigate("baseline")}>
+                  前往基线与漂移
+                </button>
+              </Panel>
+            </aside>
+          </div>
+        )}
+      </section>
+      <section
+        role="tabpanel"
         id="settings-panel-data"
         aria-labelledby="settings-tab-data"
         hidden={activeSection !== "data"}
@@ -297,6 +354,8 @@ export function SettingsPage({
           <div className="maintenance-layout">
             <div>
               <MaintenancePanel />
+              <DiagnosticsPanel />
+              {showRemoteAdmin && <RemoteAdminPanel />}
             </div>
             <aside className="maintenance-context">
               <Panel title="证据与运行边界" action={<ShieldCheck size={19} />}>
@@ -325,18 +384,10 @@ export function SettingsPage({
                   <Download size={15} />
                   导出会话证据
                 </a>
-                <div className="boundary-note">
-                  <ShieldCheck size={18} />
-                  <p>
-                    模型假设不能替代现场核验。
-                    <br />
-                    <span>停线仅软件模拟，尚未接入实际 PLC。</span>
-                  </p>
-                </div>
               </Panel>
               <Panel title="本地模型" action={<Cpu size={19} />}>
                 <p className="muted">
-                  在模型管理页准备、运行和维护复核模型，连接或重载视觉检测模型。
+                  在本地模型页准备、运行和维护 Spark 复核推理引擎。
                 </p>
                 <a className="button" href="#models">
                   <Cpu size={15} />
@@ -347,6 +398,7 @@ export function SettingsPage({
           </div>
         )}
       </section>
+      {profile !== "lab" && <RuntimeBoundary state={s} />}
     </>
   );
 }

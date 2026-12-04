@@ -4,12 +4,18 @@ import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
 import { Badge, Distribution, Panel, Trend } from "./components";
 import { api } from "./api";
 import type { Baseline, EvidenceEvent, State } from "./types";
-import { metrics, metricDetails, sourceLabels, qualityReasons } from "./types";
+import {
+  alertStateLabels,
+  metrics,
+  metricDetails,
+  sourceLabels,
+  qualityReasons,
+} from "./types";
 import type { Act } from "./MonitorPage";
-import { AlertEvidence } from "./AlertEvidence";
+import { RuntimeBoundary } from "./RuntimeBoundary";
 
 export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
-  const { can } = useAccess();
+  const { can, profile } = useAccess();
   const [metric, setMetric] = useState("sharpness"),
     [note, setNote] = useState("");
   const [count, setCount] = useState(20),
@@ -283,7 +289,26 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               逐帧检查，任一帧拒绝则不发布新基线。检测结果必须全部成功；这些是演示取景质量门，不验证产品正常、基线稳定性或现场适用性。
             </p>
           </Panel>
-          <AlertEvidence alert={s.alert} ready={!!b} />
+          <div className="baseline-alert-status" data-testid="alert-state">
+            <span>当前告警周期</span>
+            <Badge
+              tone={
+                !b || s.alert.active || s.alert.state === "unavailable"
+                  ? "orange"
+                  : "blue"
+              }
+            >
+              {b ? alertStateLabels[s.alert.state] : "等待基线"}
+            </Badge>
+            {profile !== "lab" && <a href="#monitor">前往监测工作台查看告警</a>}
+          </div>
+          {profile !== "lab" && (
+            <p className="baseline-vision-link">
+              <a className="button" href="#settings/vision">
+                配置视觉检测
+              </a>
+            </p>
+          )}
           <Panel title="建立参考基线" action={<Layers size={18} />}>
             <p className="muted small">
               {s.replay
@@ -386,11 +411,11 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               ))}
             </div>
           </Panel>
-          <p className="bottom-note">
-            固定合成样本可能没有自然波动，不能据此估计真实产线分布。
-          </p>
         </aside>
       </div>
+      <RuntimeBoundary state={s}>
+        <p>固定合成样本可能没有自然波动，不能据此估计真实产线分布。</p>
+      </RuntimeBoundary>
     </>
   );
 }

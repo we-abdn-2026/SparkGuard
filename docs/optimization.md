@@ -254,6 +254,16 @@ workstation 保留原六页；edge 隐藏离线评估与编排，并停止读取
 
 本次验证：后端全量 **1079 passed**，前端 build 与 format:check 通过；修正 `ReviewPage.tsx` 嵌套 `<textarea>` 在已有草稿值时的无障碍名称绑定（显式声明 `aria-label`），并在本机真实无头 Chrome 158 下完整跑通 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`、`scripts/test_fleet_ui.py` 与 `scripts/test_profile_ui.py` 四套独立输出目录浏览器回归（全部 `page_errors: []`），逐张审阅 Workstation／Edge／Lab／Fleet 在 1440px 与 390px 下的内边距、换行、对齐与细粒度禁用状态。
 
+**Slice 12 已实施边界**：`VisionPanel` 从 ModelPage 移入 `#settings/vision`，设置按 guide／capture／vision／data／maintenance 排列；Lab 仍仅挂载 data。视觉侧栏显示当前检测源与参考基线、切换／重载清空基线并暂停监测但保留历史事件的约束，并与基线页双向跳转。旧 `#models/vision`（含 Fleet 工位前缀）以 replaceState 与路由切换转到新入口，保留书签兼容，不增加中转历史项。
+
+ModelPage 仅保留 runtime／deployment／maintenance 三个本地 Spark 复核引擎分区；最近操作记录、模型检查／故障、有界日志留在模型维护诊断，整机 DiagnosticsPanel 与下载诊断包归入 settings/maintenance，与 MaintenancePanel 的快照、受管 ZIP、归档统一收口。独立边缘个人管理员的 RemoteAdminPanel 也只在该设置分区显示，Fleet 集中账号审计入口不变。
+
+基线页保留对照表、趋势／分布、配准、质量门、建立／重置表单、版本列表及原测试选择器，仅将重复完整告警卡换为当前周期状态和监测入口。采集软件扰动与模拟停线反馈使用 `.demo-drawer` 演示／演练抽屉，无扰动／正常反馈默认折叠，启用后展开。监测／基线／设置底部共用运行徽章和可展开“运行与验收边界”；局部纵轴、预热、缺图、错误、质量拒绝及来源提示仍保留原位。
+
+更新 delivery／fleet／profile／operations／visual_live 浏览器脚本覆盖新分区、旧视觉书签、基线往返与整机诊断归属，独立边缘个人账号审计增加双宽度专项检查。此切片只改前端、回归脚本和说明，不改后端 API 清单、授权／锁语义、Wave 1 冻结文件或模型协议，不表示真实视觉／复核效果及硬件验收。
+
+Slice 12 本次检查：`.venv/bin/python -m pytest tests -q` 为 **1079 passed**；前端 build、format:check 和 `git diff --check` 通过。在本机真实无头 Chrome 158 下使用全新独立输出目录完整跑通 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`、`scripts/test_fleet_ui.py`、`scripts/test_profile_ui.py` 与 `scripts/test_operations_ui.py` 五套浏览器回归（全部 `page_errors: []`），逐张审阅 Workstation／Edge／Lab／Fleet／独立边缘账号在 1440px 与 390px 下的内边距（`>= 12px`）、无横向溢出、换行对齐、演示抽屉折叠态及运行边界折叠态。实时视觉脚本 `scripts/test_visual_live_ui.py` 已同步入口，本机未连接真实摄像头或公开视觉配方目录，不包含真实视觉推理效果验收。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

@@ -466,6 +466,16 @@ export interface Alert {
     unavailable_statuses: string[];
   } | null;
 }
+export const alertStateLabels: Record<Alert["state"], string> = {
+  warming: "预热证据不足",
+  active: "告警持续",
+  blocked: "恢复证据不足",
+  recovering: "恢复确认中",
+  recovered: "规则已恢复",
+  clear: "未触发规则",
+  unavailable: "采集不可用",
+};
+
 export interface BaselineAttempt {
   created: number;
   status: "passed" | "rejected";

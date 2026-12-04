@@ -57,12 +57,16 @@ def main():
         for username,role in (('admin','admin'),('viewer','viewer'),('operator','operator')):
             store.save_user(UserDraft(username=username,password=password,role=role))
 
+        edge_store = IdentityStore(root/'edge-accounts.sqlite')
+        edge_store.save_user(UserDraft(username='admin', password=password, role='admin'))
+
         def launch(name):
             command = [sys.executable, str(ROOT/'scripts/serve_remote.py'),
                        'fleet' if name == 'gateway' else 'edge', '--origin', urls[name],
                        '--port', urls[name].split(':')[-1], '--token-file', str(root/f'{name}.key')]
             command += (['--config', str(root/'fleet.json'), '--accounts', str(root/'accounts.sqlite')] if name == 'gateway' else
                         ['--station-id', name, '--database', str(root/name/'evidence.db')])
+            if name == 'b': command += ['--accounts', str(root/'edge-accounts.sqlite')]
             log = (root/f'{name}.log').open('w')
             process = subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=log)
             log.close(); processes.append(process)
@@ -131,6 +135,32 @@ def main():
                 assert direct.request.post(urls['a']+'/api/access/login',data={'key':keys['a']}).ok
                 check_path_browser(direct,urls['a'],'edge')
                 direct_context.close()
+                account_context = browser.new_context()
+                account = account_context.new_page()
+                account.on('pageerror',lambda error:errors.append(str(error)))
+                account.goto(urls['b'])
+                account.get_by_label('账号名称',exact=True).fill('admin')
+                account.get_by_label('登录密码',exact=True).fill(password)
+                account.get_by_role('button',name='登录工作空间',exact=True).click()
+                expect(account.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    account.set_viewport_size({'width':width,'height':1000})
+                    for section in ('guide','capture','vision','data','maintenance'):
+                        account.goto(urls['b']+'/#settings/'+section)
+                        admin_panel = account.get_by_role('heading',name='账号与操作记录',exact=True)
+                        diagnostics = account.get_by_role('heading',name='环境与部署帮助',exact=True)
+                        if section == 'maintenance':
+                            expect(admin_panel).to_be_visible()
+                            expect(diagnostics).to_be_visible()
+                            expect(account.locator('#settings-panel-maintenance .remote-admin')).to_have_count(1)
+                        else:
+                            expect(admin_panel).not_to_be_visible()
+                            expect(diagnostics).not_to_be_visible()
+                        assert_panel_text_insets(account, ('account-edge',section,width))
+                        assert account.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        capture(account,path=str(args.output/f'account-edge-{section}-{label}.png'),full_page=True)
+                account_context.close()
+                checks.append('Independent edge personal admin: account audit and workstation diagnostics appear only in settings/maintenance at 1440/390px')
                 checks.append('Edge and Fleet path boundaries, escape feedback, root navigation lock and hidden symlinks at desktop/mobile widths; no video capture')
                 page.goto(url)
                 for width,label in ((1440,'desktop'),(390,'mobile')):
@@ -191,11 +221,23 @@ def main():
                 page.get_by_label('新批次名称',exact=True).fill('工位 A 独立草稿')
                 page.goto(url+'/stations/b/#settings/capture')
                 expect(page.get_by_label('新批次名称',exact=True)).to_have_value('')
-                for section,title in [('runtime','日常运行'),('deployment','模型部署'),('vision','视觉检测'),('maintenance','维护诊断')]:
+                for section,title in [('runtime','日常运行'),('deployment','模型部署'),('maintenance','维护诊断')]:
                     page.goto(url+'/stations/a/#models/'+section)
                     page.reload()
                     expect(page.get_by_role('tab',name=title,exact=True)).to_have_attribute('aria-selected','true')
                     assert '/stations/a/#models/'+section in page.url
+                expect(page.get_by_role('tab')).to_have_count(3)
+                page.goto(url+'/stations/a/#models/vision')
+                expect(page).to_have_url(url+'/stations/a/#settings/vision')
+                expect(page.get_by_role('tab',name='视觉检测',exact=True)).to_have_attribute('aria-selected','true')
+                page.reload()
+                expect(page.get_by_role('tab',name='视觉检测',exact=True)).to_have_attribute('aria-selected','true')
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert_panel_text_insets(page, ('fleet-vision',width))
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    capture(page,path=str(args.output/f'station-vision-{label}.png'),full_page=True)
+                page.set_viewport_size({'width':1440,'height':1000})
                 expect(page.get_by_role('link',name='返回集中总览',exact=True)).to_have_attribute('href','/#stations')
                 page.goto(url+'/stations/a/#monitor')
                 expect(page.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
@@ -250,6 +292,7 @@ def main():
                 page.unroute('**/stations/a/api/state*', unknown_feedback)
                 page.reload()
                 expect(line.get_by_text('模拟运行中',exact=True)).to_be_visible()
+                expect(line.locator('.demo-drawer')).not_to_have_attribute('open','')
                 line.locator('summary').filter(has_text='模拟反馈场景').click()
                 line.get_by_label('反馈场景',exact=True).select_option('disconnected')
                 line.get_by_role('button',name='保存模拟反馈场景',exact=True).click()
@@ -276,12 +319,18 @@ def main():
                     page.set_viewport_size({'width':width,'height':1000})
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     capture(page,path=str(args.output/f'control-history-{label}.png'),full_page=True)
+                expect(line.locator('.demo-drawer')).to_have_attribute('open','')
+                line.get_by_label('反馈场景',exact=True).select_option('normal')
+                line.get_by_role('button',name='保存模拟反馈场景',exact=True).click()
+                expect(line.locator('.demo-drawer')).not_to_have_attribute('open','')
                 checks.append('Native simulated disconnect preserves unknown, explicit human confirmation retains failed history and actor; delayed feedback runs outside capture lock')
 
                 checks.append('Display fixture: unknown feedback stays visible, automatic enable is blocked, reset requires operator note; expanded rules at desktop/mobile')
                 checks.append('Real authenticated HTTP proxy: station identity, independent frame counts, images, station-scoped drafts and desktop/mobile layouts')
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.goto(url+'/stations/a/#settings/maintenance')
+                expect(page.get_by_role('heading',name='环境与部署帮助',exact=True)).to_be_visible()
+                expect(page.locator('.remote-admin')).to_have_count(0)
                 with page.expect_download() as download:
                     page.get_by_role('link',name='导出会话证据',exact=True).click()
                 download.value.save_as(root/'export.json')
@@ -352,11 +401,14 @@ def main():
                     expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
                     expect(page).to_have_url(url+'/#stations')
                 page.goto(url+'/stations/b/#models/runtime')
-                for title in ('模型部署','视觉检测','维护诊断','日常运行'):
+                for title in ('模型部署','维护诊断','日常运行'):
                     page.get_by_role('tab',name=title,exact=True).click()
                     expect(page.get_by_role('tab',name=title,exact=True)).to_have_attribute('aria-selected','true')
                 expect(page.get_by_label('模型名称',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='核验连接',exact=True)).to_be_disabled()
+                page.goto(url+'/stations/b/#settings/vision')
+                expect(page.get_by_role('button',name='连接／重载视觉模型',exact=True)).to_be_disabled()
+                expect(page.get_by_role('tab',name='视觉检测',exact=True)).to_have_attribute('aria-selected','true')
                 page.goto(url+'/stations/b/#settings/guide')
                 page.get_by_role('button',name='前往准备数据与取景',exact=True).click()
                 expect(page.get_by_role('tab',name='采集准备',exact=True)).to_have_attribute('aria-selected','true')
@@ -401,10 +453,13 @@ def main():
                     assert_panel_text_insets(page, ('operator capture',label))
                     capture(page,path=str(args.output/f'operator-capture-{label}.png'),full_page=True)
                 page.goto(url+'/stations/b/#models/runtime')
-                for title in ('模型部署','视觉检测','维护诊断','日常运行'):
+                for title in ('模型部署','维护诊断','日常运行'):
                     page.get_by_role('tab',name=title,exact=True).click()
                 expect(page.get_by_label('模型名称',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='核验连接',exact=True)).to_be_disabled()
+                page.goto(url+'/stations/b/#settings/vision')
+                expect(page.get_by_role('button',name='连接／重载视觉模型',exact=True)).to_be_disabled()
+                expect(page.get_by_role('tab',name='视觉检测',exact=True)).to_have_attribute('aria-selected','true')
                 page.goto(url+'/stations/b/#settings/maintenance')
                 expect(page.get_by_role('button',name='下载工作空间备份',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='刷新存储概况',exact=True)).to_be_enabled()

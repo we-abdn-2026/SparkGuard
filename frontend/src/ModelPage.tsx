@@ -2,8 +2,7 @@ import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { Cpu, Play, Square, RefreshCw, ShieldCheck } from "lucide-react";
 import { Panel, Badge, StatusFact } from "./components";
-import { VisionPanel } from "./VisionPanel";
-import { api, apiUrl } from "./api";
+import { api } from "./api";
 import { SectionTabs } from "./SectionTabs";
 import { useSessionValue } from "./useSessionValue";
 import type { State, ModelPolicy } from "./types";
@@ -40,7 +39,6 @@ export function ModelPage({
   const sections = [
     { id: "runtime", title: "日常运行" },
     { id: "deployment", title: "模型部署" },
-    { id: "vision", title: "视觉检测" },
     { id: "maintenance", title: "维护诊断" },
   ];
   const requested = sections.some((item) => item.id === requestedSection)
@@ -725,14 +723,6 @@ export function ModelPage({
           </section>
           <section
             role="tabpanel"
-            id="models-panel-vision"
-            aria-labelledby="models-tab-vision"
-            hidden={activeSection !== "vision"}
-          >
-            <VisionPanel state={state} act={act} />
-          </section>
-          <section
-            role="tabpanel"
             id="models-panel-maintenance"
             aria-labelledby="models-tab-maintenance"
             hidden={activeSection !== "maintenance"}
@@ -848,15 +838,11 @@ export function ModelPage({
                 </>
               )}
               <p>
-                <a href={apiUrl("/api/diagnostics")} download>
-                  下载诊断包
+                <a href="#settings/maintenance">
+                  前往证据与维护 · 整机诊断与备份
                 </a>
               </p>
-              <p className="muted small">
-                包含本机模型配置、状态和近期日志，不包含图像或复核内容。分享前请检查其中的路径。
-              </p>
             </Panel>
-            <DiagnosticsPanel />
           </section>
         </div>
         <aside className="model-device">
@@ -940,4 +926,3 @@ export function ModelPage({
     </>
   );
 }
-import { DiagnosticsPanel } from "./DiagnosticsPanel";

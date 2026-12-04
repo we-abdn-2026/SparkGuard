@@ -1,16 +1,6 @@
 import { Badge, Panel } from "./components";
-import { driftLabels, inspectionStatuses } from "./types";
+import { alertStateLabels, driftLabels, inspectionStatuses } from "./types";
 import type { Alert } from "./types";
-
-const labels: Record<Alert["state"], string> = {
-  warming: "预热证据不足",
-  active: "告警持续",
-  blocked: "恢复证据不足",
-  recovering: "恢复确认中",
-  recovered: "规则已恢复",
-  clear: "未触发规则",
-  unavailable: "采集不可用",
-};
 
 export function AlertEvidence({
   alert,
@@ -27,7 +17,7 @@ export function AlertEvidence({
       action={
         <div data-testid="alert-state">
           <Badge tone={!ready || warning ? "orange" : "blue"}>
-            {ready ? labels[alert.state] : "等待基线"}
+            {ready ? alertStateLabels[alert.state] : "等待基线"}
           </Badge>
         </div>
       }

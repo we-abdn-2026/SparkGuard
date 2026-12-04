@@ -44,8 +44,9 @@ def main():
         with page.expect_response('**/api/source') as connected:
             page.get_by_role('button',name='连接采集源',exact=True).click()
         assert connected.value.ok
-        page.goto(args.url + '/#models')
-        page.get_by_role('tab', name='视觉检测', exact=True).click()
+        page.goto(args.url + '/#models/vision')
+        expect(page).to_have_url(args.url + '/#settings/vision')
+        expect(page.get_by_role('tab', name='视觉检测', exact=True)).to_have_attribute('aria-selected', 'true')
         page.get_by_text('登记视觉模型目录', exact=True).click()
         page.get_by_label('视觉模型显示名称',exact=True).fill('公开图像视觉工程检查')
         page.get_by_label('视觉模型目录',exact=True).fill(str(args.model.resolve()))
@@ -88,7 +89,7 @@ def main():
         page.wait_for_function("document.querySelector('.sidebar').getBoundingClientRect().right <= 0")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'mobile.png'),full_page=True)
-        page.goto(args.url + '/#models')
+        page.goto(args.url + '/#settings/vision')
         expect(page.get_by_text('已就绪',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(args.output/'settings-mobile.png'),full_page=True)

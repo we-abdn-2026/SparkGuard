@@ -14,6 +14,7 @@ import { Badge, ImageView, Metric, Panel, Trend } from "./components";
 import { driftLabels, metrics, metricDetails, scenarios, stamp } from "./types";
 import type { State, Incident, Bundle, Frame } from "./types";
 import { InspectionEvidence } from "./InspectionResults";
+import { RuntimeBoundary } from "./RuntimeBoundary";
 import { AlertEvidence } from "./AlertEvidence";
 import { ImageCompare } from "./ImageCompare";
 import { useSessionValue } from "./useSessionValue";
@@ -599,21 +600,9 @@ export function MonitorPage({
               打开事件复核 <ArrowRight size={14} />
             </button>
           </Panel>
-          <div className="boundary-note">
-            <ShieldCheck size={16} />
-            <p>
-              旁路观察，人工决策
-              <br />
-              <span>产线控制仅软件模拟，实际处置仍需人工核验</span>
-            </p>
-          </div>
         </aside>
       </div>
-      {s.source === "synthetic" && (
-        <p className="bottom-note">
-          合成演示不提供真实缺陷标签，检测结果仅用于演示，不代表产线验证。
-        </p>
-      )}
+      <RuntimeBoundary state={s} />
     </>
   );
 }
