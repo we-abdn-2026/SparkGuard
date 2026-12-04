@@ -14,18 +14,50 @@ if TYPE_CHECKING:
     from src.pipeline import Monitor
 
 
-def encode_png_base64(frame: np.ndarray | None) -> str | None:
+def encode_png_bytes(frame: np.ndarray | None) -> bytes | None:
     if frame is None:
         return None
     ok, encoded = cv2.imencode(".png", frame)
     if not ok:
         raise RuntimeError("Unable to encode incident evidence")
-    return base64.b64encode(encoded).decode("ascii")
+    return encoded.tobytes()
 
 
-def incident_payload(monitor: "Monitor", trigger: str = "operator_bookmark") -> dict[str, Any]:
+def encode_png_base64(frame: np.ndarray | None) -> str | None:
+    raw = encode_png_bytes(frame)
+    if raw is None:
+        return None
+    return base64.b64encode(raw).decode("ascii")
+
+
+def incident_payload(
+    monitor: "Monitor",
+    trigger: str = "operator_bookmark",
+    *,
+    externalize: bool = True,
+) -> dict[str, Any]:
     if monitor.latest is None or monitor.baseline is None:
         raise RuntimeError("A measured frame and baseline are required")
+    encoded_frames = {
+        "current": encode_png_bytes(monitor.last_frame),
+        "previous": encode_png_bytes(monitor.previous_frame),
+        "baseline": encode_png_bytes(monitor.baseline_frame),
+    }
+    if externalize:
+        images: dict[str, Any] = {}
+        with monitor.store.attachments.lifecycle.shared():
+            for slot in ("current", "previous", "baseline"):
+                raw = encoded_frames[slot]
+                images[slot] = (
+                    monitor.store.attachments.put_png_bytes(raw).to_payload()
+                    if raw is not None
+                    else None
+                )
+    else:
+        images = {
+            slot: base64.b64encode(raw).decode("ascii") if raw is not None else None
+            for slot, raw in encoded_frames.items()
+        }
     payload = {
         "trigger": trigger,
         "frame": monitor.latest["frame"],
@@ -39,15 +71,28 @@ def incident_payload(monitor: "Monitor", trigger: str = "operator_bookmark") -> 
         "detection": monitor.latest["detection"],
         "inspection_source": monitor.inspection_source,
         "detection_availability": monitor.latest["detection_availability"],
-        "images": {
-            "current": encode_png_base64(monitor.last_frame),
-            "previous": encode_png_base64(monitor.previous_frame),
-            "baseline": encode_png_base64(monitor.baseline_frame),
-        },
+        "images": images,
     }
     if "sample" in monitor.latest:
         payload["sample"] = monitor.latest["sample"]
     return payload
+
+
+def persist_incident(
+    monitor: "Monitor",
+    trigger: str = "operator_bookmark",
+    *,
+    connection: sqlite3.Connection | None = None,
+) -> int:
+    with monitor.store.attachments.lifecycle.shared():
+        payload = incident_payload(monitor, trigger, externalize=True)
+        return monitor.store.append(
+            monitor.session,
+            "incident",
+            time.time(),
+            payload,
+            connection=connection,
+        )
 
 
 def record_baseline_rejection(monitor: "Monitor", attempt: dict[str, Any], cause: Exception) -> None:
@@ -110,7 +155,8 @@ def commit_observation(monitor: "Monitor", observation: "FrameObservation") -> d
     monitor.latest["alert"] = monitor.alerts.snapshot()
 
     try:
-        with monitor.store.connect() as db:
+        # Acquire attachment shared protection BEFORE opening SQLite transaction (strict lock order).
+        with monitor.store.attachments.lifecycle.shared(), monitor.store.connect() as db:
             if transition == "opened":
                 trigger = "inspection_unavailable" if record.status != "ok" else "rule_transition"
                 # Invoke monitor.capture_incident so instance monkeypatches remain honored.

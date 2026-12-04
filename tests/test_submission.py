@@ -56,6 +56,11 @@ COMPATIBILITY_RESOURCES = {
     'tests/test_model_locking.py',
     'src/api/transitions.py', 'tests/test_workstation_transitions.py',
     'src/frame_processing.py', 'src/frame_evidence.py', 'src/review_runtime.py', 'tests/test_pipeline_boundaries.py',
+    'src/query_projections.py', 'tests/test_evidence_projections.py',
+    'src/evidence_attachments.py', 'tests/test_evidence_attachments.py',
+    'tests/test_attachment_lifecycle.py',
+    'tests/test_externalized_incident_writes.py',
+    'src/evidence_migration.py', 'scripts/migrate_evidence.py', 'tests/test_evidence_migration.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from src.config import load_settings
-from src.frame_evidence import commit_baseline, commit_observation, incident_payload
+from src.frame_evidence import commit_baseline, commit_observation, incident_payload, persist_incident
 from src.frame_processing import build_model_snapshot, measure_observation, prepare_baseline
 from src.inspection.camera import Camera, CameraConfig, DummyCamera, VideoFileCamera
 from src.llm import SparkXClient
@@ -221,8 +221,7 @@ class Monitor:
         *,
         connection: sqlite3.Connection | None = None,
     ) -> int:
-        payload = incident_payload(self, trigger)
-        return self.store.append(self.session, "incident", time.time(), payload, connection=connection)
+        return persist_incident(self, trigger, connection=connection)
 
     def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
         return save_incident_assessment(self, session, incident_id, outcome, note)
