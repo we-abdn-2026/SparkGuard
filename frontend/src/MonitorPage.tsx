@@ -19,6 +19,7 @@ import { ImageCompare } from "./ImageCompare";
 import { useSessionValue } from "./useSessionValue";
 
 import { LineControlPanel } from "./LineControlPanel";
+import { useAccess } from "./AccessContext";
 
 export type Act = (
   path: string,
@@ -37,6 +38,7 @@ export function MonitorPage({
   act: Act;
   openReview: (id?: number) => void;
 }) {
+  const { can } = useAccess();
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
@@ -163,6 +165,7 @@ export function MonitorPage({
         <div className="actions">
           <button
             disabled={
+              !can("monitoring", "sample") ||
               !ready ||
               s.running ||
               complete ||
@@ -177,6 +180,7 @@ export function MonitorPage({
           <button
             className="primary"
             disabled={
+              !can("monitoring", s.running ? "pause" : "start") ||
               !ready ||
               complete ||
               (!s.running &&
@@ -437,7 +441,9 @@ export function MonitorPage({
               </span>
               <button
                 className="text-button"
-                disabled={!latest || observing}
+                disabled={
+                  !can("monitoring", "bookmark") || !latest || observing
+                }
                 onClick={() =>
                   act(
                     "/capture",

@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useRef, useState } from "react";
 import {
   Download,
@@ -39,6 +40,7 @@ export function ReviewPage({
   initialSession?: string;
   onOpened: () => void;
 }) {
+  const { can } = useAccess();
   const [session, setSession] = useSessionValue(
     "review:session",
     state.session,
@@ -570,6 +572,8 @@ export function ReviewPage({
                   <label>
                     现场补充记录
                     <textarea
+                      aria-label="现场补充记录"
+                      disabled={!can("review", "review")}
                       value={context}
                       onChange={(e) => setContext(e.target.value)}
                       maxLength={2000}
@@ -578,6 +582,7 @@ export function ReviewPage({
                   </label>
                   <button
                     disabled={
+                      !can("review", "review") ||
                       !state.model.connected ||
                       state.model.pending ||
                       session !== state.session
@@ -624,6 +629,7 @@ export function ReviewPage({
                     <label>
                       核验结论
                       <select
+                        disabled={!can("review", "assessment")}
                         aria-label="核验结论"
                         value={outcome}
                         onChange={(e) => setOutcome(e.target.value)}
@@ -638,6 +644,8 @@ export function ReviewPage({
                     <label>
                       复核记录
                       <textarea
+                        aria-label="复核记录"
+                        disabled={!can("review", "assessment")}
                         required
                         maxLength={2000}
                         value={note}
@@ -650,6 +658,7 @@ export function ReviewPage({
                     </p>
                     <button
                       type="button"
+                      disabled={!can("review", "assessment")}
                       onClick={() => {
                         setNote("");
                         setContext("");
@@ -658,7 +667,11 @@ export function ReviewPage({
                     >
                       清空此事件草稿
                     </button>
-                    <button className="primary" type="submit">
+                    <button
+                      disabled={!can("review", "assessment")}
+                      className="primary"
+                      type="submit"
+                    >
                       <Check size={15} />
                       记录人工复核
                     </button>

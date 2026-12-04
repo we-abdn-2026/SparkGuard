@@ -8,6 +8,7 @@ import { SectionTabs } from "./SectionTabs";
 import { useSessionValue } from "./useSessionValue";
 import type { State, ModelPolicy } from "./types";
 import type { Act } from "./MonitorPage";
+import { useAccess } from "./AccessContext";
 
 const bytes = (value?: number | null) =>
   value == null ? "待测量" : `${(value / 1024 ** 3).toFixed(2)} GiB`;
@@ -22,8 +23,19 @@ const operations: Record<string, string> = {
   switch: "正在验证候选模型",
   rollback: "正在恢复上一版本",
 };
-export function ModelPage({ state, act }: { state: State; act: Act }) {
+export function ModelPage({
+  state,
+  act,
+  navigate,
+  requestedSection,
+}: {
+  state: State;
+  act: Act;
+  navigate: (route: string) => void;
+  requestedSection?: string;
+}) {
   const m = state.model;
+  const { can } = useAccess();
   const [section, setSection] = useSessionValue("models:section", "runtime");
   const sections = [
     { id: "runtime", title: "日常运行" },
@@ -31,9 +43,20 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
     { id: "vision", title: "视觉检测" },
     { id: "maintenance", title: "维护诊断" },
   ];
-  const activeSection = sections.some((item) => item.id === section)
-    ? section
-    : "runtime";
+  const requested = sections.some((item) => item.id === requestedSection)
+    ? requestedSection
+    : undefined;
+  const selectSection = (value: string) => {
+    setSection(value);
+    navigate(`models/${value}`);
+  };
+  const activeSection =
+    requested ??
+    (sections.some((item) => item.id === section) ? section : "runtime");
+  useEffect(() => {
+    if (requested) setSection(requested);
+    else if (requestedSection) navigate(`models/${activeSection}`);
+  }, [requested, requestedSection, activeSection]);
   const [policy, setPolicy] = useState<ModelPolicy>(m.policy);
   const savedPolicy = JSON.stringify(m.policy);
   useEffect(
@@ -183,6 +206,10 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
         {suggestedAction && (
           <button
             disabled={
+              !can(
+                "llm",
+                suggestedAction === "connect" ? "connect" : suggestedAction,
+              ) ||
               busy ||
               dirty ||
               (suggestedAction === "start" && !m.runtime_plan.start_supported)
@@ -223,7 +250,12 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
             "switch",
             "rollback",
           ].includes(m.operation) && (
-            <button onClick={() => run("cancel")}>取消操作</button>
+            <button
+              disabled={!can("llm", "cancel_model")}
+              onClick={() => run("cancel")}
+            >
+              取消操作
+            </button>
           )}
         {m.fault ? (
           <div role="alert" className="notice danger">
@@ -254,7 +286,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
         label="模型管理分区"
         items={sections}
         value={activeSection}
-        onChange={setSection}
+        onChange={selectSection}
       />
       <div className="model-layout">
         <div className="model-content">
@@ -289,7 +321,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   aria-label="模型名称"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  disabled={busy}
+                  disabled={!can("llm", "configure_model") || busy}
                 >
                   <option value="spark-drift:1.7b-q4">
                     Spark-X2.5 · 1.7B · 资源优先
@@ -306,7 +338,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   <input
                     value={endpoint}
                     onChange={(e) => setEndpoint(e.target.value)}
-                    disabled={busy || m.owned}
+                    disabled={!can("llm", "configure_model") || busy || m.owned}
                   />
                 </label>
                 <label>
@@ -315,7 +347,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     aria-label="运行时路径"
                     value={executable}
                     onChange={(e) => setExecutable(e.target.value)}
-                    disabled={busy || m.owned}
+                    disabled={!can("llm", "configure_model") || busy || m.owned}
                     placeholder="留空自动发现；或填写完整绝对路径"
                   />
                 </label>
@@ -335,6 +367,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               <button
                 className="primary"
                 disabled={
+                  !can("llm", "configure_model") ||
                   busy ||
                   !dirty ||
                   m.owned ||
@@ -359,13 +392,19 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               <h3 className="control-group-title">推理与版本</h3>
               <div className="model-actions">
                 <button
-                  disabled={busy || !m.connected || selectionChanged}
+                  disabled={
+                    !can("llm", "validate") ||
+                    busy ||
+                    !m.connected ||
+                    selectionChanged
+                  }
                   onClick={() => run("validate")}
                 >
                   推理自检
                 </button>
                 <button
                   disabled={
+                    !can("llm", "switch") ||
                     busy ||
                     !m.connected ||
                     !selectionChanged ||
@@ -384,7 +423,12 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   验证并切换候选
                 </button>
                 <button
-                  disabled={busy || !m.connected || !m.previous_name}
+                  disabled={
+                    !can("llm", "rollback") ||
+                    busy ||
+                    !m.connected ||
+                    !m.previous_name
+                  }
                   onClick={() => run("rollback")}
                 >
                   恢复上一版本
@@ -400,13 +444,20 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
               )}
               <h3 className="control-group-title">服务管理</h3>
               <div className="model-actions">
-                <button disabled={busy || dirty} onClick={() => run("check")}>
+                <button
+                  disabled={!can("llm", "check") || busy || dirty}
+                  onClick={() => run("check")}
+                >
                   <ShieldCheck size={15} />
                   检查部署条件
                 </button>
                 <button
                   disabled={
-                    busy || dirty || m.owned || !m.runtime_plan.start_supported
+                    !can("llm", "start") ||
+                    busy ||
+                    dirty ||
+                    m.owned ||
+                    !m.runtime_plan.start_supported
                   }
                   onClick={() => run("start")}
                 >
@@ -414,18 +465,21 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   启动本地服务
                 </button>
                 <button
-                  disabled={busy || !m.owned}
+                  disabled={!can("llm", "model_operation") || busy || !m.owned}
                   onClick={() => run("restart")}
                 >
                   <RefreshCw size={15} />
                   重启服务
                 </button>
-                <button disabled={busy || !m.owned} onClick={() => run("stop")}>
+                <button
+                  disabled={!can("llm", "stop") || busy || !m.owned}
+                  onClick={() => run("stop")}
+                >
                   <Square size={15} />
                   停止本地服务
                 </button>
                 <button
-                  disabled={busy || dirty}
+                  disabled={!can("llm", "connect") || busy || dirty}
                   onClick={() =>
                     void act(
                       "/model/connect",
@@ -468,7 +522,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   <select
                     aria-label="运行方案"
                     value={policy.profile}
-                    disabled={busy}
+                    disabled={!can("llm", "model_policy") || busy}
                     onChange={(e) =>
                       setPolicy({
                         ...policy,
@@ -493,7 +547,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     type="number"
                     min="0"
                     max="60"
-                    disabled={busy}
+                    disabled={!can("llm", "model_policy") || busy}
                     value={policy.keep_alive_minutes}
                     onChange={(e) =>
                       setPolicy({
@@ -511,7 +565,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     type="number"
                     min="30"
                     max="600"
-                    disabled={busy}
+                    disabled={!can("llm", "model_policy") || busy}
                     value={policy.timeout_seconds}
                     onChange={(e) =>
                       setPolicy({
@@ -525,7 +579,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                 <label className="check-label">
                   <input
                     type="checkbox"
-                    disabled={busy}
+                    disabled={!can("llm", "model_policy") || busy}
                     checked={policy.autostart}
                     onChange={(e) =>
                       setPolicy({ ...policy, autostart: e.target.checked })
@@ -536,7 +590,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                 <label className="check-label">
                   <input
                     type="checkbox"
-                    disabled={busy}
+                    disabled={!can("llm", "model_policy") || busy}
                     checked={policy.auto_restart}
                     onChange={(e) =>
                       setPolicy({ ...policy, auto_restart: e.target.checked })
@@ -545,7 +599,11 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                   服务故障后自动恢复
                 </label>
                 <button
-                  disabled={busy || JSON.stringify(policy) === savedPolicy}
+                  disabled={
+                    !can("llm", "model_policy") ||
+                    busy ||
+                    JSON.stringify(policy) === savedPolicy
+                  }
                   onClick={() =>
                     void act(
                       "/model/policy",
@@ -579,7 +637,11 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                 选择准备对象，下载官方文件，再到日常运行中保存配置、启动服务并执行推理自检。
               </p>
               <button
-                disabled={busy || !m.runtime_plan.prepare_supported}
+                disabled={
+                  !can("llm", "prepare") ||
+                  busy ||
+                  !m.runtime_plan.prepare_supported
+                }
                 onClick={() =>
                   void act(
                     "/model/prepare",
@@ -639,7 +701,7 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                     )}
                     <button
                       aria-pressed={name === asset.name}
-                      disabled={busy}
+                      disabled={!can("llm", "configure_model") || busy}
                       onClick={() => setName(asset.name)}
                     >
                       {name === asset.name ? "已选为准备对象" : "选择此模型"}
@@ -654,7 +716,10 @@ export function ModelPage({ state, act }: { state: State; act: Act }) {
                 ))}
               </div>
             </Panel>
-            <button className="primary" onClick={() => setSection("runtime")}>
+            <button
+              className="primary"
+              onClick={() => selectSection("runtime")}
+            >
               前往日常运行 · 保存与启动
             </button>
           </section>

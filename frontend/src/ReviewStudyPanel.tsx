@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { PathBoundaryNote } from "./PathAccessContext";
 import { useEffect, useState } from "react";
 import { Download, FileCheck2, Upload } from "lucide-react";
@@ -111,6 +112,7 @@ const scopes: Record<string, string> = {
 };
 
 export function ReviewStudyPanel() {
+  const { can } = useAccess();
   const [path, setPath] = useState("");
   const [ratingsPath, setRatingsPath] = useState("");
   const [reports, setReports] = useState<
@@ -247,7 +249,9 @@ export function ReviewStudyPanel() {
               onChange={(e) => setPath(e.target.value)}
               placeholder="/path/to/study.json"
               required
-              disabled={busy || dirty}
+              disabled={
+                !can("datasets_eval", "review_study_import") || busy || dirty
+              }
             />
           </label>
           <PathBoundaryNote />
@@ -258,10 +262,17 @@ export function ReviewStudyPanel() {
               value={ratingsPath}
               onChange={(e) => setRatingsPath(e.target.value)}
               placeholder="/path/to/ratings.json"
-              disabled={busy || dirty}
+              disabled={
+                !can("datasets_eval", "review_study_import") || busy || dirty
+              }
             />
           </label>
-          <button type="submit" disabled={busy || dirty}>
+          <button
+            type="submit"
+            disabled={
+              !can("datasets_eval", "review_study_import") || busy || dirty
+            }
+          >
             <Upload size={15} />
             导入复核实验
           </button>
@@ -459,6 +470,7 @@ export function ReviewStudyPanel() {
                 <label>
                   实际复核人
                   <input
+                    disabled={!can("datasets_eval", "review_ratings")}
                     aria-label="实际复核人"
                     value={reviewer}
                     maxLength={200}
@@ -470,6 +482,7 @@ export function ReviewStudyPanel() {
                 </label>
                 <label className="checkbox">
                   <input
+                    disabled={!can("datasets_eval", "review_ratings")}
                     type="checkbox"
                     checked={independent}
                     onChange={(e) => {
@@ -525,6 +538,7 @@ export function ReviewStudyPanel() {
                       <label key={d}>
                         {labels[d as Dimension]}
                         <select
+                          disabled={!can("datasets_eval", "review_ratings")}
                           aria-label={labels[d as Dimension]}
                           value={
                             rating[d as Dimension] === null
@@ -550,6 +564,7 @@ export function ReviewStudyPanel() {
                     <label>
                       评分依据
                       <textarea
+                        disabled={!can("datasets_eval", "review_ratings")}
                         aria-label="评分依据"
                         maxLength={2000}
                         value={rating.note}
@@ -562,6 +577,7 @@ export function ReviewStudyPanel() {
                 <div className="actions">
                   <button
                     disabled={
+                      !can("datasets_eval", "review_ratings") ||
                       busy ||
                       !reviewer.trim() ||
                       Object.values(ratings).some(
@@ -602,7 +618,7 @@ export function ReviewStudyPanel() {
                   </button>
                   {dirty && (
                     <button
-                      disabled={busy}
+                      disabled={!can("datasets_eval", "review_ratings") || busy}
                       onClick={() => {
                         setRatings(
                           Object.fromEntries(

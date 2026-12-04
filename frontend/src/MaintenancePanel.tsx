@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
 import { Panel } from "./components";
 import { api, downloadBackup, apiUrl } from "./api";
@@ -10,6 +11,7 @@ interface StorageInfo {
   scope: string;
 }
 export function MaintenancePanel() {
+  const { can } = useAccess();
   const [info, setInfo] = useState<StorageInfo>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,7 +89,7 @@ export function MaintenancePanel() {
       </p>
       <div className="model-actions">
         <button
-          disabled={busy}
+          disabled={!can("maintenance", "workspace_backup") || busy}
           onClick={() => {
             setBusy(true);
             setError("");
@@ -106,7 +108,7 @@ export function MaintenancePanel() {
           刷新存储概况
         </button>
         <button
-          disabled={busy}
+          disabled={!can("maintenance", "backup") || busy}
           onClick={() => {
             setBusy(true);
             setMessage("");
@@ -133,6 +135,7 @@ export function MaintenancePanel() {
         <label>
           仅归档此日期前结束的会话
           <input
+            disabled={!can("maintenance", "retention")}
             aria-label="归档截止日期"
             type="date"
             value={before}
@@ -145,6 +148,7 @@ export function MaintenancePanel() {
         <label>
           至少保留最近会话数
           <input
+            disabled={!can("maintenance", "retention")}
             aria-label="保留会话数"
             type="number"
             min="1"
@@ -157,7 +161,9 @@ export function MaintenancePanel() {
           />
         </label>
         <button
-          disabled={busy || !before || keep < 1}
+          disabled={
+            !can("maintenance", "retention") || busy || !before || keep < 1
+          }
           onClick={async () => {
             setBusy(true);
             setError("");
@@ -193,7 +199,11 @@ export function MaintenancePanel() {
               ))}
             </ul>
             <button
-              disabled={busy || !preview.sessions.length}
+              disabled={
+                !can("maintenance", "archive") ||
+                busy ||
+                !preview.sessions.length
+              }
               onClick={async () => {
                 setBusy(true);
                 setError("");
@@ -222,7 +232,7 @@ export function MaintenancePanel() {
           </div>
         )}
         <button
-          disabled={busy}
+          disabled={!can("maintenance", "compact") || busy}
           onClick={async () => {
             setBusy(true);
             setError("");

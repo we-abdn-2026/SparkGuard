@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
 import { Layers, RefreshCw, Trash2, Crosshair } from "lucide-react";
 import { Badge, Distribution, Panel, Trend } from "./components";
@@ -8,6 +9,7 @@ import type { Act } from "./MonitorPage";
 import { AlertEvidence } from "./AlertEvidence";
 
 export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
+  const { can } = useAccess();
   const [metric, setMetric] = useState("sharpness"),
     [note, setNote] = useState("");
   const [count, setCount] = useState(20),
@@ -305,6 +307,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               <label>
                 样本数量
                 <input
+                  disabled={!can("baseline", "baseline")}
                   type="number"
                   min={10}
                   max={100}
@@ -316,6 +319,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               <label>
                 基线说明
                 <textarea
+                  disabled={!can("baseline", "baseline")}
                   value={note}
                   maxLength={2000}
                   onChange={(e) => setNote(e.target.value)}
@@ -324,6 +328,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </label>
               <label className="check-label">
                 <input
+                  disabled={!can("baseline", "baseline")}
                   type="checkbox"
                   checked={confirm}
                   onChange={(e) => setConfirm(e.target.checked)}
@@ -333,7 +338,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </label>
               <button
                 className="primary full-width"
-                disabled={!confirm || !!s.replay}
+                disabled={
+                  !can("baseline", "baseline") || !confirm || !!s.replay
+                }
                 type="submit"
               >
                 <RefreshCw size={15} />
@@ -347,7 +354,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </p>
               <button
                 className="danger-button"
-                disabled={!b || !!s.replay}
+                disabled={!can("baseline", "reset") || !b || !!s.replay}
                 onClick={() =>
                   act(
                     "/baseline",

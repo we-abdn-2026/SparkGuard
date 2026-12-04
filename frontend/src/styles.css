@@ -3027,12 +3027,6 @@ input[type="range"] {
   }
 }
 
-.workspace-permissions {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
 .remote-user-list {
   display: grid;
   gap: 12px;

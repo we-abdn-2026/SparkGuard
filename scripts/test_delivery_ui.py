@@ -41,6 +41,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--screenshots', choices=['monitor', 'all', 'none'], default='monitor')
+    parser.add_argument('--browser', choices=['chrome', 'chromium', 'firefox'], default='chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     with socket.socket() as probe:
@@ -59,7 +60,8 @@ def main():
             running = start(receipt, port, Path(temporary)/'evidence.db')
             url = running['url']
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel='chrome', headless=True)
+                browser = (pw.firefox.launch(headless=True) if args.browser == 'firefox' else
+                           pw.chromium.launch(channel='chrome' if args.browser == 'chrome' else None, headless=True))
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(url+'/#settings')
@@ -91,6 +93,15 @@ def main():
                 assert not exported['truncated']
                 assert any(x['kind']=='incident_assessment' for x in exported['events'])
                 assert not any(x['kind']=='model_review' for x in exported['events'])
+                event = next(x for x in exported['events'] if x['kind'] == 'incident')
+                deep_link = f"#review?event={event['id']}&session={exported['session']}"
+                page.goto(url+'/'+deep_link)
+                expect(page.get_by_role('heading',name='人工结论',exact=True)).to_be_visible()
+                page.get_by_label('复核记录',exact=True).fill('深链接刷新保留的独立复核草稿')
+                page.reload()
+                expect(page).to_have_url(url+'/'+deep_link)
+                expect(page.get_by_label('复核记录',exact=True)).to_have_value('深链接刷新保留的独立复核草稿')
+                page.goto(url+'/#settings/guide')
                 checks.append('Guide navigation, human review without model, complete export and no invented model result')
                 page.get_by_role('tab', name='操作引导', exact=True).click()
                 page.route('**/api/workflow', lambda route: route.abort())
@@ -228,8 +239,11 @@ def main():
                         if route == 'models':
                             expect(page.get_by_role('button',name='重启服务',exact=True)).to_be_disabled()
                             expect(page.get_by_role('button',name='停止本地服务',exact=True)).to_be_disabled()
-                            for model_tab in ['日常运行','模型部署','视觉检测','维护诊断']:
+                            for model_tab, model_section in [('日常运行','runtime'),('模型部署','deployment'),('视觉检测','vision'),('维护诊断','maintenance')]:
                                 page.get_by_role('tab',name=model_tab,exact=True).click()
+                                assert page.url.endswith('#models/'+model_section)
+                                page.reload()
+                                expect(page.get_by_role('tab',name=model_tab,exact=True)).to_have_attribute('aria-selected','true')
                                 assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), (size,model_tab)
                                 page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
                                 assert_panel_text_insets(page, (size,model_tab))
@@ -245,6 +259,12 @@ def main():
                                 })''')
                                 assert not inset_errors, (size,model_tab,inset_errors)
                                 capture(page, path=str(args.output/f'models-{model_tab}-{size}.png'), full_page=True, animations='disabled')
+                            page.go_back()
+                            expect(page.get_by_role('tab',name='视觉检测',exact=True)).to_have_attribute('aria-selected','true')
+                            page.go_forward()
+                            expect(page.get_by_role('tab',name='维护诊断',exact=True)).to_have_attribute('aria-selected','true')
+                            page.goto(url+'/#models')
+                            expect(page.get_by_role('tab',name='维护诊断',exact=True)).to_have_attribute('aria-selected','true')
                             page.get_by_role('tab',name='模型部署',exact=True).click()
                             cards = page.locator('.model-asset')
                             expect(cards).to_have_count(2)
@@ -369,7 +389,7 @@ def main():
              for p in sorted(inputs) if p.is_file() and p.suffix != '.tsbuildinfo'}
     screenshots = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(args.output.glob('*.png'))}
     report = {'format': 'spark-delivery-ui-v1', 'observed': time.time(), 'platform': platform.platform(),
-              'browser': 'Chrome', 'browser_version': browser_version,
+              'browser': args.browser, 'browser_version': browser_version,
               'revision': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
               'working_tree_dirty': subprocess.run(['git','diff','--quiet'],cwd=ROOT).returncode != 0,
               'checks': checks, 'page_errors': errors, 'frontend_files': files, 'screenshots': screenshots,

@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useRef, useState } from "react";
 import { Layers, Trash2 } from "lucide-react";
 import { api } from "./api";
@@ -36,6 +37,7 @@ type Preflight = {
 };
 
 export function CompositionPanel({ state: s }: { state: State }) {
+  const { can } = useAccess();
   const [kind, setKind] = useState<Selection["kind"]>("capture");
   const [catalog, setCatalog] = useState<
     (CaptureBatchSummary | DatasetSummary)[]
@@ -197,6 +199,7 @@ export function CompositionPanel({ state: s }: { state: State }) {
               <label>
                 加入用途
                 <select
+                  disabled={!can("datasets_eval", "composition_preflight")}
                   aria-label="加入用途"
                   value={split}
                   onChange={(e) =>
@@ -209,7 +212,11 @@ export function CompositionPanel({ state: s }: { state: State }) {
               </label>
               <div className="actions">
                 <button
-                  disabled={busy || !samples.length}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !samples.length
+                  }
                   onClick={() => add(samples.filter((x) => x.split === split))}
                 >
                   加入来源的{split === "baseline" ? "参考" : "评估"}组
@@ -241,7 +248,11 @@ export function CompositionPanel({ state: s }: { state: State }) {
                           {defectLabels[sample.label.defect]}
                         </button>
                         <button
-                          disabled={busy || !!selected}
+                          disabled={
+                            !can("datasets_eval", "composition_preflight") ||
+                            busy ||
+                            !!selected
+                          }
                           onClick={() => add([sample])}
                         >
                           {selected
@@ -284,7 +295,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                 编排数据集名称
                 <input
                   maxLength={200}
-                  disabled={busy}
+                  disabled={
+                    !can("datasets_eval", "composition_publish") || busy
+                  }
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="工位 A · 参考与独立评估"
@@ -294,7 +307,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                 编排说明
                 <textarea
                   maxLength={2000}
-                  disabled={busy}
+                  disabled={
+                    !can("datasets_eval", "composition_publish") || busy
+                  }
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="采集划分依据与使用范围"
@@ -318,7 +333,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     <select
                       aria-label={`样本 ${index + 1} 用途`}
                       value={selection.split}
-                      disabled={busy}
+                      disabled={
+                        !can("datasets_eval", "composition_preflight") || busy
+                      }
                       onChange={(e) =>
                         setSelections(
                           selections.map((x, i) =>
@@ -338,7 +355,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     <button
                       className="icon-button"
                       aria-label={`移除样本 ${index + 1}`}
-                      disabled={busy}
+                      disabled={
+                        !can("datasets_eval", "composition_preflight") || busy
+                      }
                       onClick={() =>
                         setSelections(selections.filter((_, i) => i !== index))
                       }
@@ -350,13 +369,22 @@ export function CompositionPanel({ state: s }: { state: State }) {
               </div>
               <div className="actions">
                 <button
-                  disabled={busy || !selections.length}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !selections.length
+                  }
                   onClick={() => setSelections([])}
                 >
                   清空编排选择
                 </button>
                 <button
-                  disabled={busy || !name.trim() || selections.length < 11}
+                  disabled={
+                    !can("datasets_eval", "composition_preflight") ||
+                    busy ||
+                    !name.trim() ||
+                    selections.length < 11
+                  }
                   onClick={() =>
                     void perform(async () => {
                       const requestedRevision = sourceRevision.current;
@@ -388,7 +416,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                     数据检查完成 ；发布时重新校验源记录与像素。
                   </p>
                   <button
-                    disabled={busy}
+                    disabled={
+                      !can("datasets_eval", "composition_publish") || busy
+                    }
                     onClick={() =>
                       void perform(async () => {
                         const result = await api<DatasetSummary>(

@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
 import { Camera, Save, Database, RefreshCw } from "lucide-react";
 import { api } from "./api";
@@ -24,6 +25,7 @@ export function AcquisitionPanel({
   state: State;
   act: Act;
 }) {
+  const { can } = useAccess();
   const [batches, setBatches] = useState<CaptureBatchSummary[]>([]);
   const [selected, setSelected] = useState("");
   const [batch, setBatch] = useState<CaptureBatch | null>(null);
@@ -116,7 +118,11 @@ export function AcquisitionPanel({
             <div>
               <div className="actions">
                 <button
-                  disabled={!canPreview || busy}
+                  disabled={
+                    !can("acquisition", "acquisition_preview") ||
+                    !canPreview ||
+                    busy
+                  }
                   onClick={() => {
                     setError("");
                     setMessage("");
@@ -212,6 +218,7 @@ export function AcquisitionPanel({
                 <label>
                   新批次名称
                   <input
+                    disabled={!can("acquisition", "create_capture_batch")}
                     required
                     maxLength={200}
                     value={name}
@@ -222,13 +229,17 @@ export function AcquisitionPanel({
                 <label>
                   采集计划
                   <textarea
+                    disabled={!can("acquisition", "create_capture_batch")}
                     maxLength={2000}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="参考工况、评估工况、固定曝光与独立核验计划…"
                   />
                 </label>
-                <button type="submit" disabled={busy}>
+                <button
+                  type="submit"
+                  disabled={!can("acquisition", "create_capture_batch") || busy}
+                >
                   创建采集批次
                 </button>
               </form>
@@ -289,6 +300,7 @@ export function AcquisitionPanel({
                 <label>
                   留存分组
                   <select
+                    disabled={!can("acquisition", "save_capture")}
                     aria-label="留存分组"
                     value={split}
                     onChange={(e) => setSplit(e.target.value as typeof split)}
@@ -301,6 +313,7 @@ export function AcquisitionPanel({
                   <label>
                     视频来源声明
                     <select
+                      disabled={!can("acquisition", "save_capture")}
                       aria-label="视频来源声明"
                       value={videoOrigin}
                       onChange={(e) => setVideoOrigin(e.target.value)}
@@ -313,6 +326,7 @@ export function AcquisitionPanel({
                 <label>
                   当前采集条件
                   <textarea
+                    disabled={!can("acquisition", "save_capture")}
                     maxLength={200}
                     value={condition}
                     onChange={(e) => setCondition(e.target.value)}
@@ -330,6 +344,7 @@ export function AcquisitionPanel({
                 <button
                   type="submit"
                   disabled={
+                    !can("acquisition", "save_capture") ||
                     busy ||
                     !batch ||
                     !canPreview ||
@@ -426,6 +441,7 @@ export function AcquisitionPanel({
               <div className="actions">
                 <button
                   disabled={
+                    !can("acquisition", "publish_capture") ||
                     busy ||
                     (summary?.baseline_count ?? 0) < 10 ||
                     (summary?.baseline_count ?? 0) > 100 ||
@@ -475,6 +491,7 @@ function Annotation({
   busy: boolean;
   save: (values: unknown) => Promise<void>;
 }) {
+  const { can } = useAccess();
   const [split, setSplit] = useState(sample.split);
   const [defect, setDefect] = useState(sample.label.defect);
   const [cause, setCause] = useState(sample.label.cause);
@@ -493,6 +510,7 @@ function Annotation({
       <label>
         样本用途
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="样本用途"
           value={split}
           onChange={(e) => setSplit(e.target.value as typeof split)}
@@ -504,6 +522,7 @@ function Annotation({
       <label>
         独立缺陷标签
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="独立缺陷标签"
           value={defect}
           onChange={(e) => setDefect(e.target.value as typeof defect)}
@@ -518,6 +537,7 @@ function Annotation({
       <label>
         独立原因标签
         <select
+          disabled={!can("acquisition", "annotate_capture")}
           aria-label="独立原因标签"
           value={cause}
           onChange={(e) => setCause(e.target.value)}
@@ -535,13 +555,17 @@ function Annotation({
       <label>
         标注依据
         <textarea
+          disabled={!can("acquisition", "annotate_capture")}
           maxLength={2000}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder="独立测量、人工检查的方法与结果；未知请保留未标注"
         />
       </label>
-      <button type="submit" disabled={busy}>
+      <button
+        type="submit"
+        disabled={!can("acquisition", "annotate_capture") || busy}
+      >
         保存样本标注
       </button>
       <p className="muted small">

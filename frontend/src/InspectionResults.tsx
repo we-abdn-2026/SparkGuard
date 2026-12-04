@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 import { Badge } from "./components";
@@ -63,6 +64,7 @@ export function InspectionInput({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const { can } = useAccess();
   const [path, setPath] = useState("");
   const [packages, setPackages] = useState<ResultSummary[]>([]);
   const [results, setResults] = useState<InspectionResult[] | null>(null);
@@ -140,13 +142,17 @@ export function InspectionInput({
         <label>
           检测结果文件路径
           <input
+            disabled={!can("acquisition", "import_results")}
             value={path}
             required
             onChange={(e) => setPath(e.target.value)}
             placeholder="/path/to/inspection-results.json"
           />
         </label>
-        <button disabled={busy} type="submit">
+        <button
+          disabled={!can("acquisition", "import_results") || busy}
+          type="submit"
+        >
           {busy ? "正在校验结果…" : "导入检测结果"}
         </button>
       </form>

@@ -1,3 +1,4 @@
+import { useAccess } from "./AccessContext";
 import { useEffect, useState } from "react";
 import { PathInput } from "./PathInput";
 import { Database, Download, RefreshCw } from "lucide-react";
@@ -9,6 +10,7 @@ import type { Act } from "./MonitorPage";
 import { InspectionInput } from "./InspectionResults";
 
 export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
+  const { can, profile } = useAccess();
   const [path, setPath] = useState("");
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [selected, setSelected] = useState(s.replay?.dataset_id ?? "");
@@ -33,6 +35,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
   >([]);
   const [run, setRun] = useState("");
   useEffect(() => {
+    if (!can("datasets_eval", "replays")) return;
     const controller = new AbortController();
     api<{ session: string; started: number; dataset_id: string }[]>(
       "/replays",
@@ -45,7 +48,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [s.session, revision]);
+  }, [s.session, revision, profile]);
   useEffect(() => {
     const controller = new AbortController();
     api<DatasetSummary[]>("/datasets", "GET", undefined, controller.signal)
@@ -118,11 +121,14 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
               label="数据集清单路径"
               value={path}
               onChange={setPath}
-              disabled={busy}
+              disabled={!can("acquisition", "import_dataset") || busy}
               placeholder="/path/to/dataset/manifest.json"
             />
             <div className="actions">
-              <button type="submit" disabled={busy}>
+              <button
+                type="submit"
+                disabled={!can("acquisition", "import_dataset") || busy}
+              >
                 {busy ? "正在导入并校验…" : "导入数据集"}
               </button>
               <button
@@ -181,7 +187,12 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                 </div>
                 <button
                   className="primary"
-                  disabled={busy || s.running || s.model.pending}
+                  disabled={
+                    !can("datasets_eval", "replay") ||
+                    busy ||
+                    s.running ||
+                    s.model.pending
+                  }
                   onClick={() =>
                     act(
                       "/replay",
@@ -366,19 +377,34 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
               />
               <div className="actions">
                 <button
-                  disabled={s.running || s.replay.completed}
-                  onClick={() => act("/capture", { action: "sample" })}
+                  disabled={
+                    !(profile === "lab"
+                      ? can("lab_replay", "replay_step")
+                      : can("monitoring", "sample")) ||
+                    s.running ||
+                    s.replay.completed
+                  }
+                  onClick={() =>
+                    profile === "lab"
+                      ? act("/replay/step")
+                      : act("/capture", { action: "sample" })
+                  }
                 >
                   回放下一帧
                 </button>
-                <button
-                  disabled={s.replay.completed}
-                  onClick={() =>
-                    act("/capture", { action: s.running ? "pause" : "start" })
-                  }
-                >
-                  {s.running ? "暂停回放" : "连续回放"}
-                </button>
+                {profile !== "lab" && (
+                  <button
+                    disabled={
+                      !can("monitoring", s.running ? "pause" : "start") ||
+                      s.replay.completed
+                    }
+                    onClick={() =>
+                      act("/capture", { action: s.running ? "pause" : "start" })
+                    }
+                  >
+                    {s.running ? "暂停回放" : "连续回放"}
+                  </button>
+                )}
                 <a
                   className="button"
                   href={apiUrl("/api/replay/export")}

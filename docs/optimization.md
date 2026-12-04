@@ -244,6 +244,16 @@ Lab 默认端口 8502、数据库 `data/lab/lab.db`，Workstation／Edge 仍默�
 
 `tests/test_profiles.py` 覆盖三档路由／OpenAPI 物理清单、越界请求、伪造浏览器输入、三角色及账号撤销能力变化、Lab 空启动／重启、固定回放／编排／评估／研究评分留存、目录竞态与路径别名、真实受管进程及 CLI profile 冲突。新增模块与专项测试在隔离源码 ZIP 核验收集和字节。固定兼容字面量、OpenAPI、封存视觉／复核 v1 和测量执行源码未修改；此切片不包含前端页面重排、检测／复核效果或真实硬件验收。
 
+**Slice 11 已实施边界**：前端 `AccessContext` 直接消费 `/api/access` 的 profile 与动作能力矩阵，未知能力默认禁用；移除 App 整页权限 fieldset。viewer／operator 保留导航、SectionTabs、引导跳转、查询筛选、分页、趋势与图像查看，只按具体 endpoint 禁用写按钮和表单字段。operator 日常采集、基线、事件复核、手动停线／复位／确认、取景预检、批次留存／标注／发布及回放按服务授权开放；采集源／软件扰动、自动停线策略／故障场景、模型／视觉管理、导入／编排／实验评分及存储维护仍按管理能力限制。Fleet 工位 access 将服务密钥的能力与个人角色取交集，HTTP 授权规则不变。
+
+Fleet 五个顶栏分区和模型页四个子分区同步 hash，支持刷新及前进／后退；受限 Fleet hash 替换为 stations，工位路径前缀不受干扰。模型页显式子分区优先，单独 models 恢复当前工位会话选择或 runtime。复核 event／session 参数与工位草稿隔离保留；Fleet 下工位卡片可返回集中入口，本机移除切换箭头。
+
+workstation 保留原六页；edge 隐藏离线评估与编排，并停止读取不存在的回放列表；lab 默认进入 evaluation，隐藏 monitor／models，设置仅保留离线数据，实时采集、引导及模型／存储维护面板不挂载。Lab 单帧回放调用独立 replay/step，不调用 capture。此切片不删除 workstation 既有面板、不重排模型／设置职责，不包含真实检测、模型复核或硬件效果验收；后续重排仍由 Slice 12 实施。
+
+`test_delivery_ui.py` 补齐模型 hash 刷新与历史导航；`test_fleet_ui.py` 补齐五分区 hash、受限 hash 夹紧、工位模型深链接及 viewer／operator 的只读导航和预检留存操作；新增 `test_profile_ui.py` 检查真实 Edge/Lab 默认路由、能力边界、离线回放以及 1440／390px 面板布局和不存在端点请求。全部截图使用新输出目录，旧截图不代表当前实现；浏览器执行状态须以本次运行结果为准。
+
+本次验证：后端全量 **1079 passed**，前端 build 与 format:check 通过；修正 `ReviewPage.tsx` 嵌套 `<textarea>` 在已有草稿值时的无障碍名称绑定（显式声明 `aria-label`），并在本机真实无头 Chrome 158 下完整跑通 `scripts/test_workstation_ui.py`、`scripts/test_delivery_ui.py --screenshots all`、`scripts/test_fleet_ui.py` 与 `scripts/test_profile_ui.py` 四套独立输出目录浏览器回归（全部 `page_errors: []`），逐张审阅 Workstation／Edge／Lab／Fleet 在 1440px 与 390px 下的内边距、换行、对齐与细粒度禁用状态。
+
 每一个独立 Slice 合入前，必须通过对应门禁：
 
 1. **全量基线门禁（必跑）**：

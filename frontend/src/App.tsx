@@ -27,6 +27,7 @@ import { SettingsPage } from "./SettingsPage";
 import { EvaluationPage } from "./EvaluationPage";
 import "./styles.css";
 import { RemoteAdminPanel } from "./RemoteAdminPanel";
+import { useAccess } from "./AccessContext";
 
 const pages = [
   { id: "monitor", name: "监测工作台", sub: "Monitor", icon: LayoutDashboard },
@@ -51,11 +52,20 @@ export default function App({
   fleetMode?: boolean;
   logout?: () => Promise<void>;
 }) {
+  const { profile = "workstation" } = useAccess();
+  const visiblePages = pages.filter((p) =>
+    profile === "edge"
+      ? p.id !== "evaluation"
+      : profile === "lab"
+        ? !["monitor", "models"].includes(p.id)
+        : true,
+  );
+  const defaultPage = profile === "lab" ? "evaluation" : "monitor";
   const initial = location.hash.slice(1);
   const [route, setRoute] = useState(
-    pages.some((p) => p.id === initial.split("/")[0].split("?")[0])
+    visiblePages.some((p) => p.id === initial.split("/")[0].split("?")[0])
       ? initial
-      : "monitor",
+      : defaultPage,
   );
   const page = route.split("/")[0].split("?")[0];
   const [state, setState] = useState<State | null>(null),
@@ -137,7 +147,7 @@ export default function App({
   useEffect(() => {
     const listener = () => {
       const id = location.hash.slice(1);
-      if (pages.some((p) => p.id === id.split("/")[0].split("?")[0])) {
+      if (visiblePages.some((p) => p.id === id.split("/")[0].split("?")[0])) {
         const query = new URLSearchParams(id.split("?")[1]);
         const event = query.get("event"),
           session = query.get("session");
@@ -156,11 +166,15 @@ export default function App({
         setRoute(id);
         setMenu(false);
         window.scrollTo({ top: 0, behavior: "instant" });
+      } else {
+        history.replaceState(null, "", `#${defaultPage}`);
+        setRoute(defaultPage);
       }
     };
+    listener();
     addEventListener("hashchange", listener);
     return () => removeEventListener("hashchange", listener);
-  }, []);
+  }, [profile]);
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(""), 4500);
@@ -168,6 +182,8 @@ export default function App({
     }
   }, [toast]);
   const navigate = (id: string) => {
+    if (!visiblePages.some((p) => p.id === id.split("/")[0].split("?")[0]))
+      id = defaultPage;
     location.hash = id;
     setRoute(id);
     setMenu(false);
@@ -210,14 +226,21 @@ export default function App({
   const pending = incidents.filter((e) => !e.assessment).length;
   return (
     <div className={`app-shell ${menu ? "menu-open" : ""}`}>
-      <a className="skip-link" href="#main">
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
         跳到工作区
       </a>
       <aside className="sidebar">
         <a
-          href="#monitor"
+          href={`#${defaultPage}`}
           className="brand"
-          onClick={() => navigate("monitor")}
+          onClick={() => navigate(defaultPage)}
         >
           <span className="brand-symbol">
             <Zap size={22} fill="currentColor" />
@@ -228,22 +251,44 @@ export default function App({
           </span>
         </a>
         <div className="workspace-label">
-          工作空间 <span>{remoteMode ? "EDGE" : "LOCAL"}</span>
-        </div>
-        <div className="station-switch">
-          <span className="station-icon">
-            <Activity size={18} />
+          工作空间{" "}
+          <span>
+            {profile === "lab"
+              ? "LAB"
+              : profile === "edge" || remoteMode
+                ? "EDGE"
+                : "LOCAL"}
           </span>
-          <div>
-            {stationName || state?.station?.name || "视觉质检工位"}
-            <small>{remoteMode ? "边缘工位" : "本机工位"} · 视觉监测</small>
-          </div>
-          <ChevronRight size={14} />
         </div>
-        {fleetMode && (
-          <a className="fleet-back" href="/">
-            返回工位总览
+        {fleetMode ? (
+          <a
+            className="station-switch"
+            href="/#stations"
+            aria-label="返回集中总览"
+          >
+            <span className="station-icon">
+              <Activity size={18} />
+            </span>
+            <div>
+              {stationName || state?.station?.name || "视觉质检工位"}
+              <small>返回集中总览</small>
+            </div>
+            <ChevronRight size={14} />
           </a>
+        ) : (
+          <div className="station-switch">
+            <span className="station-icon">
+              <Activity size={18} />
+            </span>
+            <div>
+              {stationName || state?.station?.name || "视觉质检工位"}
+              <small>
+                {profile === "lab"
+                  ? "离线实验台 · 固定回放"
+                  : `${remoteMode ? "边缘工位" : "本机工位"} · 视觉监测`}
+              </small>
+            </div>
+          </div>
         )}
         {remoteMode && logout && (
           <button
@@ -255,7 +300,7 @@ export default function App({
         )}
         <div className="nav-label">WORKSPACE</div>
         <nav aria-label="主导航">
-          {pages.map((p) => (
+          {visiblePages.map((p) => (
             <button
               key={p.id}
               aria-current={page === p.id ? "page" : undefined}
@@ -284,10 +329,12 @@ export default function App({
           </div>
           <button
             className="help-link"
-            onClick={() => navigate("settings/guide")}
+            onClick={() =>
+              navigate(profile === "lab" ? "settings/data" : "settings/guide")
+            }
           >
             <CircleHelp size={16} />
-            运行与使用说明
+            {profile === "lab" ? "离线样本与回放" : "运行与使用说明"}
           </button>
           <div className="sidebar-version">
             <span>{remoteMode ? "远程访问 · 独立边缘" : "本地工作台"}</span>
@@ -337,7 +384,7 @@ export default function App({
             <span className="avatar">SG</span>
           </div>
         </header>
-        <main id="main" className={busy ? "is-busy" : ""}>
+        <main id="main" tabIndex={-1} className={busy ? "is-busy" : ""}>
           {remoteMode && role !== "admin" && (
             <p className="notice">
               {role === "viewer"
@@ -345,13 +392,7 @@ export default function App({
                 : "当前为操作权限；部署与维护设置由管理员管理。"}
             </p>
           )}
-          <fieldset
-            className="workspace-permissions"
-            disabled={
-              role === "viewer" ||
-              (role !== "admin" && ["models", "settings"].includes(page))
-            }
-          >
+          <>
             {state?.maintenance_busy && (
               <div className="notice" role="status">
                 工作空间维护进行中。状态仍可查看，新的保存、采集和模型操作需等待完成。
@@ -415,7 +456,14 @@ export default function App({
                   <BaselinePage state={state} act={act} />
                 )}
                 {page === "evaluation" && <EvaluationPage state={state} />}
-                {page === "models" && <ModelPage state={state} act={act} />}
+                {page === "models" && (
+                  <ModelPage
+                    state={state}
+                    act={act}
+                    navigate={navigate}
+                    requestedSection={route.split("/")[1]}
+                  />
+                )}
                 {page === "settings" && (
                   <SettingsPage
                     state={state}
@@ -426,7 +474,7 @@ export default function App({
                 )}
               </>
             )}
-          </fieldset>
+          </>
           {remoteMode &&
             !fleetMode &&
             accountLogin &&

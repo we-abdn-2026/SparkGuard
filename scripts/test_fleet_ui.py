@@ -14,6 +14,8 @@ import platform
 import httpx
 from playwright.sync_api import sync_playwright, expect
 
+from test_delivery_ui import assert_panel_text_insets
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -26,6 +28,7 @@ def port():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--browser', choices=['chrome', 'chromium', 'firefox'], default='chrome')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     processes = []
@@ -80,7 +83,8 @@ def main():
             (imports/filename).write_bytes(b'Path browser fixture; never opened as video')
             (imports/'outside-link').symlink_to(root, target_is_directory=True)
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(channel='chrome', headless=True)
+                browser = (pw.firefox.launch(headless=True) if args.browser == 'firefox' else
+                           pw.chromium.launch(channel='chrome' if args.browser == 'chrome' else None, headless=True))
                 page = browser.new_page(viewport={'width':1440,'height':1000})
                 page.on('pageerror',lambda error:errors.append(str(error)))
                 url=urls['gateway']
@@ -158,6 +162,19 @@ def main():
                 page.get_by_label('允许集中入口访问',exact=True).check()
                 page.get_by_role('button',name='保存工位',exact=True).click()
                 expect(page.get_by_text('边缘已连接',exact=True)).to_have_count(2)
+                for fleet_hash, fleet_title in [('inbox','集中异常与待办'),('accounts','账号与操作记录'),('models','集中模型维护'),('guide','部署与操作引导'),('stations','工位总览')]:
+                    page.goto(url+'/#'+fleet_hash)
+                    expect(page.get_by_role('heading',name=fleet_title,exact=True,level=1)).to_be_visible()
+                    page.reload()
+                    expect(page.get_by_role('heading',name=fleet_title,exact=True,level=1)).to_be_visible()
+                page.get_by_role('button',name='部署与操作引导',exact=True).click()
+                page.get_by_role('button',name='集中异常与待办',exact=True).click()
+                page.go_back()
+                expect(page.get_by_role('heading',name='部署与操作引导',exact=True,level=1)).to_be_visible()
+                page.go_forward()
+                expect(page.get_by_role('heading',name='集中异常与待办',exact=True,level=1)).to_be_visible()
+                page.goto(url+'/#stations')
+                checks.append('All five Fleet hashes survive refresh; browser back/forward restores top-level tabs')
                 checks.append('Persistent station editing, preflight, search and disable/re-enable; disabled routes reject actions without stopping edge')
                 page.set_viewport_size({'width':1440,'height':1000})
                 page.get_by_role('link',name='进入工位',exact=True).first.click()
@@ -174,6 +191,12 @@ def main():
                 page.get_by_label('新批次名称',exact=True).fill('工位 A 独立草稿')
                 page.goto(url+'/stations/b/#settings/capture')
                 expect(page.get_by_label('新批次名称',exact=True)).to_have_value('')
+                for section,title in [('runtime','日常运行'),('deployment','模型部署'),('vision','视觉检测'),('maintenance','维护诊断')]:
+                    page.goto(url+'/stations/a/#models/'+section)
+                    page.reload()
+                    expect(page.get_by_role('tab',name=title,exact=True)).to_have_attribute('aria-selected','true')
+                    assert '/stations/a/#models/'+section in page.url
+                expect(page.get_by_role('link',name='返回集中总览',exact=True)).to_have_attribute('href','/#stations')
                 page.goto(url+'/stations/a/#monitor')
                 expect(page.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
                 line = page.locator('section').filter(has=page.get_by_role('heading',name='模拟产线控制',exact=True))
@@ -307,11 +330,40 @@ def main():
                 assert page.request.post(url+'/stations/b/api/capture',data={'action':'sample'}).status==403
                 assert page.request.get(url+'/stations/b/api/local/paths').status==403
                 page.goto(url+'/stations/b/#monitor')
+                page.set_viewport_size({'width':1440,'height':1000})
                 expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_disabled()
+                page.get_by_label('趋势显示窗口',exact=True).select_option('30')
+                expect(page.get_by_role('button',name='开始监测',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='测试模拟停线',exact=True)).to_be_disabled()
+                page.get_by_role('button',name='放大当前画面',exact=True).click()
+                expect(page.get_by_role('dialog')).to_be_visible()
+                page.keyboard.press('Escape')
+                page.get_by_role('button',name='事件复核',exact=True).click()
+                expect(page.get_by_label('搜索事件',exact=True)).to_be_enabled()
+                page.get_by_label('搜索事件',exact=True).fill('只读筛选')
+                page.get_by_label('搜索事件',exact=True).fill('')
+                page.goto(url+'/stations/b/#monitor')
                 for width,label in ((1440,'desktop'),(390,'mobile')):
                     page.set_viewport_size({'width':width,'height':1000})
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     capture(page,path=str(args.output/f'viewer-{label}.png'),full_page=True)
+                for restricted in ('models','accounts'):
+                    page.goto(url+'/#'+restricted)
+                    expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
+                    expect(page).to_have_url(url+'/#stations')
+                page.goto(url+'/stations/b/#models/runtime')
+                for title in ('模型部署','视觉检测','维护诊断','日常运行'):
+                    page.get_by_role('tab',name=title,exact=True).click()
+                    expect(page.get_by_role('tab',name=title,exact=True)).to_have_attribute('aria-selected','true')
+                expect(page.get_by_label('模型名称',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='核验连接',exact=True)).to_be_disabled()
+                page.goto(url+'/stations/b/#settings/guide')
+                page.get_by_role('button',name='前往准备数据与取景',exact=True).click()
+                expect(page.get_by_role('tab',name='采集准备',exact=True)).to_have_attribute('aria-selected','true')
+                expect(page.get_by_role('button',name='采集预览帧',exact=True)).to_be_disabled()
+                expect(page.get_by_label('新批次名称',exact=True)).to_be_disabled()
+                page.get_by_role('tab',name='样本与回放',exact=True).click()
+                expect(page.get_by_label('已导入数据集',exact=True)).to_be_enabled()
                 page.goto(url+'/stations/b/#settings/data')
                 expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
@@ -328,6 +380,35 @@ def main():
                 page.get_by_role('button',name='登录工作空间',exact=True).click()
                 expect(page.get_by_role('heading',name='工位总览',exact=True)).to_be_visible()
                 assert page.request.get(url+'/stations/b/api/local/paths').status==403
+                page.goto(url+'/stations/b/#monitor')
+                expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_enabled()
+                expect(page.get_by_role('button',name='测试模拟停线',exact=True)).to_be_enabled()
+                page.goto(url+'/stations/b/#settings/guide')
+                page.get_by_role('button',name='前往准备数据与取景',exact=True).click()
+                expect(page.get_by_role('button',name='采集预览帧',exact=True)).to_be_enabled()
+                expect(page.get_by_label('采集源',exact=True)).to_be_disabled()
+                page.get_by_label('新批次名称',exact=True).fill('操作员预检留存')
+                page.get_by_role('button',name='创建采集批次',exact=True).click()
+                page.get_by_role('button',name='采集预览帧',exact=True).click()
+                page.get_by_role('button',name='留存预览样本',exact=True).click()
+                expect(page.get_by_label('已留存样本',exact=True)).to_be_visible()
+                page.get_by_label('标注依据',exact=True).fill('合成权限回归，不表示真实工位验收')
+                page.get_by_role('button',name='保存样本标注',exact=True).click()
+                expect(page.get_by_role('status').filter(has_text='独立核验标注已保存')).to_be_visible()
+                for width,label in ((1440,'desktop'),(390,'mobile')):
+                    page.set_viewport_size({'width':width,'height':1000})
+                    assert not page.evaluate('document.documentElement.scrollWidth > innerWidth')
+                    assert_panel_text_insets(page, ('operator capture',label))
+                    capture(page,path=str(args.output/f'operator-capture-{label}.png'),full_page=True)
+                page.goto(url+'/stations/b/#models/runtime')
+                for title in ('模型部署','视觉检测','维护诊断','日常运行'):
+                    page.get_by_role('tab',name=title,exact=True).click()
+                expect(page.get_by_label('模型名称',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='核验连接',exact=True)).to_be_disabled()
+                page.goto(url+'/stations/b/#settings/maintenance')
+                expect(page.get_by_role('button',name='下载工作空间备份',exact=True)).to_be_disabled()
+                expect(page.get_by_role('button',name='刷新存储概况',exact=True)).to_be_enabled()
+                checks.append('Viewer/operator can navigate all sections; model and maintenance writes denied; operator guide, preview, batch creation, pixel retention and annotation work')
                 page.goto(url+'/stations/b/#settings/data')
                 expect(page.get_by_label('数据集清单路径',exact=True)).to_be_disabled()
                 expect(page.get_by_role('button',name='浏览受管文件',exact=True).first).to_be_disabled()
@@ -353,12 +434,12 @@ def main():
         assert all(hashlib.sha256((ROOT/name).read_bytes()).hexdigest()==value for name,value in source_files.items()), 'Frontend changed during capture'
         (args.output/'report.json').write_text(json.dumps({
             'format':'spark-fleet-ui-v1','observed':time.time(),'platform':platform.platform(),
-            'browser':'Chrome','browser_version':browser_version,
+            'browser':args.browser,'browser_version':browser_version,
             'revision':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),
             'working_tree_dirty':subprocess.run(['git','diff','--quiet'],cwd=ROOT).returncode!=0,
             'frontend_files':source_files,
             'screenshots':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(args.output.glob('*.png'))},
-            'scope':'Two temporary synthetic edge processes, real HTTP and Chrome; no model or camera',
+            'scope':'Two temporary synthetic edge processes, real HTTP and browser; no model or camera',
             'checks':checks,'page_errors':errors},ensure_ascii=False,indent=2))
 
 
