@@ -106,7 +106,7 @@ def test_v2_to_v3_migration_preserves_events_tolerates_opaque_corrupt_and_rolls_
     store = stores[0]
 
     with store.connect() as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (3,)
+        assert db.execute('PRAGMA user_version').fetchone() == (sqlite_store.SCHEMA_VERSION,)
         assert db.execute('SELECT * FROM events ORDER BY id').fetchall() == before_events
         indexes = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         assert set(PROJECTION_INDEXES) <= indexes
@@ -158,7 +158,7 @@ def test_production_and_lab_databases_both_initialize_v3_projections(tmp_path):
         assert prod_store.path != lab_store.path
         for current in (prod_store, lab_store):
             with current.connect() as db:
-                assert db.execute('PRAGMA user_version').fetchone() == (3,)
+                assert db.execute('PRAGMA user_version').fetchone() == (sqlite_store.SCHEMA_VERSION,)
                 tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 assert set(PROJECTION_TABLE_COLUMNS) <= tables
 

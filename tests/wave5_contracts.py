@@ -8,6 +8,12 @@ and asserting both the historical projection and the additive delta match 100%.
 
 WAVE5_ADDITIVE_ROUTES = (
     ("POST", "/api/sessions/{session}/incidents/{event_id}/hard-case"),
+    ("GET", "/api/regimes"),
+    ("POST", "/api/regimes"),
+    ("GET", "/api/regimes/{regime_id}"),
+    ("POST", "/api/regimes/{regime_id}/versions"),
+    ("POST", "/api/regimes/{regime_id}/activate"),
+    ("GET", "/api/regime-suggestions"),
 )
 
 WAVE5_LAB_ADDITIVE_ROUTES: tuple[tuple[str, str], ...] = ()
@@ -15,6 +21,12 @@ WAVE5_LAB_ADDITIVE_ROUTES: tuple[tuple[str, str], ...] = ()
 # (method, concrete_path, viewer_allowed, operator_allowed, admin_allowed)
 WAVE5_ADDITIVE_AUTHORIZATION = (
     ("POST", "/api/sessions/current/incidents/17/hard-case", False, True, True),
+    ("GET", "/api/regimes", True, True, True),
+    ("POST", "/api/regimes", False, False, True),
+    ("GET", "/api/regimes/00000000-0000-0000-0000-000000000001", True, True, True),
+    ("POST", "/api/regimes/00000000-0000-0000-0000-000000000001/versions", False, False, True),
+    ("POST", "/api/regimes/00000000-0000-0000-0000-000000000001/activate", False, True, True),
+    ("GET", "/api/regime-suggestions", True, True, True),
 )
 
 WAVE5_OPTIONAL_REQUEST_FIELDS = {
@@ -27,15 +39,29 @@ WAVE5_OPTIONAL_REQUEST_FIELDS = {
 }
 
 WAVE5_COMPONENT_SCHEMAS = (
+    "ActivateRegimeCommand",
+    "CreateRegimeCommand",
+    "CreateRegimeVersionCommand",
+    "CurrentBaselineSource",
     "DispositionAction",
+    "ExpectedObservationContext",
     "HardCaseEnrollCommand",
+    "PublishedDatasetSource",
     "RecoveryEvidenceRef",
     "RecoveryObservation",
+    "RegimeMetadata",
 )
 
 WAVE5_ROUTER_PATHS = {
     "hard_cases": frozenset({
         "/api/sessions/{session}/incidents/{event_id}/hard-case",
+    }),
+    "regimes": frozenset({
+        "/api/regimes",
+        "/api/regimes/{regime_id}",
+        "/api/regimes/{regime_id}/versions",
+        "/api/regimes/{regime_id}/activate",
+        "/api/regime-suggestions",
     }),
 }
 

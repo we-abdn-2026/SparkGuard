@@ -509,6 +509,7 @@ main {
 .panel > .model-status,
 .panel > .saved-assessment,
 .panel > .hard-case-bar,
+.panel > .regime-suggestions,
 .panel > .model-empty,
 .panel > ul,
 .panel > h3 {
@@ -3167,9 +3168,62 @@ input[type="range"] {
 .notice.warn {
   border-color: var(--yellow);
 }
+.regime-suggestions {
+  display: grid;
+  gap: 8px;
+}
+.suggestion-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+}
+.suggestion-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.regime-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  font-size: 11px;
+}
+.regime-strip-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.regime-strip-controls select,
+.regime-strip-controls input {
+  width: auto;
+  min-width: 150px;
+  margin-top: 0;
+  padding: 7px 10px;
+  font-size: 11px;
+}
 @media (max-width: 740px) {
   .field-grid.two-col {
     grid-template-columns: 1fr;
+  }
+  .regime-strip-controls {
+    width: 100%;
+  }
+  .regime-strip-controls select,
+  .regime-strip-controls input,
+  .regime-strip-controls button {
+    width: 100%;
   }
 }
 @media (max-width: 600px) {

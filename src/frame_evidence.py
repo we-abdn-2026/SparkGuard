@@ -109,6 +109,14 @@ def commit_baseline(monitor: "Monitor", prepared: "PreparedBaseline") -> None:
     """Persist episode supersession and new baseline together before publishing live state."""
     attempt = prepared.attempt
     baseline = prepared.baseline
+    encoded_reference_pngs: list[bytes] | None = None
+    if prepared.records is not None and "replay" not in baseline:
+        encoded_reference_pngs = []
+        for image in prepared.images:
+            raw = encode_png_bytes(image)
+            if raw is None:
+                raise RuntimeError("Unable to encode baseline reference image")
+            encoded_reference_pngs.append(raw)
     try:
         monitor.store.append_many(
             monitor.session,
@@ -124,6 +132,15 @@ def commit_baseline(monitor: "Monitor", prepared: "PreparedBaseline") -> None:
     monitor.baseline_frame = prepared.images[0]
     monitor.last_frame = prepared.images[-1]
     monitor.baseline = baseline
+    if encoded_reference_pngs is not None and prepared.records is not None:
+        monitor.calibrated_reference = {
+            "generation": monitor.baseline_generation,
+            "png_bytes": encoded_reference_pngs,
+            "records": list(prepared.records),
+            "source": monitor.source,
+            "inspection_source": deepcopy(monitor.inspection_source),
+            "baseline": deepcopy(baseline),
+        }
     monitor.baseline_attempt = {
         **attempt,
         "status": "passed",

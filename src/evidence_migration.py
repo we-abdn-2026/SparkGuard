@@ -126,6 +126,9 @@ def _verify_migration_equivalence(
         ('model_tasks', 'id'),
         ('line_control', 'id'),
         ('line_commands', 'rowid'),
+        ('regimes', 'id'),
+        ('regime_versions', 'version_id'),
+        ('workstation_preferences', 'key'),
     ):
         if _raw_table_rows(reference_db, table, order_col) != _raw_table_rows(migrated_db, table, order_col):
             raise RuntimeError(f'迁移发布前校验失败：{table} 原始记录不一致')

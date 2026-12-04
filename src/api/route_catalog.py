@@ -15,6 +15,7 @@ from src.api.routers import (
     llm,
     maintenance,
     monitoring,
+    regimes,
     review,
     vision,
 )
@@ -30,6 +31,7 @@ DOMAIN_ROUTERS = (
     datasets_eval,
     review,
     hard_cases,
+    regimes,
     lab_replay,
 )
 

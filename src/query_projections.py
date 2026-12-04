@@ -27,6 +27,8 @@ KNOWN_EVENT_KINDS = frozenset({
     'line_control_restart',
     'line_control_policy',
     'line_simulation',
+    'line_control_context_reset',
+    'regime_activated',
 })
 
 DRIFT_SEARCH_LABELS = {

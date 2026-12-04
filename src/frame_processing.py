@@ -36,6 +36,7 @@ class PreparedBaseline:
     images: list[np.ndarray]
     baseline: dict[str, Any]
     attempt: dict[str, Any]
+    records: list[DetectionRecord] | None = None
 
 
 @dataclass
@@ -135,6 +136,7 @@ def prepare_baseline(
         images=images,
         baseline=baseline,
         attempt=attempt,
+        records=list(records),
     )
 
 

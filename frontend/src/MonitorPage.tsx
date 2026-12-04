@@ -13,7 +13,13 @@ import {
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
 import { InspectionEvidence } from "./InspectionResults";
-import type { Bundle, Frame, Incident, State } from "./types";
+import type {
+  Bundle,
+  Frame,
+  Incident,
+  RegimeListResponse,
+  State,
+} from "./types";
 import { driftLabels, metricDetails, metrics, scenarios, stamp } from "./types";
 
 import { AlertEvidence } from "./AlertEvidence";
@@ -46,7 +52,11 @@ export function MonitorPage({
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
-  const scope = `${s.session}:${s.baseline_generation}`;
+  const contextEpoch = s.context?.context_epoch ?? 0;
+  const scope = `${s.session}:${s.baseline_generation}:${contextEpoch}`;
+  const [regimeList, setRegimeList] = useState<RegimeListResponse | null>(null);
+  const [candidateKey, setCandidateKey] = useState("");
+  const [switchNote, setSwitchNote] = useState("");
   const [selection, setSelection] = useState<{
     scope: string;
     frame: Frame;
@@ -90,7 +100,28 @@ export function MonitorPage({
   useEffect(() => {
     setSelection(null);
     setEventId(null);
-  }, [s.session, s.baseline_generation]);
+  }, [s.session, s.baseline_generation, contextEpoch]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<RegimeListResponse>("/regimes", "GET", undefined, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setRegimeList(res);
+        const activatable = res.items.filter(
+          (i) => i.latest_version?.activatable,
+        );
+        if (!candidateKey && activatable.length > 0) {
+          const first = activatable[0];
+          setCandidateKey(
+            `${first.regime_id}:${first.latest_version!.version_id}`,
+          );
+        }
+      })
+      .catch(() => {
+        /* optional on edge read failures */
+      });
+    return () => controller.abort();
+  }, [s.session, s.baseline_generation, contextEpoch]);
   useEffect(() => {
     setLinks((previous) =>
       previous.key === frameKey ? previous : { key: frameKey, items: [] },
@@ -231,7 +262,7 @@ export function MonitorPage({
         <span>
           <Layers size={14} />
           {ready
-            ? `基线 B${s.baseline_generation} · ${s.baseline?.sample_count} 个样本`
+            ? `基线 B${s.baseline_generation} · ${s.baseline?.sample_count} 个样本${s.context?.active_regime ? ` · 工况 ${s.context.active_regime.recipe_code} (${s.context.active_regime.version_id.slice(0, 8)})` : ""}`
             : "尚未建立基线"}
         </span>
         <span className="source-tail">
@@ -259,6 +290,86 @@ export function MonitorPage({
           <button onClick={() => selectFrame(null)}>返回当前采样</button>
         ) : null}
       </div>
+      {regimeList &&
+        regimeList.items.some((i) => i.latest_version) &&
+        !s.replay && (
+          <div className="regime-strip">
+            <span>
+              当前工况：
+              <strong>
+                {s.context?.active_regime
+                  ? `${s.context.active_regime.recipe_code} · ${s.context.active_regime.name}（${s.context.active_regime.version_id.slice(0, 8)}）`
+                  : "未激活固定工况"}
+              </strong>
+            </span>
+            <div className="regime-strip-controls">
+              <select
+                aria-label="候选工况版本"
+                disabled={!can("regimes", "activate_regime") || s.running}
+                value={candidateKey}
+                onChange={(e) => setCandidateKey(e.target.value)}
+              >
+                {regimeList.items
+                  .filter((item) => item.latest_version)
+                  .map((item) => {
+                    const ver = item.latest_version!;
+                    return (
+                      <option
+                        key={ver.version_id}
+                        value={`${item.regime_id}:${ver.version_id}`}
+                        disabled={!ver.activatable}
+                      >
+                        {ver.recipe_code} · {ver.name}（
+                        {ver.version_id.slice(0, 8)}
+                        {ver.activatable ? "" : " · 不可用"}）
+                      </option>
+                    );
+                  })}
+              </select>
+              <input
+                aria-label="工况切换说明"
+                disabled={!can("regimes", "activate_regime") || s.running}
+                maxLength={200}
+                value={switchNote}
+                onChange={(e) => setSwitchNote(e.target.value)}
+                placeholder="换线说明（必填）"
+              />
+              <button
+                type="button"
+                disabled={
+                  !can("regimes", "activate_regime") ||
+                  s.running ||
+                  !candidateKey ||
+                  !switchNote.trim() ||
+                  !s.context
+                }
+                onClick={async () => {
+                  if (!candidateKey || !s.context) return;
+                  const [regId, verId] = candidateKey.split(":");
+                  if (
+                    await act(
+                      `/regimes/${regId}/activate`,
+                      {
+                        version_id: verId,
+                        expected_context: {
+                          session: s.context.session,
+                          baseline_generation: s.context.baseline_generation,
+                          context_epoch: s.context.context_epoch,
+                        },
+                        note: switchNote.trim(),
+                      },
+                      "已切换生产工况，监测保持暂停。",
+                    )
+                  ) {
+                    setSwitchNote("");
+                  }
+                }}
+              >
+                切换工况
+              </button>
+            </div>
+          </div>
+        )}
       <div className="metrics-grid">
         {Object.entries(metrics).map(([key, label]) => (
           <Metric

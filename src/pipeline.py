@@ -88,6 +88,9 @@ class Monitor:
         self.simulator = None
         self.simulator_key = None
         self.baseline_generation = 0
+        self.context_epoch = 0
+        self.active_regime: dict[str, Any] | None = None
+        self.calibrated_reference: dict[str, Any] | None = None
         self.pending_generation = 0
         self.pending_incident_id: int | None = None
         self.previous_frame: np.ndarray | None = None
@@ -146,6 +149,9 @@ class Monitor:
 
     def _clear_baseline(self) -> None:
         self.baseline_generation += 1
+        self.context_epoch += 1
+        self.active_regime = None
+        self.calibrated_reference = None
         self.baseline = None
         self.baseline_frame = None
         self.last_frame = None

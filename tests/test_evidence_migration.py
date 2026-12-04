@@ -168,7 +168,9 @@ def test_cli_migrates_legacy_and_uncheckpointed_wal_preserving_source_bytes_and_
 
     # Verify destination raw tables: running task, pending line_control, opaque payload, and externalized refs.
     with closing(sqlite3.connect(dest_db)) as db:
-        assert db.execute('PRAGMA user_version').fetchone() == (3,)
+        from src.sqlite_store import SCHEMA_VERSION
+
+        assert db.execute('PRAGMA user_version').fetchone() == (SCHEMA_VERSION,)
         assert db.execute('SELECT id, record FROM model_tasks').fetchall() == [
             ('running-task', '{"id":"running-task","status":"running","stage":"downloading"}')
         ]

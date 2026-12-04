@@ -7,10 +7,16 @@ export interface InspectionProducer {
   decision_threshold?: number | null;
 }
 export interface InspectionSource {
-  kind: "reference_residual_demo" | "external_results" | "local_visual";
+  kind:
+    | "reference_residual_demo"
+    | "external_results"
+    | "local_visual"
+    | "external_live_stream";
+  contract?: string;
   provenance: "upstream" | "synthetic_fixture";
   result_id?: string;
   model_id?: string;
+  stream_id?: string;
   producer?: InspectionProducer;
 }
 export interface InspectionResult {
@@ -144,7 +150,108 @@ export interface ModelPolicy {
   autostart: boolean;
   auto_restart: boolean;
 }
+export interface ActiveRegime {
+  regime_id: string;
+  version_id: string;
+  recipe_code: string;
+  name: string;
+  activated_at: number;
+  activated_by: string;
+}
+export interface ObservationContext {
+  session: string;
+  baseline_generation: number;
+  context_epoch: number;
+  regime_version_id: string | null;
+  active_regime: ActiveRegime | null;
+  can_save_current_baseline: boolean;
+}
+export interface RegimeVersion {
+  version_id: string;
+  regime_id: string;
+  created: number;
+  recipe_code: string;
+  name: string;
+  description: string;
+  reference_count: number;
+  manifest_sha256: string;
+  bundle_sha256: string;
+  inspection_source: InspectionSource;
+  visual_binding: {
+    model_id: string;
+    name?: string;
+    method: string;
+    mode: string;
+    decision_threshold?: number | null;
+  } | null;
+  visual_binding_status: {
+    bound: boolean;
+    status:
+      | "not_required"
+      | "ready"
+      | "asset_missing"
+      | "binding_mismatch"
+      | "unavailable";
+    model_id: string | null;
+    detail: string;
+  };
+  baseline_image_quality: Quality;
+  source_provenance: Record<string, unknown>;
+  asset_status: "ready" | "assets_missing" | "corrupted";
+  asset_detail: string;
+  activatable: boolean;
+}
+export interface RegimeSummary {
+  regime_id: string;
+  created: number;
+  created_by: string;
+  version_count: number;
+  latest_version: RegimeVersion | null;
+}
+export interface RegimeListResponse {
+  items: RegimeSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+  active_regime: ActiveRegime | null;
+  recent_selection: {
+    regime_id: string;
+    version_id: string;
+    recipe_code?: string;
+    name?: string;
+    selected_at?: number;
+  } | null;
+  current_context: ObservationContext;
+}
+export interface RegimeDetailResponse {
+  regime_id: string;
+  created: number;
+  created_by: string;
+  version_count: number;
+  versions: RegimeVersion[];
+  active_regime: ActiveRegime | null;
+  recent_selection: RegimeListResponse["recent_selection"];
+  current_context: ObservationContext;
+}
+export interface RegimeSuggestion {
+  regime_id: string;
+  version_id: string;
+  recipe_code: string;
+  name: string;
+  distance: number;
+  metrics_used: string[];
+  reference_count: number;
+  is_active: boolean;
+}
+export interface RegimeSuggestionsResponse {
+  status: "ok" | "insufficient_data";
+  reason: string;
+  evaluated_count: number;
+  suggestions: RegimeSuggestion[];
+  scope?: string;
+}
 export interface State {
+  context?: ObservationContext;
   capabilities?: import("./AccessContext").Access["capabilities"];
   line_control?: {
     adapter: "simulator";
@@ -632,6 +739,7 @@ export const closureLabels: Record<string, string> = {
   baseline_reset: "基线已清空，原周期终止",
   source_changed: "采集源已切换，原周期终止",
   replay_replaced: "回放会话已切换，原周期终止",
+  regime_changed: "工况已切换，原周期终止",
 };
 export interface Session {
   session: string;

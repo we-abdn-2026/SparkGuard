@@ -259,6 +259,7 @@ export function SettingsPage({
                           reference_residual_demo: "参考残差演示代理",
                           external_results: "外部质检结果",
                           local_visual: "本地视觉模型",
+                          external_live_stream: "外部实时检测流",
                         }[s.inspection_source.kind]
                       }
                     </dd>

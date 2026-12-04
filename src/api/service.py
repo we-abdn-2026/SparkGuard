@@ -26,6 +26,7 @@ from src.llm.management import ModelManager
 from src.llm.policy import DEFAULT_POLICY
 from src.inspection.catalog import VisionCatalog
 from src.line_control import LineControl
+from src.regimes import RegimeStore
 
 from src.api.history import HistoryQueries, capture_history
 
@@ -65,11 +66,13 @@ class Workstation:
         self.vision_frame = None
         self.vision_loading = False
         self.replay_loading = False
+        self.regime_loading = False
         self._transition_id: str | None = None
         self._transition_kind: str | None = None
         self._state_epoch = 0
         self.vision_management_error = ''
         self.vision_catalog = VisionCatalog(self.monitor.store.path) if self.profile != 'lab' else None
+        self.regimes = RegimeStore(self.monitor.store.path) if self.profile != 'lab' else None
         if self.profile != 'lab':
             self.monitor.open_source("synthetic")
             self.monitor.calibrate()
@@ -137,7 +140,8 @@ class Workstation:
         with model_guard:
             with self.lock:
                 if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                        self.replay_loading or self.vision_frame is not None or self.preview_saving > 0 or
+                        self.replay_loading or self.regime_loading or self.vision_frame is not None or
+                        self.is_stream_frame_pending() or self.preview_saving > 0 or
                         self.monitor.pending is not None or
                         (self.models is not None and self.models.operation is not None) or
                         (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
@@ -258,14 +262,40 @@ class Workstation:
             self.monitor.alerts.interrupt()
             raise RuntimeError(str(exc)) from exc
 
+    def is_stream_frame_pending(self) -> bool:
+        return False
+
+    def observation_context(self) -> dict:
+        m = self.monitor
+        return {
+            'session': m.session,
+            'baseline_generation': m.baseline_generation,
+            'context_epoch': m.context_epoch,
+            'regime_version_id': m.active_regime['version_id'] if m.active_regime else None,
+            'active_regime': copy.deepcopy(m.active_regime),
+            'can_save_current_baseline': (
+                self.profile != 'lab'
+                and self.replay is None
+                and m.baseline is not None
+                and m.calibrated_reference is not None
+                and m.calibrated_reference.get('generation') == m.baseline_generation
+            ),
+        }
+
+    def on_context_changed(self):
+        """Invalidate transient preview, live-stream and forecasting state after a context change."""
+        self.clear_preview()
+
     def require_vision_idle(self):
-        if self.vision_loading or self.vision_frame is not None:
+        if self.vision_loading or self.vision_frame is not None or self.is_stream_frame_pending():
             raise RuntimeError('请等待当前视觉模型加载／推理完成后操作')
 
     def require_transition_idle(self):
         self.require_vision_idle()
         if self.replay_loading:
             raise RuntimeError('回放准备进行中，请等待完成后操作')
+        if self.regime_loading:
+            raise RuntimeError('工况切换准备进行中，请等待完成后操作')
 
     def connect_vision(self, root: Path, timeout_seconds: float, model_id: str | None = None) -> dict:
         return run_vision_transition(self, root, timeout_seconds, model_id)
@@ -284,7 +314,7 @@ class Workstation:
             self.monitor.vision = None
             self.monitor.inspection_source = {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'}
             self.scenario = 'none'
-            self.clear_preview()
+            self.on_context_changed()
             self.vision_management_error = ''
             self._state_epoch += 1
         if previous is not None:
@@ -304,7 +334,7 @@ class Workstation:
         self.monitor.inspection_source = ({'kind': 'local_visual', 'provenance': runtime.producer['provenance'],
             'producer': runtime.producer, 'model_id': runtime.id} if runtime else
             {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'})
-        self.scenario = 'none'; self.clear_preview()
+        self.scenario = 'none'; self.on_context_changed()
         self._state_epoch += 1
         if previous is not None: previous.close()
 
@@ -404,13 +434,14 @@ class Workstation:
                     candidate.close()
                     raise
                 old_monitor = self.monitor
+                candidate.context_epoch = max(candidate.context_epoch, old_monitor.context_epoch + 1)
                 self.monitor = candidate
             else:
                 self.monitor.open_source(mode, device, path)
             self.running = False
-            self.clear_preview()
             self.replay = None
             self.scenario = "none"
+            self.on_context_changed()
             self._state_epoch += 1
         if old_monitor is not None:
             old_monitor.close()
@@ -455,6 +486,7 @@ class Workstation:
                                 "revision": self.acquisition_revision},
                 "alert": m.alerts.snapshot(), "baseline_attempt": copy.deepcopy(m.baseline_attempt),
                 "thresholds": copy.deepcopy(m.detector.thresholds), "baseline_generation": m.baseline_generation,
+                "context": self.observation_context(),
             }
             if history_token != token:
                 result['history'] = list(m.history)

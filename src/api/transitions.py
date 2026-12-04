@@ -26,6 +26,7 @@ class TransitionToken:
     monitor: Monitor
     session: str
     baseline_generation: int
+    context_epoch: int
     frame_count: int
     epoch: int
 
@@ -37,9 +38,14 @@ class PreparedReplay:
     committed: bool = field(default=False)
 
 
-def reserve_transition(station: "Workstation", kind: str) -> TransitionToken:
+def reserve_transition(
+    station: "Workstation",
+    kind: str,
+    *,
+    expected_context: tuple[str, int, int] | None = None,
+) -> TransitionToken:
     """Reserve an exclusive workstation transition without holding the lock during preparation."""
-    if kind not in ("vision", "replay"):
+    if kind not in ("vision", "replay", "regime"):
         raise ValueError(f"Unsupported transition kind: {kind}")
     with station.lock:
         station.require_transition_idle()
@@ -51,6 +57,22 @@ def reserve_transition(station: "Workstation", kind: str) -> TransitionToken:
         if kind == "vision":
             if station.running or station.replay is not None or station.monitor.pending is not None:
                 raise RuntimeError("请暂停监测、结束模型复核并切回普通采集源")
+        elif kind == "regime":
+            if station.profile == "lab":
+                raise RuntimeError("Lab 不支持切换生产工况")
+            if station.running or station.replay is not None:
+                raise RuntimeError("请暂停实时监测并退出数据集回放后再激活工况")
+            station.monitor.poll_review()
+            if station.monitor.pending is not None:
+                raise RuntimeError("模型复核进行中，请等待完成后再激活工况")
+            if station.line_control is not None and station.line_control.snapshot()["state"] == "pending":
+                raise RuntimeError("模拟停线控制命令待反馈，请等待完成后再激活工况")
+            if expected_context is not None and (
+                station.monitor.session,
+                station.monitor.baseline_generation,
+                station.monitor.context_epoch,
+            ) != expected_context:
+                raise RuntimeError("工作站观测上下文已变化，请刷新后再激活工况")
         else:
             if station.running:
                 raise RuntimeError("请先暂停当前监测，再建立回放")
@@ -63,6 +85,7 @@ def reserve_transition(station: "Workstation", kind: str) -> TransitionToken:
             monitor=station.monitor,
             session=station.monitor.session,
             baseline_generation=station.monitor.baseline_generation,
+            context_epoch=station.monitor.context_epoch,
             frame_count=station.monitor.frame_count,
             epoch=station._state_epoch,
         )
@@ -71,6 +94,8 @@ def reserve_transition(station: "Workstation", kind: str) -> TransitionToken:
         if kind == "vision":
             station.vision_loading = True
             station.vision_management_error = ""
+        elif kind == "regime":
+            station.regime_loading = True
         else:
             station.replay_loading = True
         return token
@@ -87,6 +112,8 @@ def release_transition(station: "Workstation", token: TransitionToken | None) ->
         station._transition_kind = None
         if token.kind == "vision":
             station.vision_loading = False
+        elif token.kind == "regime":
+            station.regime_loading = False
         else:
             station.replay_loading = False
 
@@ -99,16 +126,29 @@ def _verify_token(station: "Workstation", token: TransitionToken, stale_message:
         or station.running
         or station.monitor.pending is not None
         or station.vision_frame is not None
+        or station.is_stream_frame_pending()
         or station.preview_saving > 0
-        or (token.kind == "vision" and station.replay is not None)
+        or (token.kind in ("vision", "regime") and station.replay is not None)
+        or (
+            token.kind == "regime"
+            and station.line_control is not None
+            and station.line_control.snapshot()["state"] == "pending"
+        )
         or station.monitor is not token.monitor
         or (
             station.monitor.session,
             station.monitor.baseline_generation,
+            station.monitor.context_epoch,
             station.monitor.frame_count,
             station._state_epoch,
         )
-        != (token.session, token.baseline_generation, token.frame_count, token.epoch)
+        != (
+            token.session,
+            token.baseline_generation,
+            token.context_epoch,
+            token.frame_count,
+            token.epoch,
+        )
     ):
         raise RuntimeError(stale_message)
 
@@ -221,10 +261,13 @@ def commit_replay(station: "Workstation", token: TransitionToken, prepared: Prep
         # Only infallible memory updates execute after the SQLite transaction commits.
         prepared.candidate.store = real_store
         old_monitor = station.monitor
+        prepared.candidate.context_epoch = max(
+            prepared.candidate.context_epoch, old_monitor.context_epoch + 1
+        )
         station.monitor = prepared.candidate
-        station.clear_preview()
         station.scenario = "none"
         station.replay = prepared.replay
+        station.on_context_changed()
         station._state_epoch += 1
         release_transition(station, token)
         prepared.committed = True
@@ -281,7 +324,7 @@ def commit_vision(station: "Workstation", token: TransitionToken, candidate) -> 
             "model_id": candidate.id,
         }
         station.scenario = "none"
-        station.clear_preview()
+        station.on_context_changed()
         station.vision_management_error = ""
         station._state_epoch += 1
         return candidate.state(), previous
