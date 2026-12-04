@@ -41,10 +41,7 @@ def composition_publish(command: PublishCompositionCommand, request: Request):
 
 @router.post("/api/replay")
 def replay(command: ReplayCommand, request: Request):
-    s = station(request)
-    with s.lock:
-        s.prepare_replay(command.dataset_id, command.result_id)
-        return s.replay_state()
+    return station(request).prepare_replay(command.dataset_id, command.result_id)
 
 
 @router.get("/api/replay/export")

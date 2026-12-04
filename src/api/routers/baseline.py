@@ -19,13 +19,14 @@ router = APIRouter()
 def baseline(command: BaselineCommand, request: Request):
     s = station(request)
     with s.lock:
-        s.require_vision_idle()
+        s.require_transition_idle()
         s.require_preview_idle()
         if s.replay is not None:
             raise RuntimeError("回放基线由清单固定，请在样本管理中重新建立回放")
         s.running = False
         s.clear_preview()
         s.monitor.calibrate(command.count, command.note)
+        s._state_epoch += 1
     return {"ok": True}
 
 
@@ -33,13 +34,14 @@ def baseline(command: BaselineCommand, request: Request):
 def reset(request: Request):
     s = station(request)
     with s.lock:
-        s.require_vision_idle()
+        s.require_transition_idle()
         s.require_preview_idle()
         if s.replay is not None:
             raise RuntimeError("回放基线由清单固定，请切换采集源后操作")
         s.running = False
         s.clear_preview()
         s.monitor.reset_baseline()
+        s._state_epoch += 1
     return {"ok": True}
 
 

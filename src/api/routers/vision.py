@@ -149,45 +149,11 @@ def restore_visual_asset(retirement_id: str, request: Request):
 
 @router.post('/api/vision/connect')
 def connect_vision(command: VisionCommand, request: Request):
-    from src.inspection.runtime import VisionRuntime
     s = station(request)
     root = s.vision_catalog.asset_path(command.model_id) if command.model_id else path_access(request).checked(command.path, tree=True)
-    with s.lock:
-        s.require_vision_idle()
-        s.require_preview_idle()
-        if s.running or s.replay is not None or s.monitor.pending is not None:
-            raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
-        token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)
-        s.vision_loading = True
-        s.vision_management_error = ''
-    candidate = None
-    try:
-        candidate = VisionRuntime(root, command.timeout_seconds)
-        if command.model_id:
-            if candidate.id != command.model_id: raise ValueError('已登记模型内容变化，请重新登记正确版本')
-            s.vision_catalog.record_selection(command.model_id, command.timeout_seconds)
-        with s.lock:
-            if token != (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count):
-                raise RuntimeError('工作站状态已变化，请重新连接视觉模型')
-            s.vision_loading = False
-            s.activate_vision(candidate)
-            candidate = None
-            return s.monitor.vision.state()
-    except (OSError, EOFError, ValueError) as exc:
-        with s.lock: s.vision_management_error = f'视觉模型连接失败：{exc}'
-        raise ValueError(f'视觉模型连接失败：{exc}') from exc
-    except Exception as exc:
-        with s.lock: s.vision_management_error = str(exc)
-        raise
-    finally:
-        if candidate is not None: candidate.close()
-        with s.lock: s.vision_loading = False
+    return s.connect_vision(root, command.timeout_seconds, command.model_id)
 
 
 @router.delete('/api/vision')
 def disconnect_vision(request: Request):
-    s = station(request)
-    with s.lock:
-        s.activate_vision(None)
-        s.vision_management_error = ''
-        return {'status': 'disabled'}
+    return station(request).disconnect_vision()
