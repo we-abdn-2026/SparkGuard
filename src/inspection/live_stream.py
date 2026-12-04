@@ -327,8 +327,8 @@ class LiveInspectionStream:
         consumed_list = list(existing["consumed_payloads"]) if existing else []
         if consumed_payload is not None and consumed_payload not in consumed_list:
             consumed_list.append(deepcopy(consumed_payload))
-            if len(consumed_list) > 8:
-                consumed_list = consumed_list[-8:]
+            if len(consumed_list) > 32:
+                consumed_list = consumed_list[-32:]
         self._digest_tombstones[image_sha256] = {
             "finalized_mono": now_mono,
             "expires_mono": now_mono + max(ttl, float(self._config.frame_wait_seconds if self._config else 1.0)),
@@ -669,6 +669,12 @@ class LiveInspectionStream:
             if dt is not None and dt["unresolved"]:
                 for cand in digest_candidates:
                     self._queue.pop(cand.entry_id, None)
+                    self._record_digest_tombstone_locked(
+                        pending.image_sha256,
+                        now_mono,
+                        unresolved=True,
+                        consumed_payload=cand.payload,
+                    )
                 self._counters["conflict"] += 1
                 self._record_tombstone_locked(pending.frame_id, now_mono)
                 return self._build_unavailable_record(
@@ -702,6 +708,13 @@ class LiveInspectionStream:
         if len(digest_candidates) > 1:
             for cand in digest_candidates:
                 self._queue.pop(cand.entry_id, None)
+                if not is_calibration:
+                    self._record_digest_tombstone_locked(
+                        pending.image_sha256,
+                        now_mono,
+                        unresolved=True,
+                        consumed_payload=cand.payload,
+                    )
             self._counters["conflict"] += 1
             self._record_tombstone_locked(pending.frame_id, now_mono)
             return self._build_unavailable_record(

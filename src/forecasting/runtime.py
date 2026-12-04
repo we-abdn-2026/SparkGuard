@@ -1,11 +1,13 @@
 """Bounded streaming `SeriesForecaster` and workstation-owned `ForecastRuntime`."""
 
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import threading
+import time
 from typing import Any
 
 from src.forecasting.adaptation import ResidualBiasAdapter
@@ -30,6 +32,149 @@ from src.forecasting.thresholds import compute_time_to_threshold, resolve_metric
 from src.sqlite_store import connect
 
 PREFERENCE_KEY_FORECAST = "forecast_config"
+MAX_PLUGIN_PENDING_TASKS = 64
+MAX_PLUGIN_COALESCED_BUCKETS = 256
+
+
+class _BoundedPluginWorker:
+    """Single-worker background dispatcher with strict O(1) bounded queue and sequential bucket coalescing."""
+
+    def __init__(
+        self,
+        max_pending: int = MAX_PLUGIN_PENDING_TASKS,
+        max_coalesced_buckets: int = MAX_PLUGIN_COALESCED_BUCKETS,
+    ) -> None:
+        self.max_pending = int(max_pending)
+        self.max_coalesced_buckets = int(max_coalesced_buckets)
+        self._cond = threading.Condition()
+        # Each item is `[kind, fn, args, meta]` where `meta` is `None` or `[forecaster, gen, buckets_list, horizons]`
+        self._queue: deque[list[Any]] = deque()
+        self._busy = False
+        self._closed = False
+        self._thread = threading.Thread(
+            target=self._run, name="forecast-plugin-bg", daemon=True
+        )
+        self._thread.start()
+
+    def _run(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait()
+                if not self._queue and self._closed:
+                    return
+                kind, fn, args, meta = self._queue.popleft()
+                self._busy = True
+            try:
+                if kind == "buckets" and meta is not None:
+                    fc, gen, buckets_list, hs = meta
+                    for cb in buckets_list:
+                        fc.update(cb, expected_generation=gen)
+                    fc.predict(hs, expected_generation=gen)
+                else:
+                    fn(*args)
+            except Exception:
+                pass
+            finally:
+                with self._cond:
+                    self._busy = False
+                    self._cond.notify_all()
+
+    def pending_count(self) -> int:
+        with self._cond:
+            return len(self._queue)
+
+    def pending_bucket_count(self) -> int:
+        with self._cond:
+            return sum(
+                len(item[3][2]) if item[0] == "buckets" and item[3] is not None else 0
+                for item in self._queue
+            )
+
+    def clear_steps(self) -> None:
+        """Drop queued step/reset ops superseded by a newer context/config while preserving `cleanup`."""
+        with self._cond:
+            self._queue = deque(item for item in self._queue if item[0] == "cleanup")
+            self._cond.notify_all()
+
+    def drop_forecaster_steps(self, forecaster: SubprocessSeriesForecaster) -> None:
+        with self._cond:
+            self._queue = deque(
+                item
+                for item in self._queue
+                if not (item[0] == "buckets" and item[3] is not None and item[3][0] is forecaster)
+            )
+            self._cond.notify_all()
+
+    def submit_cleanup(self, fn: Any, *args: Any) -> bool:
+        with self._cond:
+            if self._closed or len(self._queue) >= self.max_pending:
+                return False
+            self._queue.append(["cleanup", fn, args, None])
+            self._cond.notify()
+            return True
+
+    def submit_step(self, fn: Any, *args: Any) -> bool:
+        with self._cond:
+            if self._closed:
+                return False
+            step_like = sum(1 for item in self._queue if item[0] != "cleanup")
+            if step_like >= self.max_pending:
+                return False
+            self._queue.append(["step", fn, args, None])
+            self._cond.notify()
+            return True
+
+    def submit_buckets(
+        self,
+        forecaster: SubprocessSeriesForecaster,
+        generation: int,
+        buckets: list[ClosedBucket],
+        horizons: list[int],
+    ) -> bool:
+        with self._cond:
+            if self._closed:
+                return False
+            # Coalesce onto an existing unpopped bucket batch for the exact same `(forecaster, generation)`
+            for item in reversed(self._queue):
+                if item[0] == "buckets" and item[3] is not None:
+                    fc, gen, existing_buckets, _hs = item[3]
+                    if fc is forecaster and gen == generation:
+                        if len(existing_buckets) + len(buckets) > self.max_coalesced_buckets:
+                            return False
+                        existing_buckets.extend(buckets)
+                        item[3][3] = list(horizons)
+                        self._cond.notify()
+                        return True
+                    if fc is forecaster:
+                        break
+            if len(buckets) > self.max_coalesced_buckets:
+                return False
+            step_like = sum(1 for item in self._queue if item[0] != "cleanup")
+            if step_like >= self.max_pending:
+                return False
+            self._queue.append(
+                ["buckets", None, (), [forecaster, generation, list(buckets), list(horizons)]]
+            )
+            self._cond.notify()
+            return True
+
+    def flush(self, timeout: float = 5.0) -> bool:
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            while self._queue or self._busy:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    return False
+                self._cond.wait(timeout=rem)
+            return True
+
+    def shutdown(self, timeout: float = 5.0) -> None:
+        with self._cond:
+            self._closed = True
+            self._queue = deque(item for item in self._queue if item[0] == "cleanup")
+            self._cond.notify_all()
+        self._thread.join(timeout=timeout)
 
 
 @dataclass(frozen=True)
@@ -472,8 +617,8 @@ class ForecastRuntime:
         self._inspection_source: dict[str, Any] | None = None
         self._bucketers: dict[str, SeriesBucketer] = {}
         self._forecasters: dict[str, Any] = {}
-        self._plugin_executor: ThreadPoolExecutor | None = (
-            ThreadPoolExecutor(max_workers=1, thread_name_prefix="forecast-plugin-bg")
+        self._plugin_executor: _BoundedPluginWorker | None = (
+            _BoundedPluginWorker(max_pending=MAX_PLUGIN_PENDING_TASKS)
             if self.enabled
             else None
         )
@@ -516,21 +661,33 @@ class ForecastRuntime:
         self._forecasters.clear()
         self._bucketers.clear()
 
-    def _dispatch_plugin_op(self, fn: Any, *args: Any) -> None:
+    def _dispatch_plugin_step(
+        self, forecaster: SubprocessSeriesForecaster, fn: Any, *args: Any
+    ) -> None:
         if self._plugin_executor is None or self._closed:
             return
-        try:
-            self._plugin_executor.submit(fn, *args)
-        except RuntimeError:
-            pass
+        if not self._plugin_executor.submit_step(fn, *args):
+            forecaster.mark_queue_overflow("plugin_queue_overflow")
+            forecaster.force_kill_nonblocking()
+            self._plugin_executor.submit_cleanup(forecaster.close)
+
+    def _dispatch_plugin_cleanup(self, forecaster: SubprocessSeriesForecaster) -> None:
+        forecaster.force_kill_nonblocking()
+        if self._plugin_executor is None or self._closed:
+            forecaster.close()
+            return
+        if not self._plugin_executor.submit_cleanup(forecaster.close):
+            forecaster.close()
 
     def _rebuild_pipelines(self, *, explicit_reload: bool = False) -> None:
+        if self._plugin_executor is not None:
+            self._plugin_executor.clear_steps()
         old_forecasters = list(self._forecasters.values())
         self._forecasters.clear()
         self._bucketers.clear()
         for f in old_forecasters:
             if isinstance(f, SubprocessSeriesForecaster):
-                self._dispatch_plugin_op(f.close)
+                self._dispatch_plugin_cleanup(f)
             else:
                 f.close()
         self.runtime_error = ""
@@ -548,9 +705,21 @@ class ForecastRuntime:
                     timeout_seconds=self.config.plugin_timeout_seconds,
                 )
                 if explicit_reload and self._baseline is not None:
-                    self._dispatch_plugin_op(plugin.reload, ctx_copy)
+                    gen = plugin.prepare_context_change(ctx_copy, reload_worker=True)
+                    self._dispatch_plugin_step(
+                        plugin,
+                        lambda p=plugin, c=ctx_copy, g=gen: p.reload(
+                            c, expected_generation=g
+                        ),
+                    )
                 elif self._baseline is not None:
-                    self._dispatch_plugin_op(plugin.reset, ctx_copy)
+                    gen = plugin.prepare_context_change(ctx_copy, reload_worker=False)
+                    self._dispatch_plugin_step(
+                        plugin,
+                        lambda p=plugin, c=ctx_copy, g=gen: p.reset(
+                            c, expected_generation=g
+                        ),
+                    )
                 self._forecasters[name] = plugin
             else:
                 forecaster = InProcessSeriesForecaster(
@@ -591,12 +760,21 @@ class ForecastRuntime:
         self._thresholds = deepcopy(thresholds)
         self._inspection_source = deepcopy(inspection_source)
         self.runtime_error = ""
+        if self._plugin_executor is not None:
+            self._plugin_executor.clear_steps()
         ctx_copy = dict(self.context)
         for bucketer in self._bucketers.values():
             bucketer.reset()
         for forecaster in self._forecasters.values():
             if isinstance(forecaster, SubprocessSeriesForecaster):
-                self._dispatch_plugin_op(forecaster.reset, ctx_copy)
+                gen = forecaster.prepare_context_change(ctx_copy, reload_worker=False)
+                if self._baseline is not None:
+                    self._dispatch_plugin_step(
+                        forecaster,
+                        lambda fc=forecaster, c=ctx_copy, g=gen: fc.reset(
+                            c, expected_generation=g
+                        ),
+                    )
             else:
                 forecaster.reset(ctx_copy)
         self.shift_tracker.reset_context(
@@ -631,20 +809,22 @@ class ForecastRuntime:
             if forecaster is None:
                 continue
             if isinstance(forecaster, SubprocessSeriesForecaster):
-                if closed_list:
-                    horizons_copy = list(self.config.horizons)
-
-                    def _bg_step(
-                        fc: SubprocessSeriesForecaster = forecaster,
-                        buckets: list[ClosedBucket] = list(closed_list),
-                        hs: list[int] = horizons_copy,
-                    ) -> None:
-                        for cb in buckets:
-                            fc.update(cb)
-                            if not cb.is_gap:
-                                fc.predict(hs)
-
-                    self._dispatch_plugin_op(_bg_step)
+                if closed_list and not forecaster.needs_reload:
+                    gen = forecaster.current_generation()
+                    if (
+                        self._plugin_executor is not None
+                        and not self._closed
+                        and not self._plugin_executor.submit_buckets(
+                            forecaster,
+                            gen,
+                            list(closed_list),
+                            list(self.config.horizons),
+                        )
+                    ):
+                        forecaster.mark_queue_overflow("plugin_queue_overflow")
+                        self._plugin_executor.drop_forecaster_steps(forecaster)
+                        forecaster.force_kill_nonblocking()
+                        self._plugin_executor.submit_cleanup(forecaster.close)
                 continue
             for closed_b in closed_list:
                 forecaster.update(closed_b)
@@ -895,6 +1075,9 @@ class ForecastRuntime:
 
     def close(self) -> None:
         self._closed = True
+        for f in list(self._forecasters.values()):
+            if isinstance(f, SubprocessSeriesForecaster):
+                f.force_kill_nonblocking()
         if self._plugin_executor is not None:
-            self._plugin_executor.shutdown(wait=True, cancel_futures=True)
+            self._plugin_executor.shutdown(timeout=5.0)
         self._close_forecasters()

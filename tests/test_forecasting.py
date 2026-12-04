@@ -33,9 +33,10 @@ from src.forecasting.plugins import (
     RegisteredPluginSpec,
     SubprocessSeriesForecaster,
 )
-from src.forecasting.runtime import InProcessSeriesForecaster
+from src.forecasting.runtime import ForecastRuntime, InProcessSeriesForecaster
 from src.forecasting.thresholds import compute_time_to_threshold, resolve_metric_threshold
 from src.monitoring import DetectionRecord
+from src.storage import EvidenceStore
 
 
 def test_forecasting_package_never_imports_line_control_and_verifies_source_identity(tmp_path):
@@ -759,3 +760,146 @@ def test_real_assessment_v2_override_rate_nonblocking_plugin_horizon3_and_missin
         got_lock = station.lock.acquire(timeout=0.05)
         assert got_lock
         station.lock.release()
+
+
+def test_plugin_cache_invalidation_gap_refresh_and_bounded_queue(tmp_path, monkeypatch):
+    # 1. Built-in subprocess plugin refreshes `_cached_prediction` to `warmup/0` after >=3 gap buckets,
+    # AND synchronously invalidates `_cached_prediction` on `reset_context` before async worker executes!
+    EvidenceStore(tmp_path / "plugin_cache.db")
+    rt = ForecastRuntime(tmp_path / "plugin_cache.db", enabled=True)
+    try:
+        src = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
+        base = {"sample_count": 35, "quality_samples": [{"sharpness": 100.0, "brightness": 120.0, "contrast": 35.0, "noise_level": 4.0}] * 35}
+        rt.configure(
+            ForecastConfigureCommand(
+                forecaster="plugin",
+                plugin_id="kalman_holt_subprocess_v1",
+                series=["sharpness"],
+                bucket_seconds=10,
+                horizons=[1],
+                plugin_timeout_seconds=2.0,
+            )
+        )
+        rt.reset_context(
+            session="s1",
+            baseline_generation=1,
+            context_epoch=1,
+            regime_version_id=None,
+            baseline=base,
+            reference_records=None,
+            inspection_source=src,
+            thresholds=None,
+        )
+        assert rt._plugin_executor is not None
+        assert rt._plugin_executor.flush(timeout=5.0)
+
+        for k in range(65):
+            rt.observe_committed_frame(
+                latest={
+                    "inspection_source": src,
+                    "rule_report": {"metrics": {"image_quality": {"sharpness": 100.0 + 0.1 * k}}},
+                },
+                captured_utc=float(k * 10 + 1),
+                captured_mono=float(k * 10 + 1),
+            )
+        assert rt._plugin_executor.flush(timeout=5.0)
+        snap_ok = rt.snapshot_in_lock()["series"]["sharpness"]["envelope"]
+        assert snap_ok["status"] == "ok"
+        assert snap_ok["valid_bucket_count"] >= 60
+
+        # Feed missing-value buckets (3+ consecutive gap buckets close when bucket 69 opens):
+        for k in range(65, 70):
+            rt.observe_committed_frame(
+                latest={"inspection_source": src, "rule_report": {"metrics": {"image_quality": {}}}},
+                captured_utc=float(k * 10 + 1),
+                captured_mono=float(k * 10 + 1),
+            )
+        assert rt._plugin_executor.flush(timeout=5.0)
+        snap_gap = rt.snapshot_in_lock()["series"]["sharpness"]["envelope"]
+        assert snap_gap["status"] == "warmup"
+        assert snap_gap["valid_bucket_count"] == 0
+        assert snap_gap["gap_reset_count"] == 1
+
+        # Re-warm to `ok` again, then call `reset_context` and inspect IMMEDIATELY (without flushing worker):
+        for k in range(70, 136):
+            rt.observe_committed_frame(
+                latest={
+                    "inspection_source": src,
+                    "rule_report": {"metrics": {"image_quality": {"sharpness": 98.0 + 0.05 * k}}},
+                },
+                captured_utc=float(k * 10 + 1),
+                captured_mono=float(k * 10 + 1),
+            )
+        assert rt._plugin_executor.flush(timeout=5.0)
+        assert rt.snapshot_in_lock()["series"]["sharpness"]["envelope"]["status"] == "ok"
+
+        rt.reset_context(
+            session="s1",
+            baseline_generation=1,
+            context_epoch=2,
+            regime_version_id=None,
+            baseline=base,
+            reference_records=None,
+            inspection_source=src,
+            thresholds=None,
+        )
+        # Immediately synchronous — before background thread runs!
+        snap_reset_immediate = rt.snapshot_in_lock()["series"]["sharpness"]["envelope"]
+        assert snap_reset_immediate["context"]["context_epoch"] == 2
+        assert snap_reset_immediate["status"] == "warmup"
+        assert snap_reset_immediate["valid_bucket_count"] == 0
+    finally:
+        rt.close()
+
+    # 2. Bounded `_BoundedPluginWorker` never accumulates unbounded pending tasks when plugin stalls.
+    monkeypatch.setitem(
+        REGISTERED_FORECAST_PLUGINS,
+        "test_stall_bounded",
+        RegisteredPluginSpec(
+            plugin_id="test_stall_bounded",
+            name="Stall Bounded",
+            version="0.1",
+            command_factory=lambda: [sys.executable, "-c", "import time; time.sleep(10)"],
+        ),
+    )
+    EvidenceStore(tmp_path / "plugin_bounded.db")
+    rt_bounded = ForecastRuntime(tmp_path / "plugin_bounded.db", enabled=True)
+    try:
+        src = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
+        base = {"sample_count": 35, "quality_samples": [{"sharpness": 100.0}] * 35}
+        rt_bounded.configure(
+            ForecastConfigureCommand(
+                forecaster="plugin",
+                plugin_id="test_stall_bounded",
+                series=["sharpness"],
+                bucket_seconds=10,
+                horizons=[1],
+                plugin_timeout_seconds=3.0,
+            )
+        )
+        rt_bounded.reset_context(
+            session="s1",
+            baseline_generation=1,
+            context_epoch=1,
+            regime_version_id=None,
+            baseline=base,
+            reference_records=None,
+            inspection_source=src,
+            thresholds=None,
+        )
+        for k in range(320):
+            rt_bounded.observe_committed_frame(
+                latest={
+                    "inspection_source": src,
+                    "rule_report": {"metrics": {"image_quality": {"sharpness": 100.0}}},
+                },
+                captured_utc=float(k * 10 + 1),
+                captured_mono=float(k * 10 + 1),
+            )
+            assert rt_bounded._plugin_executor.pending_count() <= 64
+            assert rt_bounded._plugin_executor.pending_bucket_count() <= 256
+        env_overflow = rt_bounded.snapshot_in_lock()["series"]["sharpness"]["envelope"]
+        assert env_overflow["status"] == "unavailable"
+        assert env_overflow["reason"] == "plugin_queue_overflow"
+    finally:
+        rt_bounded.close()

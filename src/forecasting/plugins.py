@@ -74,6 +74,7 @@ class SubprocessSeriesForecaster:
         self._reader_queue: queue.Queue[bytes | Exception] = queue.Queue()
         self._reader_thread: threading.Thread | None = None
         self._context: dict[str, Any] = {}
+        self._generation: int = 0
         self.failed_reason: str = ""
         self.needs_reload: bool = False
         self._cached_prediction: dict[str, Any] = self._make_empty_prediction(
@@ -99,10 +100,56 @@ class SubprocessSeriesForecaster:
             },
         }
 
-    def _set_cached_prediction(self, pred: dict[str, Any]) -> dict[str, Any]:
+    def _set_cached_prediction(
+        self, pred: dict[str, Any], *, expected_generation: int | None = None
+    ) -> dict[str, Any]:
         with self._cache_lock:
+            if expected_generation is not None and expected_generation != self._generation:
+                return deepcopy(self._cached_prediction)
             self._cached_prediction = deepcopy(pred)
         return pred
+
+    def current_generation(self) -> int:
+        with self._cache_lock:
+            return self._generation
+
+    def prepare_context_change(
+        self, context: dict[str, Any], *, reload_worker: bool = False
+    ) -> int:
+        """Synchronously invalidate stale cached predictions before async worker reset/reload."""
+        with self._cache_lock:
+            self._generation += 1
+            gen = self._generation
+            if reload_worker:
+                self.needs_reload = False
+                self.failed_reason = ""
+            if self.needs_reload:
+                self._cached_prediction = self._make_empty_prediction(
+                    status="unavailable",
+                    reason=self.failed_reason or "plugin_needs_reload",
+                )
+            else:
+                self._cached_prediction = self._make_empty_prediction(
+                    status="warmup",
+                    reason="awaiting_closed_valid_bucket",
+                )
+            return gen
+
+    def mark_queue_overflow(self, reason: str = "plugin_queue_overflow") -> None:
+        """Synchronously transition to explicit unavailable state on bounded queue backpressure."""
+        with self._cache_lock:
+            self._generation += 1
+            self.failed_reason = reason
+            self.needs_reload = True
+            self._cached_prediction = self._make_empty_prediction(
+                status="unavailable", reason=reason
+            )
+
+    def _is_stale_generation(self, expected_generation: int | None) -> bool:
+        if expected_generation is None:
+            return False
+        with self._cache_lock:
+            return expected_generation != self._generation
 
     def predict_nonblocking(self, horizons: list[int]) -> dict[str, Any]:
         """Read-only lock-free snapshot for Workstation.lock callers; never touches IPC pipes."""
@@ -187,16 +234,24 @@ class SubprocessSeriesForecaster:
             except OSError:
                 pass
 
-    def reload(self, context: dict[str, Any]) -> None:
+    def reload(
+        self, context: dict[str, Any], *, expected_generation: int | None = None
+    ) -> None:
         with self._lock:
+            if self._is_stale_generation(expected_generation):
+                return
             self._kill_worker_locked()
-            self.needs_reload = False
-            self.failed_reason = ""
+            with self._cache_lock:
+                if expected_generation is not None and expected_generation != self._generation:
+                    return
+                self.needs_reload = False
+                self.failed_reason = ""
             self._context = dict(context)
             self._set_cached_prediction(
                 self._make_empty_prediction(
                     status="warmup", reason="awaiting_closed_valid_bucket"
-                )
+                ),
+                expected_generation=expected_generation,
             )
             try:
                 self._start_worker_locked()
@@ -210,7 +265,8 @@ class SubprocessSeriesForecaster:
                 )
             except (RuntimeError, ValueError) as exc:
                 self._set_cached_prediction(
-                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                    self._make_empty_prediction(status="unavailable", reason=str(exc)),
+                    expected_generation=expected_generation,
                 )
 
     def _rpc_locked(self, op: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -296,21 +352,27 @@ class SubprocessSeriesForecaster:
             raise ValueError("plugin_result_not_object")
         return result
 
-    def reset(self, context: dict[str, Any]) -> None:
+    def reset(
+        self, context: dict[str, Any], *, expected_generation: int | None = None
+    ) -> None:
         with self._lock:
+            if self._is_stale_generation(expected_generation):
+                return
             self._context = dict(context)
             if self.needs_reload:
                 self._set_cached_prediction(
                     self._make_empty_prediction(
                         status="unavailable",
                         reason=self.failed_reason or "plugin_needs_reload",
-                    )
+                    ),
+                    expected_generation=expected_generation,
                 )
                 return
             self._set_cached_prediction(
                 self._make_empty_prediction(
                     status="warmup", reason="awaiting_closed_valid_bucket"
-                )
+                ),
+                expected_generation=expected_generation,
             )
             try:
                 self._start_worker_locked()
@@ -324,12 +386,18 @@ class SubprocessSeriesForecaster:
                 )
             except (RuntimeError, ValueError) as exc:
                 self._set_cached_prediction(
-                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                    self._make_empty_prediction(status="unavailable", reason=str(exc)),
+                    expected_generation=expected_generation,
                 )
 
-    def update(self, closed_bucket: ClosedBucket) -> None:
+    def update(
+        self,
+        closed_bucket: ClosedBucket,
+        *,
+        expected_generation: int | None = None,
+    ) -> None:
         with self._lock:
-            if self.needs_reload:
+            if self._is_stale_generation(expected_generation) or self.needs_reload:
                 return
             try:
                 self._rpc_locked(
@@ -353,27 +421,38 @@ class SubprocessSeriesForecaster:
                 )
             except (RuntimeError, ValueError) as exc:
                 self._set_cached_prediction(
-                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                    self._make_empty_prediction(status="unavailable", reason=str(exc)),
+                    expected_generation=expected_generation,
                 )
 
-    def predict(self, horizons: list[int]) -> dict[str, Any]:
+    def predict(
+        self,
+        horizons: list[int],
+        *,
+        expected_generation: int | None = None,
+    ) -> dict[str, Any]:
         with self._lock:
+            if self._is_stale_generation(expected_generation):
+                return self.predict_nonblocking(horizons)
             if self.needs_reload:
                 return self._set_cached_prediction(
                     self._make_empty_prediction(
                         status="unavailable",
                         reason=self.failed_reason or "plugin_needs_reload",
-                    )
+                    ),
+                    expected_generation=expected_generation,
                 )
             try:
                 result = self._rpc_locked("predict", {"horizons": [int(h) for h in horizons]})
             except RuntimeError as exc:
                 return self._set_cached_prediction(
-                    self._make_empty_prediction(status="unavailable", reason=str(exc))
+                    self._make_empty_prediction(status="unavailable", reason=str(exc)),
+                    expected_generation=expected_generation,
                 )
             except ValueError as exc:
                 return self._set_cached_prediction(
-                    self._make_empty_prediction(status="error", reason=str(exc))
+                    self._make_empty_prediction(status="error", reason=str(exc)),
+                    expected_generation=expected_generation,
                 )
 
             # Validate numerical invariants on plugin output; never trust external quantiles blindly.
@@ -387,7 +466,8 @@ class SubprocessSeriesForecaster:
                             "status": "error",
                             "reason": "plugin_non_finite_quantiles",
                             "quantiles": [],
-                        }
+                        },
+                        expected_generation=expected_generation,
                     )
                 if all(v is not None for v in vals) and isinstance(i90, list) and len(i90) == 2:
                     p05, p95 = float(i90[0]), float(i90[1])
@@ -403,11 +483,27 @@ class SubprocessSeriesForecaster:
                                 "status": "error",
                                 "reason": "plugin_unordered_quantiles",
                                 "quantiles": [],
-                            }
+                            },
+                            expected_generation=expected_generation,
                         )
-            return self._set_cached_prediction(result)
+            return self._set_cached_prediction(
+                result, expected_generation=expected_generation
+            )
+
+    def force_kill_nonblocking(self) -> None:
+        """Invalidate generation and send SIGKILL without waiting on `_lock`."""
+        with self._cache_lock:
+            self._generation += 1
+            self.needs_reload = True
+        proc = self._proc
+        if proc is not None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
 
     def close(self) -> None:
+        self.force_kill_nonblocking()
         with self._lock:
             self._kill_worker_locked()
 

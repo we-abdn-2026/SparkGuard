@@ -55,10 +55,12 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [regimeName, setRegimeName] = useState("");
   const [regimeDesc, setRegimeDesc] = useState("");
   const [regimeReload, setRegimeReload] = useState(0);
-  const [forecastSnap, setForecastSnap] = useState<ForecastingSnapshot | null>(
-    null,
-  );
   const contextEpoch = s.context?.context_epoch ?? 0;
+  const forecastScope = `${profile}:${s.session}:${s.baseline_generation}:${contextEpoch}`;
+  const [forecastState, setForecastState] = useState<{
+    scope: string;
+    data: ForecastingSnapshot;
+  } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     api<EvidenceEvent<Baseline>[]>(
@@ -105,7 +107,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
           fcRes.context.baseline_generation === s.baseline_generation &&
           fcRes.context.context_epoch === contextEpoch
         ) {
-          setForecastSnap(fcRes);
+          setForecastState({ scope: forecastScope, data: fcRes });
         }
         if (!selectedRegimeId && listRes.items.length > 0) {
           const initialReg =
@@ -159,6 +161,13 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
     undefined;
   const activeRegime =
     s.context?.active_regime ?? regimeData?.active_regime ?? null;
+  const forecastSnap =
+    forecastState?.scope === forecastScope &&
+    forecastState.data.context.session === s.session &&
+    forecastState.data.context.baseline_generation === s.baseline_generation &&
+    forecastState.data.context.context_epoch === contextEpoch
+      ? forecastState.data
+      : null;
   const b = s.baseline,
     q = s.latest?.rule_report.metrics.image_quality;
   const history = s.history.slice(-30),

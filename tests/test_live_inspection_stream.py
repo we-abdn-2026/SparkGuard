@@ -548,3 +548,64 @@ def test_live_stream_forbids_scenario_perturbation_and_guards_digest_timeout_and
         assert client.post("/api/inspection-stream/configure", json={"stream_id": "s1", "producer": PRODUCER_CONF}).status_code == 200
         assert client.post("/api/inspection-stream/connect").status_code == 200
         assert client.post("/api/scenario", json={"scenario": "focus_change", "intensity": 0.8}).status_code == 409
+
+    # 3. `alignment_ambiguous` from >1 digest-only candidates ALSO records digest tombstones so neither
+    # retransmission of an ambiguous candidate nor a fresh unkeyed candidate within TTL can resolve Frame B as `ok`!
+    amb_clock = [50.0]
+    amb_stream = LiveInspectionStream(
+        None,
+        station_id="local",
+        monotonic_fn=lambda: amb_clock[0],
+        wall_fn=lambda: amb_clock[0] + 1_700_000_000.0,
+    )
+    amb_stream.configure(
+        ConfigureInspectionStreamCommand.model_validate(
+            {
+                "stream_id": "amb-tombstone",
+                "producer": PRODUCER_CONF,
+                "frame_wait_seconds": 1.0,
+                "result_ttl_seconds": 5.0,
+            }
+        )
+    )
+    amb_epoch = amb_stream.connect_stream()["stream_epoch"]
+    frame_amb = _dummy_frame(9)
+    dig_amb = compute_normalized_frame_digest(frame_amb)
+
+    cand_one = {
+        "schema_version": 1,
+        "station_id": "local",
+        "stream_id": "amb-tombstone",
+        "stream_epoch": amb_epoch,
+        "producer_identity": PRODUCER_CONF,
+        "frame_id": None,
+        "image_sha256": dig_amb,
+        "result": {"status": "ok", "detected": False, "confidence": 0.93, "is_ng": False, "defect_types": [], "error": ""},
+    }
+    cand_two = {
+        **cand_one,
+        "result": {"status": "ok", "detected": True, "confidence": 0.88, "is_ng": True, "defect_types": ["scratch"], "error": ""},
+    }
+    amb_stream.push_result(PushStreamResultCommand.model_validate(cand_one))
+    amb_stream.push_result(PushStreamResultCommand.model_validate(cand_two))
+    _, rec_amb_a = amb_stream.submit_frame(frame_amb, session="s1", baseline_generation=1)
+    assert rec_amb_a is not None and rec_amb_a.status == "error"
+    assert rec_amb_a.metadata["error_code"] == "alignment_ambiguous"
+
+    # Retransmission of `cand_one` is rejected with `frame_finalized`:
+    with pytest.raises(StreamConflictError) as amb_retransmit:
+        amb_stream.push_result(PushStreamResultCommand.model_validate(cand_one))
+    assert amb_retransmit.value.code == "frame_finalized"
+
+    # Even if Frame B with identical pixels starts waiting and a new third digest-only payload arrives within TTL,
+    # Frame B still rejects silent `ok` inheritance and settles as `alignment_ambiguous`!
+    _, imm_amb_b = amb_stream.submit_frame(frame_amb, session="s1", baseline_generation=1)
+    assert imm_amb_b is None
+    cand_three = {
+        **cand_one,
+        "result": {"status": "ok", "detected": False, "confidence": 0.77, "is_ng": False, "defect_types": [], "error": ""},
+    }
+    amb_stream.push_result(PushStreamResultCommand.model_validate(cand_three))
+    rec_amb_b = amb_stream.poll_frame()
+    assert rec_amb_b is not None and rec_amb_b.status == "error"
+    assert rec_amb_b.metadata["error_code"] == "alignment_ambiguous"
