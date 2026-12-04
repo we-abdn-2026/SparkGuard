@@ -55,6 +55,10 @@ export function AlertEvidence({
             .join("")}
         </p>
       )}
+      <p className="muted small">
+        首次异常立即留存；同一周期只建立一条自动事件。完整检测窗口内连续{" "}
+        {alert.recovery_samples} 帧无规则异常才确认恢复。
+      </p>
     </Panel>
   );
 }

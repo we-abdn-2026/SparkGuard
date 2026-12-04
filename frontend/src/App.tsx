@@ -287,8 +287,13 @@ function Workspace({
             </span>
             <span>
               Spark<span className="brand-light">Guard</span>
+              <small>VISION OPERATIONS</small>
             </span>
           </a>
+          <div className="workspace-label">
+            工作空间{" "}
+            <span>{isLab ? "LAB" : remoteMode ? "EDGE" : "LOCAL"}</span>
+          </div>
           {fleetMode ? (
             <a
               className="station-switch"
@@ -298,9 +303,10 @@ function Workspace({
               <span className="station-icon">
                 <Activity size={18} />
               </span>
-              <strong>
+              <div>
                 {stationName || state?.station?.name || "视觉质检工位"}
-              </strong>
+                <small>返回集中总览</small>
+              </div>
               <ChevronRight size={14} />
             </a>
           ) : (
@@ -308,9 +314,14 @@ function Workspace({
               <span className="station-icon">
                 <Activity size={18} />
               </span>
-              <strong>
+              <div>
                 {stationName || state?.station?.name || "视觉质检工位"}
-              </strong>
+                <small>
+                  {isLab
+                    ? "研发实验台 · 固定回放"
+                    : `${remoteMode ? "边缘工位" : "本机工位"} · 视觉监测`}
+                </small>
+              </div>
             </div>
           )}
           {remoteMode && logout && (
@@ -321,6 +332,7 @@ function Workspace({
               退出登录
             </button>
           )}
+          <div className="nav-label">WORKSPACE</div>
           <nav aria-label="主导航">
             {pages.map((p) => (
               <button

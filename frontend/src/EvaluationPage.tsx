@@ -191,6 +191,9 @@ export function EvaluationPage({ state: s }: { state: State }) {
               ))}
             </select>
           </label>
+          <p className="muted small">
+            报告使用已保存的回放测量。新采样后点击"刷新报告"。
+          </p>
 
           {error && (
             <div role="alert" className="notice danger">
@@ -200,7 +203,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
           {loading && <p role="status">正在读取回放证据…</p>}
           {!runs.length && !error && (
             <div className="empty-state">
-              <p>暂无回放会话。</p>
+              <p>暂无回放会话。先在"样本与回放"导入数据集并建立回放。</p>
               <a className="button" href="#lab/datasets">
                 进入样本管理
               </a>
@@ -330,6 +333,9 @@ export function EvaluationPage({ state: s }: { state: State }) {
                         </div>
                       ))}
                     </dl>
+                    <p className="muted small">
+                      仅计算有缺陷标签且检测成功的样本。
+                    </p>
                   </>
                 )}
               </div>
@@ -375,6 +381,10 @@ export function EvaluationPage({ state: s }: { state: State }) {
                     </tbody>
                   </table>
                 </div>
+                <p className="muted small">
+                  标签匹配率 {percent(rule.label_agreement)} · 已分类{" "}
+                  {rule.assessed}/{rule.labeled}。"证据不足"计入覆盖率分母。
+                </p>
               </div>
             </Panel>
           </div>
@@ -599,6 +609,7 @@ export function EvaluationPage({ state: s }: { state: State }) {
                       </div>
                     </dl>
                     <AlignmentEvidence alignment={sample.alignment} />
+                    <p className="muted small">预测与独立标签分别显示。</p>
                   </div>
                 )}
               </div>

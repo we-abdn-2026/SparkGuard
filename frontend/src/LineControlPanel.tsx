@@ -72,6 +72,9 @@ export function LineControlPanel({ state, act }: { state: State; act: Act }) {
                   ? "命令待反馈"
                   : "执行结果待确认"}
           </Badge>
+          <p className="muted small">
+            仅运行软件模拟，不连接 PLC。采集继续留证，停线不会自动复位。
+          </p>
 
           <dl className="fact-list">
             <div>

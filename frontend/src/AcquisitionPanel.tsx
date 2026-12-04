@@ -104,6 +104,7 @@ export function AcquisitionPanel({
     <div className="acquisition-panel">
       <Panel title="采集预检与样本留存" action={<Camera size={19} />}>
         <div className="acquisition-body">
+          <p className="muted small">预览不计入监测；留存在本机保存像素。</p>
           {(error || s.acquisition.error) && (
             <div className="notice danger" role="alert">
               {error || s.acquisition.error}
@@ -448,6 +449,10 @@ export function AcquisitionPanel({
                   发布为回放数据集
                 </button>
               </div>
+              <p className="muted small">
+                发布需要 10–100 个参考样本和至少 1
+                个评估样本。发布不切换采集源；修改草稿后再次发布生成对应版本，原版本保留。
+              </p>
             </>
           )}
           {published && (
@@ -548,6 +553,9 @@ function Annotation({
       >
         保存样本标注
       </button>
+      <p className="muted small">
+        标注属于操作员声明，不进入模型快照，也不自动等同于真实缺陷或已验证根因。
+      </p>
     </form>
   );
 }

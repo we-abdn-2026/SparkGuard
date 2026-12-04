@@ -191,6 +191,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 </tbody>
               </table>
             </div>
+            <p className="muted small">
+              相对变化分母采用 max(基线均值, 1)。数值对照不等于统计显著性检验。
+            </p>
           </Panel>
           <div className="two-charts">
             <Panel title={`${metrics[metric]}趋势`}>
@@ -243,6 +246,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                   : "尚无配准结果，采样后查看。"}
               </div>
             )}
+            <p className="muted small">
+              位置变化规则要求位移大于 8 px，且配准响应大于 0.25。
+            </p>
           </Panel>
         </div>
         <aside>
@@ -276,6 +282,7 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
                 <dd>≥ 1</dd>
               </div>
             </dl>
+            <p className="muted small">逐帧检查，任一帧拒绝则不发布新基线。</p>
           </Panel>
           <div className="baseline-alert-status" data-testid="alert-state">
             <span>当前告警周期</span>
@@ -299,6 +306,11 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
           )}
           {profile !== "lab" && (
             <Panel title="建立参考基线" action={<Layers size={18} />}>
+              <p className="muted small">
+                {s.replay
+                  ? "回放基线由数据集清单固定。"
+                  : "采集期间暂停监测，不应用软件扰动。候选基线通过校验并保存后才替换；失败保留旧基线。"}
+              </p>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -358,7 +370,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               </form>
               <details>
                 <summary>清空当前基线</summary>
-
+                <p className="muted small">
+                  清空后需重建基线才能监测，不删除历史事件。
+                </p>
                 <button
                   className="danger-button"
                   disabled={!can("baseline", "reset") || !b || !!s.replay}

@@ -32,7 +32,7 @@ def main():
         expect(page.get_by_role('heading', name='回放评估', exact=True)).to_be_visible()
         assert page.request.get(args.url + '/api/state').json()['source'] == 'synthetic', 'Use a dedicated synthetic workstation'
         if not page.request.get(args.url + '/api/lab/replays').json():
-            expect(page.get_by_text('暂无回放会话。', exact=True)).to_be_visible()
+            expect(page.get_by_text('暂无回放会话。', exact=False)).to_be_visible()
 
         def post(endpoint, body):
             response = page.request.post(args.url + '/api/lab' + endpoint, data=body)

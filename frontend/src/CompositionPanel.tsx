@@ -155,6 +155,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
     <div className="composition-panel">
       <Panel title="跨批次数据集编排" action={<Layers size={19} />}>
         <div className="acquisition-body">
+          <p className="muted small">
+            从采集批次或已导入数据集选择参考与评估样本，保留原样本身份、标签和来源。发布前检查批次交叉与重复像素。
+          </p>
           {error && (
             <div className="notice danger" role="alert">
               {error}
@@ -412,6 +415,9 @@ export function CompositionPanel({ state: s }: { state: State }) {
                       {warning}
                     </p>
                   ))}
+                  <p className="muted small">
+                    数据检查完成；发布时重新校验源记录与像素。
+                  </p>
 
                   <button
                     disabled={

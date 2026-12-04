@@ -84,8 +84,12 @@ export function MaintenancePanel() {
             </dd>
           </div>
         </dl>
-      ) : null}
-
+      ) : (
+        <p className="muted small">正在读取存储概况…</p>
+      )}
+      <p className="muted small">
+        工作空间备份含受管样本、留存、结果、视觉资产及配置。会话备份仅包含当前会话证据数据库。
+      </p>
       <div className="model-actions">
         <button
           disabled={!can("maintenance", "workspace_backup") || busy}
@@ -126,7 +130,9 @@ export function MaintenancePanel() {
 
       <details>
         <summary>旧会话归档与空间管理</summary>
-
+        <p className="muted small">
+          当前会话始终保留，旧会话先完整归档并核验，再从活动数据库释放。图像、人工记录和失败证据一同保留。
+        </p>
         <label>
           仅归档此日期前结束的会话
           <input

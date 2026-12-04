@@ -143,6 +143,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       <Badge tone={runtime.status === "failed" ? "orange" : "blue"}>
         {statusLabels[runtime.status]}
       </Badge>
+      <p className="muted small">
+        视觉模型读取图像，复核模型读取文本指标。加载、重载或停用视觉模型会清空当前基线，历史事件保留。
+      </p>
 
       <p className="small">
         当前模型：
@@ -196,7 +199,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           </label>
         </>
       ) : (
-        <p className="muted small">尚未登记视觉模型。</p>
+        <p className="muted small">
+          还没有登记视觉模型。展开下方入口，导入已有的固定配方目录；登记不会启动推理或改变基线。
+        </p>
       )}
       <div className="model-actions">
         <button disabled={busy} onClick={() => void refresh()}>
@@ -303,10 +308,18 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
             {busy ? "正在登记…" : "校验并登记视觉模型"}
           </button>
         </form>
+        <p className="muted small">
+          完整校验后复制到工作台管理目录，原文件保持原样。这里只管理导出的 PaDiM
+          固定配方，不能导入任意训练模型。
+        </p>
       </details>
       <details>
         <summary>从研发封存协议登记</summary>
-
+        <p className="muted small">
+          选择完整封存协议目录及官方 ResNet18
+          权重。保留原阈值、ROI、统计和封存回执；不训练、不重新标定、不读取最终集。当前只支持封存
+          PaDiM 系列，登记后仍需显式加载。
+        </p>
         <form
           onSubmit={async (event) => {
             event.preventDefault();
@@ -363,7 +376,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       {asset && (
         <details>
           <summary>修复与卸载所选视觉版本</summary>
-
+          <p className="muted small">
+            修复仅接收同一版本的完整部署配方，不能替换阈值或模型身份。原受损目录保留在修复备份区。卸载移至本机回收区，历史证据与原导入目录保留。
+          </p>
           <PathInput
             label="同版本修复配方目录"
             value={repairPath}
@@ -462,7 +477,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       {!!catalog.retired?.length && (
         <details>
           <summary>视觉版本回收区 · {catalog.retired.length}</summary>
-
+          <p className="muted small">
+            回收版本仍占本机空间，不自动删除。恢复会再次核验文件和版本，不自动加载。
+          </p>
           {catalog.retired.map((item) => (
             <div key={item.retirement_id} className="operation-record">
               <p>
@@ -511,7 +528,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
       {catalog.selections.length > 0 && (
         <details>
           <summary>最近保存的视觉配置</summary>
-
+          <p className="muted small">
+            配置记录用于显式重新加载；重启工作台不会自动启用视觉模型。已保存配置不代表当前模型运行中。
+          </p>
           {[...catalog.selections]
             .reverse()
             .slice(0, 5)
@@ -532,6 +551,9 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           上次推理观测耗时 {runtime.last_ms.toFixed(1)} ms
         </p>
       )}
+      <p className="muted small">
+        当前公开数据配置仍有误报与漏检，判定供人工核验。
+      </p>
     </Panel>
   );
 }

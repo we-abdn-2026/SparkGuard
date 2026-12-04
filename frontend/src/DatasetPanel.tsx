@@ -95,6 +95,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
     <div className="dataset-panel">
       <Panel title="样本管理与回放" action={<Database size={19} />}>
         <div className="dataset-body">
+          <p className="muted small">导入本机 JSON 清单及其目录内的图像。</p>
           <form
             onSubmit={async (event) => {
               event.preventDefault();
@@ -164,7 +165,9 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
             </select>
           </label>
           {!datasets.length && (
-            <div className="empty-inline">尚未导入数据集。</div>
+            <div className="empty-inline">
+              尚未导入数据集。选择本机图像清单并导入，或从采集留存发布固定数据集。
+            </div>
           )}
           {manifest && (
             <>
@@ -405,6 +408,9 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   导出回放结果
                 </a>
               </div>
+              <p className="muted small">
+                重新点击"建立回放"可从首个评估样本开始，旧会话证据保留。
+              </p>
             </div>
           )}
           {!!runs.length && (
@@ -437,6 +443,7 @@ export function DatasetPanel({ state: s, act }: { state: State; act: Act }) {
                   导出所选回放
                 </a>
               )}
+              <p className="muted small">列出最近 100 个会话中的回放记录。</p>
             </div>
           )}
         </div>
