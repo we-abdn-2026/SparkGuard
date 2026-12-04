@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from datetime import datetime, timezone
+import copy
 import math
 import platform
 import sqlite3
@@ -14,11 +15,12 @@ import numpy as np
 
 from src.pipeline import Monitor, ROOT
 from src.api.profiles import claim_database, resolve_profile
-from src.datasets import DatasetStore, digest
-from src.acquisition import AcquisitionStore
+from src.asset_io import SharedAssets
+from src.datasets import digest
+from src.acquisition import acquisition_io
 from src.composition import Composition
 from src.review_study import ReviewStudyStore
-from src.inspection.results import ResultStore, detection_record
+from src.inspection.results import detection_record
 from src.inspection.quality_gate import quality_reasons
 from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
@@ -46,18 +48,19 @@ class Workstation:
                              if self.profile != 'lab' else None)
         self.models = ModelManager(self.monitor.store.path, self.monitor.settings['model'],
                                    self.lock, lambda: self.monitor.pending is not None or self.maintenance_busy)
-        self.datasets = shared_assets.datasets if shared_assets else DatasetStore(self.monitor.store.path.parent / "datasets")
-        self.acquisition = (shared_assets.acquisition if shared_assets else
-                            AcquisitionStore(self.monitor.store.path.parent / "acquisition", self.datasets))
+        self.shared_assets = (shared_assets if isinstance(shared_assets, SharedAssets) else
+                              shared_assets.shared_assets if shared_assets is not None else
+                              SharedAssets(self.monitor.store.path.parent))
+        self.datasets = self.shared_assets.datasets
+        self.acquisition = self.shared_assets.acquisition
         self.composition = Composition(self.datasets, self.acquisition)
         self.review_studies = ReviewStudyStore(self.monitor.store.path.parent / 'review-studies')
         self.preview = None
         self.preview_content: bytes | None = None
         self.preview_deadline = 0.0
         self.preview_error = ""
-        self.acquisition_revision = 0
-        self.results = (shared_assets.results if shared_assets else
-                        ResultStore(self.monitor.store.path.parent / "inspection-results", self.datasets))
+        self.preview_saving = 0
+        self.results = self.shared_assets.results
         self.replay = None
         self.vision_frame = None
         self.vision_loading = False
@@ -75,10 +78,19 @@ class Workstation:
             self.models.start_health()
         self.thread.start()
 
+    @property
+    def acquisition_revision(self) -> int:
+        return self.shared_assets.current_revision()
+
+    def require_preview_idle(self):
+        if self.preview_saving > 0:
+            raise RuntimeError('预览样本留存进行中，请等待完成后操作')
+
     def begin_maintenance(self):
         with self.lock:
             if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                    self.vision_frame is not None or self.monitor.pending is not None or self.models.operation or
+                    self.vision_frame is not None or self.preview_saving > 0 or
+                    self.monitor.pending is not None or self.models.operation or
                     (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
                 raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
             self.maintenance_busy = True
@@ -109,6 +121,7 @@ class Workstation:
             raise RuntimeError('Lab 只允许显式固定回放，不允许实时采样')
         if self.vision_loading or self.vision_frame is not None:
             raise RuntimeError('视觉模型加载或上一帧推理进行中，请等待完成')
+        self.require_preview_idle()
         self.clear_preview()
         try:
             if self.replay is None:
@@ -174,6 +187,7 @@ class Workstation:
 
     def activate_vision(self, runtime):
         self.require_vision_idle()
+        self.require_preview_idle()
         if self.running or self.replay is not None:
             raise RuntimeError('请暂停监测并切回普通采集源，再连接视觉模型')
         if self.monitor.pending is not None:
@@ -195,6 +209,7 @@ class Workstation:
 
     def preview_capture(self):
         self.require_vision_idle()
+        self.require_preview_idle()
         if self.running or self.replay is not None:
             raise RuntimeError("请暂停监测并切回普通采集源，再进行取景预检")
         self.clear_preview()
@@ -226,25 +241,42 @@ class Workstation:
             raise RuntimeError(str(exc)) from exc
 
     def save_preview(self, batch_id: str, token: str, split: str, origin: str, conditions: dict, label: dict):
-        if self.running or self.replay is not None:
-            raise RuntimeError("请暂停监测并切回普通采集源，再留存预览")
-        preview = self.preview
-        if (preview is None or token != preview["token"] or self.preview_content is None or
-                preview["session"] != self.monitor.session or preview["generation"] != self.monitor.baseline_generation
-                or time.monotonic() > self.preview_deadline):
-            raise RuntimeError("预览已失效，请重新采集一帧再留存")
-        if preview["source"] == "synthetic":
-            origin = "synthetic"
-        elif preview["source"] == "camera":
-            origin = "real"
-        record = self.acquisition.save(batch_id, preview, self.preview_content, split=split,
-                                       origin=origin, conditions=conditions, label=label)
-        self.acquisition_revision += 1
-        return record
+        write_token = self.shared_assets.begin_write()
+        reserved = False
+        published = False
+        try:
+            with self.lock:
+                if self.running or self.replay is not None:
+                    raise RuntimeError("请暂停监测并切回普通采集源，再留存预览")
+                preview = self.preview
+                content = self.preview_content
+                if (preview is None or token != preview["token"] or content is None or
+                        preview["session"] != self.monitor.session or preview["generation"] != self.monitor.baseline_generation
+                        or time.monotonic() > self.preview_deadline):
+                    raise RuntimeError("预览已失效，请重新采集一帧再留存")
+                preview_snapshot = copy.deepcopy(preview)
+                content_bytes = bytes(content)
+                effective_origin = ("synthetic" if preview_snapshot["source"] == "synthetic"
+                                    else "real" if preview_snapshot["source"] == "camera" else origin)
+                self.preview_saving += 1
+                reserved = True
+            with self.shared_assets.io_lock, acquisition_io():
+                record = self.acquisition.save(
+                    batch_id, preview_snapshot, content_bytes,
+                    split=split, origin=effective_origin, conditions=conditions, label=label,
+                )
+            published = True
+            return record
+        finally:
+            if reserved:
+                with self.lock:
+                    self.preview_saving -= 1
+            self.shared_assets.end_write(write_token, bump_revision=published)
 
     def prepare_replay(self, dataset_id: str, result_id: str | None = None):
         """Validate before replacing the workstation; failure leaves the old session usable."""
         self.require_vision_idle()
+        self.require_preview_idle()
         if self.running:
             raise RuntimeError("请先暂停当前监测，再建立回放")
         self.monitor.poll_review()
@@ -312,6 +344,7 @@ class Workstation:
         if self.profile == 'lab':
             raise RuntimeError('Lab 禁止打开实时采集源')
         self.require_vision_idle()
+        self.require_preview_idle()
         if self.replay is not None:
             self.monitor.poll_review()
             if self.monitor.pending is not None:

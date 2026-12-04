@@ -53,8 +53,9 @@ def backup_workspace(store, destination):
         snapshot = Path(temporary) / database.name
         store.backup(snapshot)
         manifest = {'schema_version': 1, 'database': database.name, 'created': time.time(),
-                    'scope': '会话数据库、受管数据集、采集留存、上游结果、复核研究、视觉资产、模型配置及旧会话归档',
-                    'excluded': ['项目源码与 Python/Node 依赖', '外部原始数据和视频', '官方语言模型 GGUF 缓存与 Ollama 运行时/驻留库', '进程 PID、运行日志和浏览器草稿'],
+                    'scope': '生产会话数据库、受管数据集、采集留存、上游结果、生产复核研究、视觉资产、模型配置及旧会话归档',
+                    'excluded': ['项目源码与 Python/Node 依赖', '外部原始数据和视频', '独立 Lab 实验数据库（lab.db）与 Lab 私有复核研究',
+                                 '官方语言模型 GGUF 缓存与 Ollama 运行时/驻留库', '进程 PID、运行日志和浏览器草稿'],
                     'files': {}}
         with ZipFile(destination, 'x', compression=ZIP_DEFLATED, compresslevel=1) as archive:
             for path in [snapshot, *files]:

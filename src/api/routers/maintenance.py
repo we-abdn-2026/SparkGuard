@@ -55,7 +55,12 @@ def backup(request: Request):
 @router.post('/api/maintenance/workspace-backup')
 def workspace_backup(request: Request):
     s = station(request)
-    s.begin_maintenance()
+    freeze = s.shared_assets.freeze_writes()
+    try:
+        s.begin_maintenance()
+    except Exception:
+        s.shared_assets.thaw_writes(freeze)
+        raise
     temporary = tempfile.TemporaryDirectory(prefix='spark-workspace-backup-')
     try:
         target = Path(temporary.name) / 'spark-workspace.zip'
@@ -68,7 +73,11 @@ def workspace_backup(request: Request):
     except Exception:
         temporary.cleanup()
         raise
-    finally: s.end_maintenance()
+    finally:
+        try:
+            s.end_maintenance()
+        finally:
+            s.shared_assets.thaw_writes(freeze)
 
 
 @router.post('/api/maintenance/retention-preview')

@@ -10,11 +10,12 @@ from fastapi import HTTPException
 
 def host_path_endpoint(method, path):
     """Gate old/unrestricted upstreams before Fleet forwards host path requests."""
-    return (path == 'local/paths' or method == 'POST' and (
-        path in ('source', 'datasets/import', 'inspection-results/import', 'vision/models/import',
-                 'vision/models/import-release', 'vision/connect', 'review-studies/import',
-                 'model/configure', 'model/connect', 'model/policy') or
-        bool(re.fullmatch(r'vision/models/[^/]+/repair|model/(check|start|restart|prepare|validate|switch|rollback)', path))))
+    target = path[4:] if path.startswith('lab/') else path
+    return (target == 'local/paths' or method == 'POST' and (
+        target in ('source', 'datasets/import', 'inspection-results/import', 'vision/models/import',
+                   'vision/models/import-release', 'vision/connect', 'review-studies/import',
+                   'model/configure', 'model/connect', 'model/policy') or
+        bool(re.fullmatch(r'vision/models/[^/]+/repair|model/(check|start|restart|prepare|validate|switch|rollback)', target))))
 
 
 class PathAccess:

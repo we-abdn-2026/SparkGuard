@@ -154,6 +154,7 @@ def connect_vision(command: VisionCommand, request: Request):
     root = s.vision_catalog.asset_path(command.model_id) if command.model_id else path_access(request).checked(command.path, tree=True)
     with s.lock:
         s.require_vision_idle()
+        s.require_preview_idle()
         if s.running or s.replay is not None or s.monitor.pending is not None:
             raise RuntimeError('请暂停监测、结束模型复核并切回普通采集源')
         token = (s.monitor.session, s.monitor.baseline_generation, s.monitor.frame_count)

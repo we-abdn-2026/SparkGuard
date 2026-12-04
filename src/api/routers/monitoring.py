@@ -76,6 +76,8 @@ def capture(command: CaptureCommand, request: Request):
             s.running = False
         else:
             s.require_vision_idle()
+            if command.action in ("start", "sample"):
+                s.require_preview_idle()
             if s.monitor.baseline is None:
                 raise RuntimeError("请先采集正常基线")
             if command.action in ("start", "sample") and s.replay_state() and s.replay_state()["completed"]:

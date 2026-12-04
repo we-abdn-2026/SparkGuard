@@ -52,6 +52,7 @@ COMPATIBILITY_RESOURCES = {
     'src/api/routers/maintenance.py', 'tests/fixtures/api_openapi_slice7.json',
     'src/api/routers/acquisition.py', 'src/api/routers/datasets_eval.py', 'src/api/routers/review.py',
     'src/api/history.py', 'tests/test_history_queries.py',
+    'src/asset_io.py', 'tests/test_shared_asset_io.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

@@ -28,17 +28,15 @@ router = APIRouter()
 @router.post('/api/composition/preflight')
 def composition_preflight(command: CompositionCommand, request: Request):
     s = station(request)
-    with s.lock, acquisition_io():
+    with s.shared_assets.read_scope(map_os_error=True):
         return s.composition.preflight(command)
 
 
 @router.post('/api/composition/publish')
 def composition_publish(command: PublishCompositionCommand, request: Request):
     s = station(request)
-    with s.lock, acquisition_io():
-        result = s.composition.publish(command)
-        s.acquisition_revision += 1
-        return result
+    with s.shared_assets.write_scope(bump_revision=True, map_os_error=True):
+        return s.composition.publish(command)
 
 
 @router.post("/api/replay")

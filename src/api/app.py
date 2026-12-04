@@ -79,6 +79,10 @@ def create_app(database: Path | None = None, serve_frontend: bool = True, remote
         write = request.method not in ('GET', 'HEAD', 'OPTIONS') and request.url.path.startswith('/api/')
         if write and s:
             def begin_write():
+                if (request.url.path in ('/api/lab/datasets/import', '/api/lab/inspection-results/import',
+                                         '/api/lab/composition/publish')
+                        and s.shared_assets.is_frozen()):
+                    return False
                 with s.lock:
                     if s.maintenance_busy:
                         return False
