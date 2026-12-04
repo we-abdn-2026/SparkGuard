@@ -15,10 +15,12 @@ import type { Act } from "./MonitorPage";
 import type {
   Baseline,
   EvidenceEvent,
+  ForecastingSnapshot,
   RegimeDetailResponse,
   RegimeListResponse,
   RegimeSuggestionsResponse,
   RegimeVersion,
+  ShiftMetricSnapshot,
   State,
 } from "./types";
 import {
@@ -53,6 +55,9 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
   const [regimeName, setRegimeName] = useState("");
   const [regimeDesc, setRegimeDesc] = useState("");
   const [regimeReload, setRegimeReload] = useState(0);
+  const [forecastSnap, setForecastSnap] = useState<ForecastingSnapshot | null>(
+    null,
+  );
   const contextEpoch = s.context?.context_epoch ?? 0;
   useEffect(() => {
     const controller = new AbortController();
@@ -84,11 +89,18 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
         undefined,
         controller.signal,
       ),
+      api<ForecastingSnapshot>(
+        "/forecasting",
+        "GET",
+        undefined,
+        controller.signal,
+      ),
     ])
-      .then(([listRes, sugRes]) => {
+      .then(([listRes, sugRes, fcRes]) => {
         if (controller.signal.aborted) return;
         setRegimeData(listRes);
         setSuggestions(sugRes);
+        setForecastSnap(fcRes);
         if (!selectedRegimeId && listRes.items.length > 0) {
           const initialReg =
             listRes.active_regime?.regime_id ?? listRes.items[0].regime_id;
@@ -316,6 +328,100 @@ export function BaselinePage({ state: s, act }: { state: State; act: Act }) {
               当前窗口 {s.latest.window_count} 帧。一致性统计至少需要 10
               帧且窗口内检测结果全部可用，当前证据不足。
             </div>
+          )}
+          {profile !== "lab" && forecastSnap && (
+            <Panel
+              title="分布偏移健康统计（PSI / Wasserstein / RBF-MMD²）"
+              action={
+                <Badge
+                  tone={
+                    forecastSnap.distribution_shift.status === "ok"
+                      ? "blue"
+                      : ""
+                  }
+                >
+                  {forecastSnap.distribution_shift.status === "ok"
+                    ? "偏移已计算"
+                    : "等待样本满 30 帧"}
+                </Badge>
+              }
+            >
+              <div
+                className="table-scroll"
+                role="region"
+                aria-label="分布偏移统计表"
+                tabIndex={0}
+              >
+                <table className="comparison-table">
+                  <thead>
+                    <tr>
+                      <th>指标</th>
+                      <th>有效参考 / 当前样本</th>
+                      <th>PSI</th>
+                      <th>Wasserstein</th>
+                      <th>RBF-MMD²</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(
+                      [
+                        "sharpness",
+                        "brightness",
+                        "contrast",
+                        "noise_level",
+                        s.inspection_source.producer?.score_semantics ===
+                        "anomaly_score"
+                          ? "anomaly_score"
+                          : "confidence",
+                      ] as const
+                    ).map((mKey) => {
+                      const sm: ShiftMetricSnapshot | undefined =
+                        forecastSnap.distribution_shift.metrics[mKey];
+                      const mLabel =
+                        metrics[mKey] ??
+                        (mKey === "anomaly_score" ? "异常分数" : "上游置信度");
+                      if (!sm) return null;
+                      const stText =
+                        sm.status === "ok"
+                          ? "有效"
+                          : sm.status === "degraded_baseline"
+                            ? "基线常量退化"
+                            : sm.status === "insufficient_reference_samples"
+                              ? `参考不足 (<${sm.min_required_samples})`
+                              : sm.status === "insufficient_current_samples"
+                                ? `当前不足 (<${sm.min_required_samples})`
+                                : "不可用";
+                      return (
+                        <tr key={mKey}>
+                          <td>{mLabel}</td>
+                          <td>
+                            {sm.valid_reference_count}/
+                            {sm.total_reference_count} ·{" "}
+                            {sm.valid_current_count}/
+                            {sm.current_window_capacity}
+                          </td>
+                          <td>{sm.psi !== null ? sm.psi.toFixed(4) : "—"}</td>
+                          <td>
+                            {sm.wasserstein !== null
+                              ? sm.wasserstein.toFixed(3)
+                              : "—"}
+                          </td>
+                          <td>{sm.mmd2 !== null ? sm.mmd2.toFixed(5) : "—"}</td>
+                          <td>
+                            <span className="muted">{stText}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="muted small">
+                固定基线分位边界与中位成对核带宽；每项统计要求参考与当前窗口各至少
+                30 个有效样本。
+              </p>
+            </Panel>
           )}
           <Panel title="位置与配准" action={<Crosshair size={18} />}>
             {registration && registration.response > 0.25 ? (

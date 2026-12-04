@@ -510,6 +510,7 @@ main {
 .panel > .saved-assessment,
 .panel > .hard-case-bar,
 .panel > .regime-suggestions,
+.panel > .forecast-health-strip,
 .panel > .model-empty,
 .panel > ul,
 .panel > h3 {
@@ -3231,4 +3232,66 @@ input[type="range"] {
     padding: 6px 10px;
     font-size: 12px;
   }
+}
+.trend-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.forecast-health-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding-top: 12px;
+  border-top: 1px solid #2b3138;
+  font-size: 11px;
+  color: #9aa7b6;
+  font-variant-numeric: tabular-nums;
+}
+.forecast-warmup-note {
+  margin: 0 0 8px;
+}
+.chart-legend .forecast-line {
+  width: 14px;
+  height: 2px;
+  border-top: 2px dashed #ff8a3d;
+  display: inline-block;
+}
+.chart-legend .threshold-line {
+  width: 14px;
+  height: 2px;
+  border-top: 1px dashed #f2747d;
+  display: inline-block;
+}
+.backtest-candidates {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  display: grid;
+  gap: 6px;
+}
+.backtest-candidates legend {
+  padding: 0 6px;
+  font-size: 11px;
+  color: #9aa7b6;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.checkbox-row input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.inline-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }

@@ -83,8 +83,9 @@ def main():
                 expect(page).to_have_url(url+'/#'+new)
             routes = [('monitor', '监测工作台'), ('review', '事件复核'), ('baseline', '基线与漂移')]
             routes += [(f'models/{section}', '本地模型') for section in ('runtime', 'deployment', 'maintenance')]
-            routes += [(f'settings/{section}', '采集与维护') for section in ('guide', 'capture', 'vision', 'maintenance')]
-            routes += [('lab/datasets', '样本与回放'), ('lab/composition', '数据集编排'), ('lab/evaluation', '回放评估'),
+            routes += [(f'settings/{section}', '采集与维护') for section in ('guide', 'capture', 'vision', 'stream', 'maintenance')]
+            routes += [('lab/datasets', '样本与回放'), ('lab/composition', '数据集编排'),
+                       ('lab/evaluation', '回放评估'), ('lab/evaluation/forecasting', '回放评估'),
                        ('lab/study', '复核研究'), ('lab/baseline', '实验基线'), ('lab/review', '实验事件')]
             for width in (1440, 390):
                 page.set_viewport_size({'width': width, 'height': 1000})

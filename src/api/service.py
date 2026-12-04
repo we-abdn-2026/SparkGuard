@@ -26,6 +26,9 @@ from src.llm.management import ModelManager
 from src.llm.policy import DEFAULT_POLICY
 from src.inspection.catalog import VisionCatalog
 from src.inspection.live_stream import ConfigureInspectionStreamCommand, LiveInspectionStream
+from src.forecasting.backtesting import ForecastBacktestRunner
+from src.forecasting.contracts import FORECAST_SCHEMA_VERSION, ForecastConfigureCommand
+from src.forecasting.runtime import ForecastRuntime
 from src.line_control import LineControl
 from src.regimes import RegimeStore
 
@@ -65,6 +68,7 @@ class Workstation:
         self.results = self.shared_assets.results
         self.replay = None
         self.vision_frame = None
+        self.vision_frame_captured: tuple[float, float] | None = None
         self.stream_frame = None
         self.stream_frame_captured: tuple[float, float] | None = None
         self.vision_loading = False
@@ -87,6 +91,16 @@ class Workstation:
                     img, session=self.monitor.session, index=idx
                 )
             )
+        self.forecasting = ForecastRuntime(
+            self.monitor.store.path,
+            station_id=station_id,
+            enabled=(self.profile != 'lab'),
+        )
+        self.forecast_backtests = (
+            ForecastBacktestRunner(self.monitor.store.path, self.shared_assets)
+            if self.profile == 'lab'
+            else None
+        )
         if self.profile != 'lab':
             self.monitor.open_source("synthetic")
             if (
@@ -94,8 +108,11 @@ class Workstation:
                 or self.live_stream.snapshot()["status"] != "configured_pending_connect"
             ):
                 self.monitor.calibrate()
+                self.on_context_changed()
                 for _ in range(12):
                     self.sample()
+            else:
+                self.on_context_changed()
         self.thread = threading.Thread(target=self._loop, name=self.profile, daemon=True)
 
     def _model_busy(self) -> bool:
@@ -161,6 +178,7 @@ class Workstation:
                         self.replay_loading or self.regime_loading or self.vision_frame is not None or
                         self.is_stream_frame_pending() or self.preview_saving > 0 or
                         self.monitor.pending is not None or
+                        (self.forecast_backtests is not None and self.forecast_backtests.has_active_jobs()) or
                         (self.models is not None and self.models.operation is not None) or
                         (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
                     raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
@@ -229,13 +247,14 @@ class Workstation:
         self.require_preview_idle()
         self.clear_preview()
         try:
+            captured_utc = time.time()
+            captured_mono = time.monotonic()
             if self.replay is None:
-                captured_utc = time.time()
-                captured_mono = time.monotonic()
                 frame = self.monitor.read()
                 if self.monitor.vision is not None:
                     self.monitor.vision.submit(frame)
                     self.vision_frame = frame.copy()
+                    self.vision_frame_captured = (captured_utc, captured_mono)
                 elif self.monitor.inspection_source.get('kind') == 'external_live_stream':
                     assert self.live_stream is not None
                     _, immediate_record = self.live_stream.submit_frame(
@@ -247,11 +266,13 @@ class Workstation:
                         self.monitor.process(
                             frame, self.scenario, self.intensity, detection_record=immediate_record
                         )
+                        self._observe_forecast(captured_utc, captured_mono)
                     else:
                         self.stream_frame = frame.copy()
                         self.stream_frame_captured = (captured_utc, captured_mono)
                 else:
                     self.monitor.process(frame, self.scenario, self.intensity)
+                    self._observe_forecast(captured_utc, captured_mono)
             else:
                 replay = self.replay
                 if replay["position"] >= len(replay["samples"]):
@@ -261,6 +282,7 @@ class Workstation:
                 package = replay.get("inspection_results")
                 record = detection_record(package, sample, replay["position"]) if package else None
                 self.monitor.process(frame, sample={**sample, "dataset_id": replay["dataset_id"]}, detection_record=record)
+                self._observe_forecast(captured_utc, captured_mono, persist_events=False)
                 replay["position"] += 1
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
@@ -292,8 +314,11 @@ class Workstation:
         record = self.monitor.vision.poll()
         if record is None: return
         frame, self.vision_frame = self.vision_frame, None
+        cap_times, self.vision_frame_captured = self.vision_frame_captured, None
+        cap_utc, cap_mono = cap_times if cap_times is not None else (time.time(), time.monotonic())
         try:
             self.monitor.process(frame, detection_record=record)
+            self._observe_forecast(cap_utc, cap_mono)
             self.line_control.session = self.monitor.session
             self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ''
@@ -313,9 +338,11 @@ class Workstation:
         if record is None:
             return
         frame, self.stream_frame = self.stream_frame, None
-        self.stream_frame_captured = None
+        cap_times, self.stream_frame_captured = self.stream_frame_captured, None
+        cap_utc, cap_mono = cap_times if cap_times is not None else (time.time(), time.monotonic())
         try:
             self.monitor.process(frame, self.scenario, self.intensity, detection_record=record)
+            self._observe_forecast(cap_utc, cap_mono)
             if self.line_control is not None:
                 self.line_control.session = self.monitor.session
                 self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
@@ -414,13 +441,91 @@ class Workstation:
             ),
         }
 
+    def _observe_forecast(
+        self,
+        captured_utc: float,
+        captured_mono: float,
+        *,
+        persist_events: bool = True,
+    ) -> None:
+        """Feed committed frame measurements into ForecastRuntime without failing capture."""
+        if not self.forecasting.enabled or self.monitor.latest is None:
+            return
+        try:
+            closed_items = self.forecasting.observe_committed_frame(
+                latest=self.monitor.latest,
+                captured_utc=captured_utc,
+                captured_mono=captured_mono,
+            )
+            if persist_events and closed_items:
+                self.monitor.store.append(
+                    self.monitor.session,
+                    'forecast_observation',
+                    time.time(),
+                    {
+                        'schema_version': FORECAST_SCHEMA_VERSION,
+                        'frame': self.monitor.frame_count,
+                        'baseline_generation': self.monitor.baseline_generation,
+                        'closed_series': closed_items,
+                    },
+                )
+        except Exception as exc:
+            self.forecasting.record_error(str(exc))
+            if persist_events:
+                try:
+                    self.monitor.store.append(
+                        self.monitor.session,
+                        'forecast_error',
+                        time.time(),
+                        {
+                            'schema_version': FORECAST_SCHEMA_VERSION,
+                            'frame': self.monitor.frame_count,
+                            'baseline_generation': self.monitor.baseline_generation,
+                            'error': str(exc)[:1000],
+                        },
+                    )
+                except (sqlite3.Error, OSError):
+                    pass
+
+    def forecasting_snapshot(self) -> dict:
+        if not self.forecasting.enabled:
+            raise RuntimeError('当前运行档案不启用实时时序预测')
+        return self.forecasting.full_snapshot(lock=self.lock)
+
+    def configure_forecasting(self, command: ForecastConfigureCommand) -> dict:
+        if not self.forecasting.enabled:
+            raise RuntimeError('当前运行档案不启用实时时序预测')
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running:
+                raise RuntimeError('请先暂停监测，再修改时序预测配置')
+            self.monitor.context_epoch += 1
+            self.forecasting.configure(command)
+            self.on_context_changed()
+            self._state_epoch += 1
+        return self.forecasting.full_snapshot(lock=self.lock)
+
     def on_context_changed(self):
         """Invalidate transient preview, live-stream and forecasting state after a context change."""
         self.clear_preview()
+        self.vision_frame_captured = None
         self.stream_frame = None
         self.stream_frame_captured = None
         if self.live_stream is not None:
             self.live_stream.on_context_changed()
+        if self.forecasting.enabled:
+            m = self.monitor
+            self.forecasting.reset_context(
+                session=m.session,
+                baseline_generation=m.baseline_generation,
+                context_epoch=m.context_epoch,
+                regime_version_id=m.active_regime['version_id'] if m.active_regime else None,
+                baseline=m.baseline,
+                reference_records=m.reference_records,
+                inspection_source=m.inspection_source,
+                thresholds=m.detector.thresholds,
+            )
 
     def require_vision_idle(self):
         if self.vision_loading or self.vision_frame is not None or self.is_stream_frame_pending():
@@ -652,8 +757,15 @@ class Workstation:
                 if self.line_control is not None:
                     self.line_control.close()
             finally:
-                if self.models is not None:
-                    self.models.close()
+                try:
+                    if self.models is not None:
+                        self.models.close()
+                finally:
+                    try:
+                        self.forecasting.close()
+                    finally:
+                        if self.forecast_backtests is not None:
+                            self.forecast_backtests.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)

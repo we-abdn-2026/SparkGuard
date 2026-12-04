@@ -29,6 +29,8 @@ KNOWN_EVENT_KINDS = frozenset({
     'line_simulation',
     'line_control_context_reset',
     'regime_activated',
+    'forecast_observation',
+    'forecast_error',
 })
 
 DRIFT_SEARCH_LABELS = {

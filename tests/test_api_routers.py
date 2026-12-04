@@ -282,6 +282,12 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
     ('GET', '/api/sessions/fixture/incidents?baseline_generation=0', None),
     ('POST', '/api/sessions/fixture/incidents/1/assessment', {'outcome': 'false_alarm', 'note': ''}),
     ('POST', '/api/sessions/fixture/incidents/1/review', {'context': 'x' * 2001}),
+    ('POST', '/api/forecasting/configure', {'bucket_seconds': 15}),
+    ('POST', '/api/forecasting/configure', {'horizons': [3, 1]}),
+    ('POST', '/api/lab/forecasting/backtests', {'dataset_id': 'invalid'}),
+    ('GET', '/api/lab/forecasting/backtests?limit=101', None),
+    ('GET', '/api/lab/forecasting/backtests/INVALID!', None),
+    ('GET', '/api/lab/forecasting/reports/not64hex', None),
 ])
 def test_extracted_routes_validate_before_workstation_access(tmp_path, method, path, body):
     # No lifespan: invalid requests must be rejected before touching a station.

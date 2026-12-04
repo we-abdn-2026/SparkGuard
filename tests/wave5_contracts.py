@@ -19,9 +19,16 @@ WAVE5_ADDITIVE_ROUTES = (
     ("POST", "/api/inspection-stream/connect"),
     ("POST", "/api/inspection-stream/disconnect"),
     ("POST", "/api/inspection-stream/results"),
+    ("GET", "/api/forecasting"),
+    ("POST", "/api/forecasting/configure"),
 )
 
-WAVE5_LAB_ADDITIVE_ROUTES: tuple[tuple[str, str], ...] = ()
+WAVE5_LAB_ADDITIVE_ROUTES = (
+    ("POST", "/api/lab/forecasting/backtests"),
+    ("GET", "/api/lab/forecasting/backtests"),
+    ("GET", "/api/lab/forecasting/backtests/{job_id}"),
+    ("GET", "/api/lab/forecasting/reports/{report_id}"),
+)
 
 # (method, concrete_path, viewer_allowed, operator_allowed, admin_allowed)
 WAVE5_ADDITIVE_AUTHORIZATION = (
@@ -37,6 +44,8 @@ WAVE5_ADDITIVE_AUTHORIZATION = (
     ("POST", "/api/inspection-stream/connect", False, False, True),
     ("POST", "/api/inspection-stream/disconnect", False, False, True),
     ("POST", "/api/inspection-stream/results", False, False, True),
+    ("GET", "/api/forecasting", True, True, True),
+    ("POST", "/api/forecasting/configure", False, False, True),
 )
 
 WAVE5_OPTIONAL_REQUEST_FIELDS = {
@@ -51,12 +60,17 @@ WAVE5_OPTIONAL_REQUEST_FIELDS = {
 WAVE5_COMPONENT_SCHEMAS = (
     "ActivateRegimeCommand",
     "Alignment",
+    "BucketPolicySpec",
+    "ClockPolicySpec",
     "ConfigureInspectionStreamCommand",
     "CreateRegimeCommand",
     "CreateRegimeVersionCommand",
     "CurrentBaselineSource",
     "DispositionAction",
     "ExpectedObservationContext",
+    "ForecastBacktestCommand",
+    "ForecastConfigureCommand",
+    "ForecasterSpec",
     "HardCaseEnrollCommand",
     "Producer",
     "PublishedDatasetSource",
@@ -65,6 +79,7 @@ WAVE5_COMPONENT_SCHEMAS = (
     "RecoveryObservation",
     "RegimeMetadata",
     "StreamResultPayload",
+    "SyntheticDegradationSpec",
 )
 
 WAVE5_ROUTER_PATHS = {
@@ -84,6 +99,10 @@ WAVE5_ROUTER_PATHS = {
         "/api/inspection-stream/connect",
         "/api/inspection-stream/disconnect",
         "/api/inspection-stream/results",
+    }),
+    "forecasting": frozenset({
+        "/api/forecasting",
+        "/api/forecasting/configure",
     }),
 }
 

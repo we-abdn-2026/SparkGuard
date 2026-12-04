@@ -1395,6 +1395,7 @@ class RegimeStore:
                 m.baseline_frame = prepared.decoded_images[0]
                 m.last_frame = prepared.decoded_images[-1]
                 m.baseline = new_baseline
+                m.reference_records = list(prepared.records)
                 m.active_regime = {
                     "regime_id": regime_id,
                     "version_id": command.version_id,

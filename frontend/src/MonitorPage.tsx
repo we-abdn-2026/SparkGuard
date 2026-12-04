@@ -12,9 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
+import { ForecastChart, renderTtdBadge } from "./ForecastChart";
 import { InspectionEvidence } from "./InspectionResults";
 import type {
   Bundle,
+  ForecastingSnapshot,
   Frame,
   Incident,
   RegimeListResponse,
@@ -51,9 +53,14 @@ export function MonitorPage({
   const { can } = useAccess();
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
+  const [trendMode, setTrendMode] = useSessionValue("monitor:trend", "frames");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
   const contextEpoch = s.context?.context_epoch ?? 0;
   const scope = `${s.session}:${s.baseline_generation}:${contextEpoch}`;
+  const [forecastState, setForecastState] = useState<{
+    scope: string;
+    data: ForecastingSnapshot;
+  } | null>(null);
   const [regimeList, setRegimeList] = useState<RegimeListResponse | null>(null);
   const [candidateKey, setCandidateKey] = useState("");
   const [switchNote, setSwitchNote] = useState("");
@@ -123,6 +130,28 @@ export function MonitorPage({
     return () => controller.abort();
   }, [s.session, s.baseline_generation, contextEpoch]);
   useEffect(() => {
+    const controller = new AbortController();
+    api<ForecastingSnapshot>(
+      "/forecasting",
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        if (
+          res.context.session === s.session &&
+          res.context.baseline_generation === s.baseline_generation
+        ) {
+          setForecastState({ scope, data: res });
+        }
+      })
+      .catch(() => {
+        /* non-fatal on offline/lab */
+      });
+    return () => controller.abort();
+  }, [scope, s.frame_count, s.event_revision]);
+  useEffect(() => {
     setLinks((previous) =>
       previous.key === frameKey ? previous : { key: frameKey, items: [] },
     );
@@ -189,6 +218,11 @@ export function MonitorPage({
   const trendHistory = s.history.slice(-Number(windowSize));
   const stream = s.inspection_stream;
   const streamPending = stream?.status === "processing";
+  const forecast =
+    forecastState?.scope === scope ? forecastState.data : undefined;
+  const activeForecastSeries = forecast?.series[metric];
+  const activeShift = forecast?.distribution_shift.metrics[metric];
+  const overrideProd = forecast?.override_stats.production;
   return (
     <>
       <div className="page-heading">
@@ -598,32 +632,87 @@ export function MonitorPage({
             </div>
           </Panel>
           <Panel
-            title={`${metrics[metric]}趋势`}
+            title={
+              trendMode === "forecast"
+                ? `${metrics[metric]}时序预测`
+                : `${metrics[metric]}趋势`
+            }
             action={
-              <label className="compact-control">
-                显示窗口
-                <select
-                  aria-label="趋势显示窗口"
-                  value={windowSize}
-                  onChange={(e) => {
-                    setWindowSize(e.target.value);
-                    selectFrame(null);
-                  }}
-                >
-                  <option value="30">最近 30 帧</option>
-                  <option value="100">最近 100 帧</option>
-                  <option value="300">最近 300 帧</option>
-                </select>
-              </label>
+              <div className="trend-panel-actions">
+                <div className="segmented">
+                  <button
+                    className={trendMode === "frames" ? "active" : ""}
+                    aria-pressed={trendMode === "frames"}
+                    onClick={() => setTrendMode("frames")}
+                  >
+                    帧序列
+                  </button>
+                  <button
+                    className={trendMode === "forecast" ? "active" : ""}
+                    aria-pressed={trendMode === "forecast"}
+                    onClick={() => setTrendMode("forecast")}
+                  >
+                    时序预测
+                  </button>
+                </div>
+                {trendMode === "frames" && (
+                  <label className="compact-control">
+                    显示窗口
+                    <select
+                      aria-label="趋势显示窗口"
+                      value={windowSize}
+                      onChange={(e) => {
+                        setWindowSize(e.target.value);
+                        selectFrame(null);
+                      }}
+                    >
+                      <option value="30">最近 30 帧</option>
+                      <option value="100">最近 100 帧</option>
+                      <option value="300">最近 300 帧</option>
+                    </select>
+                  </label>
+                )}
+              </div>
             }
           >
-            <Trend
-              history={trendHistory}
-              baseline={s.baseline}
-              metric={metric}
-              selectFrame={selectFrame}
-              selectedFrame={selectedFrame}
-            />
+            {trendMode === "forecast" ? (
+              <ForecastChart
+                seriesData={activeForecastSeries}
+                bucketSeconds={forecast?.config.bucket_seconds ?? 10}
+                observingHistoryFrame={selectedFrame}
+              />
+            ) : (
+              <Trend
+                history={trendHistory}
+                baseline={s.baseline}
+                metric={metric}
+                selectFrame={selectFrame}
+                selectedFrame={selectedFrame}
+              />
+            )}
+            {!observing && forecast && (
+              <div
+                className="forecast-health-strip"
+                aria-label="预测与偏移健康摘要"
+              >
+                <span>
+                  {renderTtdBadge(
+                    activeForecastSeries?.envelope.time_to_threshold,
+                  )}
+                </span>
+                <span>
+                  {activeShift?.status === "ok" ||
+                  activeShift?.status === "degraded_baseline"
+                    ? `PSI ${activeShift.psi !== null ? activeShift.psi.toFixed(3) : "—"} · MMD² ${activeShift.mmd2 !== null ? activeShift.mmd2.toFixed(4) : "—"}（样本 ${activeShift.valid_current_count}/${activeShift.valid_reference_count}）`
+                    : `偏移待满窗（参考 ${activeShift?.valid_reference_count ?? 0}/30 · 当前 ${activeShift?.valid_current_count ?? 0}/30）`}
+                </span>
+                <span>
+                  {overrideProd
+                    ? `人工推翻率 ${overrideProd.override_rate !== null ? `${(overrideProd.override_rate * 100).toFixed(1)}%` : "—"} · 覆盖 ${overrideProd.pair_coverage !== null ? `${(overrideProd.pair_coverage * 100).toFixed(1)}%` : "—"}（${overrideProd.paired_count}/${overrideProd.scope_count}）`
+                    : "人工推翻率 —"}
+                </span>
+              </div>
+            )}
           </Panel>
           {!observing && <LineControlPanel state={s} act={act} />}
         </div>

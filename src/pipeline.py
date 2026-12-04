@@ -91,6 +91,7 @@ class Monitor:
         self.context_epoch = 0
         self.active_regime: dict[str, Any] | None = None
         self.calibrated_reference: dict[str, Any] | None = None
+        self.reference_records: list[DetectionRecord] = []
         self.pending_generation = 0
         self.pending_incident_id: int | None = None
         self.previous_frame: np.ndarray | None = None
@@ -153,6 +154,7 @@ class Monitor:
         self.context_epoch += 1
         self.active_regime = None
         self.calibrated_reference = None
+        self.reference_records = []
         self.baseline = None
         self.baseline_frame = None
         self.last_frame = None

@@ -132,6 +132,7 @@ def commit_baseline(monitor: "Monitor", prepared: "PreparedBaseline") -> None:
     monitor.baseline_frame = prepared.images[0]
     monitor.last_frame = prepared.images[-1]
     monitor.baseline = baseline
+    monitor.reference_records = list(prepared.records) if prepared.records is not None else []
     if encoded_reference_pngs is not None and prepared.records is not None:
         monitor.calibrated_reference = {
             "generation": monitor.baseline_generation,

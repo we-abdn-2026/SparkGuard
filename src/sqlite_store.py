@@ -13,7 +13,7 @@ import sqlite3
 from src.query_projections import PROJECTION_TABLE_COLUMNS, migrate_query_projections
 
 TIMEOUT_SECONDS = 10
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 REGIME_TABLE_COLUMNS = {
     'regimes': ('id', 'created', 'created_by'),
@@ -22,6 +22,13 @@ REGIME_TABLE_COLUMNS = {
         'manifest_json', 'manifest_sha256', 'bundle_sha256',
     ),
     'workstation_preferences': ('key', 'schema_version', 'payload'),
+}
+
+FORECAST_TABLE_COLUMNS = {
+    'forecast_backtest_jobs': (
+        'id', 'created', 'updated', 'status',
+        'spec_json', 'report_id', 'error',
+    ),
 }
 
 
@@ -129,7 +136,30 @@ def _regimes_and_preferences(db):
     )
 
 
-MIGRATIONS = (_base_schema, _command_history, migrate_query_projections, _regimes_and_preferences)
+def _forecast_backtest_jobs(db):
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS forecast_backtest_jobs ('
+        'id TEXT PRIMARY KEY, '
+        'created REAL NOT NULL, '
+        'updated REAL NOT NULL, '
+        'status TEXT NOT NULL, '
+        'spec_json TEXT NOT NULL, '
+        'report_id TEXT, '
+        'error TEXT NOT NULL)'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS forecast_backtest_jobs_created '
+        'ON forecast_backtest_jobs(created DESC, id)'
+    )
+
+
+MIGRATIONS = (
+    _base_schema,
+    _command_history,
+    migrate_query_projections,
+    _regimes_and_preferences,
+    _forecast_backtest_jobs,
+)
 TABLE_COLUMNS = {
     'events': ('id', 'session', 'kind', 'created', 'payload'),
     'model_tasks': ('id', 'created', 'record'),
@@ -137,6 +167,7 @@ TABLE_COLUMNS = {
     'line_commands': ('id', 'created', 'session', 'command', 'result', 'feedback', 'error', 'confirmation'),
     **PROJECTION_TABLE_COLUMNS,
     **REGIME_TABLE_COLUMNS,
+    **FORECAST_TABLE_COLUMNS,
 }
 
 
@@ -147,6 +178,8 @@ def _validate_schema(db, version):
         if table in PROJECTION_TABLE_COLUMNS and version < 3:
             continue
         if table in REGIME_TABLE_COLUMNS and version < 4:
+            continue
+        if table in FORECAST_TABLE_COLUMNS and version < 5:
             continue
         actual = tuple(row[1] for row in db.execute(f'PRAGMA table_info({table})'))
         if actual != columns:

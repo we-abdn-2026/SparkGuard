@@ -9,6 +9,8 @@ from src.api.routers import (
     acquisition,
     baseline,
     datasets_eval,
+    forecast_backtests,
+    forecasting,
     hard_cases,
     inspection_stream,
     lab_replay,
@@ -34,6 +36,8 @@ DOMAIN_ROUTERS = (
     hard_cases,
     regimes,
     inspection_stream,
+    forecasting,
+    forecast_backtests,
     lab_replay,
 )
 
