@@ -26,7 +26,7 @@ def prepare(directory, password, ports=(8506, 8507, 8505)):
         profiles = []
         for index, (name, port) in enumerate(zip(('demo-a', 'demo-b', 'gateway'), ports)):
             key = temporary / f'{name}.key'
-            key.write_text(secrets.token_urlsafe(48) + '\n'); key.chmod(0o600)
+            key.write_text(secrets.token_urlsafe(48) + '\n', encoding='utf-8'); key.chmod(0o600)
             profiles.append({'id': name, 'port': port, 'origin': f'http://127.0.0.1:{port}'})
             if name != 'gateway':
                 database = temporary / name / 'evidence.db'
@@ -50,7 +50,7 @@ def prepare(directory, password, ports=(8506, 8507, 8505)):
 
 def profiles(directory):
     directory = Path(directory).resolve(strict=True)
-    plan = json.loads((directory / 'plan.json').read_text())
+    plan = json.loads((directory / 'plan.json').read_text(encoding='utf-8'))
     rows = plan.get('profiles', [])
     if plan.get('format') != FORMAT or [p.get('id') for p in rows] != ['demo-a', 'demo-b', 'gateway']:
         raise ValueError('不是受支持的独立演示目录。')

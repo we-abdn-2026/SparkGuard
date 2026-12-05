@@ -210,7 +210,7 @@ def supervise(receipt):
         while not halted.is_set():
             if child.poll() is not None: raise RuntimeError(f'工作台进程已退出（{child.returncode}），请检查日志。')
             try:
-                headers = {'Authorization': 'Bearer '+Path(remote['token_file']).read_text().strip()} if remote else {}
+                headers = {'Authorization': 'Bearer '+Path(remote['token_file']).read_text(encoding='utf-8').strip()} if remote else {}
                 request = Request(record['url']+'/api/health', headers=headers)
                 with OPENER.open(request, timeout=2) as response: health = json.load(response)
                 if (health.get('instance') == record['instance']
@@ -230,7 +230,7 @@ def supervise(receipt):
                 try:
                     headers = {'Authorization':'Bearer '+record['token']}
                     if remote:
-                        headers = {'Authorization':'Bearer '+Path(remote['token_file']).read_text().strip(),
+                        headers = {'Authorization':'Bearer '+Path(remote['token_file']).read_text(encoding='utf-8').strip(),
                                    'X-Spark-Controller-Token':record['token']}
                     request = Request(record['url']+'/api/runtime/shutdown', method='POST', headers=headers)
                     with OPENER.open(request, timeout=3) as response: response.read()

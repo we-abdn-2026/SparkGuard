@@ -41,7 +41,7 @@ def no_remote_environment(monkeypatch):
 
 
 def test_app_contains_only_factory_infrastructure_and_local_access_handler():
-    tree = ast.parse(Path(entry.__file__).read_text())
+    tree = ast.parse(Path(entry.__file__).read_text(encoding='utf-8'))
     definitions = [node for node in ast.walk(tree)
                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
     assert {node.name for node in definitions} == {
@@ -60,7 +60,7 @@ def test_app_contains_only_factory_infrastructure_and_local_access_handler():
 def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path, monkeypatch, remote_enabled):
     dist = tmp_path / 'frontend/dist'
     dist.mkdir(parents=True)
-    (dist / 'index.html').write_text('frontend fixture')
+    (dist / 'index.html').write_text('frontend fixture', encoding='utf-8')
     monkeypatch.setattr(entry, 'ROOT', tmp_path)
     remote = RemoteAccess('a' * 48, 'http://testserver', 'alpha') if remote_enabled else None
     app = entry.create_app(tmp_path / 'evidence.db', remote=remote)
@@ -174,7 +174,7 @@ def test_command_imports_remain_the_same_model(name, module):
 def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enabled):
     # Captured before extraction; never derive the expected schema from current
     # handlers. Remote mode changes only the three access paths in this baseline.
-    fixture = json.loads(Path(__file__).with_name('fixtures').joinpath('api_openapi_slice7.json').read_text())
+    fixture = json.loads(Path(__file__).with_name('fixtures').joinpath('api_openapi_slice7.json').read_text(encoding='utf-8'))
     expected = fixture['local']
     if remote_enabled:
         expected['paths'] = {path: spec for path, spec in expected['paths'].items()
