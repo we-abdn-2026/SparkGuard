@@ -30,6 +30,11 @@ from wave6_contracts import (
     WAVE6_ADDITIVE_ROUTES,
     WAVE6_LAB_ADDITIVE_ROUTES,
 )
+from wave7_contracts import (
+    WAVE7_ADDITIVE_AUTHORIZATION,
+    WAVE7_ADDITIVE_ROUTES,
+    WAVE7_LAB_ADDITIVE_ROUTES,
+)
 from src.api.app import create_app
 from src.api.service import Workstation
 from src.monitoring.measurement_identity import LEGACY_MEASUREMENT_SOURCE_SHA256, measurement_identity
@@ -188,7 +193,7 @@ def test_api_route_inventory(tmp_path, monkeypatch, remote_accounts):
     remote = None if remote_accounts is None else RemoteAccess(
         's' * 48, 'http://testserver', 'fixture', tmp_path / 'accounts.db' if remote_accounts else None)
     app = create_app(tmp_path / 'unused.db', serve_frontend=False, remote=remote)
-    expected = list(API_ROUTES) + list(WAVE5_ADDITIVE_ROUTES) + list(WAVE6_ADDITIVE_ROUTES)
+    expected = list(API_ROUTES) + list(WAVE5_ADDITIVE_ROUTES) + list(WAVE6_ADDITIVE_ROUTES) + list(WAVE7_ADDITIVE_ROUTES)
     if remote_accounts is not None:
         expected += [('POST', '/api/access/login'), ('POST', '/api/access/logout')]
     if remote_accounts:
@@ -201,7 +206,7 @@ def test_api_route_inventory(tmp_path, monkeypatch, remote_accounts):
 
 @pytest.mark.parametrize(
     'method,path,viewer,operator,admin',
-    list(API_AUTHORIZATION) + list(WAVE5_ADDITIVE_AUTHORIZATION) + list(WAVE6_ADDITIVE_AUTHORIZATION),
+    list(API_AUTHORIZATION) + list(WAVE5_ADDITIVE_AUTHORIZATION) + list(WAVE6_ADDITIVE_AUTHORIZATION) + list(WAVE7_ADDITIVE_AUTHORIZATION),
 )
 @pytest.mark.parametrize('prefix', ['', '/stations/fixture'])
 def test_route_role_authorization_matrix(method, path, viewer, operator, admin, prefix):
@@ -218,6 +223,9 @@ def test_route_role_authorization_matrix(method, path, viewer, operator, admin, 
     ('OPTIONS', '/api/fleet/registry', (False, False, True)),
     ('GET', '/api/fleet/jobs/one', (False, False, True)),
     ('GET', '/api/fleet/assets/one', (False, False, True)),
+    ('GET', '/api/fleet/canary', (False, False, True)),
+    ('POST', '/api/fleet/canary', (False, False, True)),
+    ('GET', '/api/fleet/diagnostics', (True, True, True)),
     ('POST', '/api/fleet/registry', (False, False, True)),
     ('HEAD', '/api/state', (True, True, True)),
     ('OPTIONS', '/api/state', (True, True, True)),
@@ -253,6 +261,13 @@ def test_authorization_matrix_covers_every_registered_route():
         assert method == actual_method
         pattern = re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(template))
         assert re.fullmatch(pattern, path), (template, path)
+    assert len(WAVE7_ADDITIVE_AUTHORIZATION) == len(WAVE7_ADDITIVE_ROUTES)
+    for (method, template), (actual_method, path, *_) in zip(
+        WAVE7_ADDITIVE_ROUTES, WAVE7_ADDITIVE_AUTHORIZATION
+    ):
+        assert method == actual_method
+        pattern = re.sub(r'\\\{[^}]+\\\}', '[^/]+', re.escape(template))
+        assert re.fullmatch(pattern, path), (template, path)
 
 
 @pytest.mark.parametrize('prefix', ['', '/stations/fixture'])
@@ -260,7 +275,7 @@ def test_authorization_matrix_covers_every_registered_route():
 def test_lab_routes_are_admin_only(tmp_path, prefix, role):
     app = create_app(tmp_path / 'unused.db', False)
     lab = [(method, r.path) for r in app.routes if r.path.startswith('/api/lab/') for method in r.methods]
-    assert len(lab) == 33 + len(WAVE5_LAB_ADDITIVE_ROUTES) + len(WAVE6_LAB_ADDITIVE_ROUTES)
+    assert len(lab) == 33 + len(WAVE5_LAB_ADDITIVE_ROUTES) + len(WAVE6_LAB_ADDITIVE_ROUTES) + len(WAVE7_LAB_ADDITIVE_ROUTES)
     for method, path in lab:
         assert permitted(role, method, prefix + path) is (role == 'admin')
     for method in ('GET', 'HEAD', 'OPTIONS', 'POST', 'PATCH', 'DELETE'):

@@ -39,6 +39,12 @@ from wave6_contracts import (
     WAVE6_LAB_ADDITIVE_ROUTES,
     WAVE6_ROUTER_PATHS,
 )
+from wave7_contracts import (
+    WAVE7_ADDITIVE_ROUTES,
+    WAVE7_COMPONENT_SCHEMAS,
+    WAVE7_LAB_ADDITIVE_ROUTES,
+    WAVE7_ROUTER_PATHS,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -120,8 +126,8 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
                       for method in route.methods)
     assert len(grouped) == 81 and set(grouped.values()) == {1}
     assert grouped == Counter(pair for pair in API_ROUTES if pair[1] != '/api/access')
-    additive_router_paths = {**WAVE5_ROUTER_PATHS, **WAVE6_ROUTER_PATHS}
-    additive_routes = (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES)
+    additive_router_paths = {**WAVE5_ROUTER_PATHS, **WAVE6_ROUTER_PATHS, **WAVE7_ROUTER_PATHS}
+    additive_routes = (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES, *WAVE7_ADDITIVE_ROUTES)
     wave5_modules = {
         module.__name__.rsplit('.', 1)[-1]: module
         for module in route_catalog.DOMAIN_ROUTERS
@@ -199,10 +205,10 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
             if path.startswith('/api/lab/')
             for method in methods
         }
-        assert {pair for pair in (*WAVE5_LAB_ADDITIVE_ROUTES, *WAVE6_LAB_ADDITIVE_ROUTES)} <= lab_ops
+        assert {pair for pair in (*WAVE5_LAB_ADDITIVE_ROUTES, *WAVE6_LAB_ADDITIVE_ROUTES, *WAVE7_LAB_ADDITIVE_ROUTES)} <= lab_ops
         schema['paths'] = {path: value for path, value in schema['paths'].items()
                            if not path.startswith('/api/lab/')}
-        for method, path in (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES):
+        for method, path in (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES, *WAVE7_ADDITIVE_ROUTES):
             assert path in schema['paths'], f'missing additive OpenAPI path: {path}'
             lower = method.lower()
             assert lower in schema['paths'][path], f'missing additive OpenAPI method: {method} {path}'
@@ -219,7 +225,7 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
                 assert field_name not in required, f'optional field became required: {model_name}.{field_name}'
                 props.pop(field_name)
         # Remove ONLY explicitly registered Lab and additive schemas; unreviewed schemas fail equality.
-        for schema_name in ('LabCaptureCommand', *WAVE5_COMPONENT_SCHEMAS, *WAVE6_COMPONENT_SCHEMAS):
+        for schema_name in ('LabCaptureCommand', *WAVE5_COMPONENT_SCHEMAS, *WAVE6_COMPONENT_SCHEMAS, *WAVE7_COMPONENT_SCHEMAS):
             assert schema_name in components, f'missing declared component schema: {schema_name}'
             components.pop(schema_name)
         return schema

@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from src.remote_access import RemoteAccess
 from src.path_access import PathAccess, host_path_endpoint
 from src.protocol import PROTOCOL_VERSION, PRODUCT_VERSION
+from src.fleet_diagnostics import install_diagnostics
 from src.fleet_maintenance import install_maintenance
 from src.fleet_registry import FleetRegistry, StationDraft, RegistryConflict
 from src.fleet_inbox import install_inbox
@@ -89,6 +90,7 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
     access.install(app, mode='fleet')
     install_maintenance(app, registry, access)
     install_inbox(app, registry)
+    install_diagnostics(app, registry)
 
     app.state.registry = registry
 

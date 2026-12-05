@@ -9,6 +9,7 @@ import httpx
 from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.fleet_canary import install_canary
 from src.fleet_jobs import FleetJobs, JobRequest
 from src.inspection.catalog import VisionCatalog
 from src.datasets import file_digest
@@ -194,3 +195,18 @@ def install_maintenance(app, registry, access):
         return jobs.update(job_id, status='manually_resolved', finished=time.time(),
             message='人工结束待核对状态；不表示任务成功', confirmation=command.note.strip(),
             confirmed_by=access.actor(request)['username'])
+
+    def spawn_job(job_id: str) -> None:
+        task = asyncio.create_task(execute(job_id))
+        app.state.fleet_workers.add(task)
+        task.add_done_callback(app.state.fleet_workers.discard)
+
+    install_canary(
+        app,
+        registry,
+        access,
+        jobs=jobs,
+        catalog=catalog,
+        spawn_job=spawn_job,
+        reconcile_job_fn=reconcile,
+    )

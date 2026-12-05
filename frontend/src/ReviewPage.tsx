@@ -23,6 +23,7 @@ import type {
   DriftVerdict,
   Incident,
   ProductVerdict,
+  RcaToolPack,
   RecoveryStatus,
   Session,
   State,
@@ -59,7 +60,7 @@ export function ReviewPage({
   initialSession?: string;
   onOpened: () => void;
 }) {
-  const { api } = useApi();
+  const { api, apiUrl } = useApi();
 
   const { can, profile } = useAccess();
   const [session, setSession] = useSessionValue(
@@ -119,6 +120,8 @@ export function ReviewPage({
   const [context, setContext] = useSessionValue(draftKey + ":context", "");
   const [enrolling, setEnrolling] = useState(false);
   const [publishingCase, setPublishingCase] = useState(false);
+  const [rcaPack, setRcaPack] = useState<RcaToolPack | null>(null);
+  const [rcaBusy, setRcaBusy] = useState(false);
   const [showHeatmap, setShowHeatmap] = useSessionValue(
     "review:showHeatmap",
     true,
@@ -238,6 +241,9 @@ export function ReviewPage({
       clearTimeout(timer);
     };
   }, [session, selected]);
+  useEffect(() => {
+    setRcaPack(null);
+  }, [session, selected]);
   const visible = events;
   const payload =
       bundle?.event.id === selected ? bundle?.event.payload : undefined,
@@ -281,13 +287,27 @@ export function ReviewPage({
         <div>
           <h1>{profile === "lab" ? "实验事件" : "事件复核"}</h1>
         </div>
-        <button
-          disabled={!bundle}
-          onClick={() => download(`spark-event-${selected}.json`, bundle)}
-        >
-          <Download size={16} />
-          导出事件证据
-        </button>
+        <div className="heading-actions">
+          {profile !== "lab" && bundle && selected !== undefined && (
+            <a
+              className="button"
+              href={apiUrl(
+                `/api/sessions/${session}/audit-package?incident_id=${selected}`,
+              )}
+              download
+            >
+              <Download size={16} />
+              下载单事件合规审计包
+            </a>
+          )}
+          <button
+            disabled={!bundle}
+            onClick={() => download(`spark-event-${selected}.json`, bundle)}
+          >
+            <Download size={16} />
+            导出事件证据
+          </button>
+        </div>
       </div>
       {[sessionError, queueError, detailError, error]
         .filter(Boolean)
@@ -821,6 +841,72 @@ export function ReviewPage({
                       </p>
                     )}
                   </div>
+                  {profile !== "lab" && (
+                    <div className="rca-tools-section">
+                      <div className="cbr-section-head">
+                        <h3>按需只读取证（Agentic RCA）</h3>
+                        <button
+                          type="button"
+                          disabled={rcaBusy || selected === undefined}
+                          onClick={async () => {
+                            if (selected === undefined) return;
+                            const target = `${session}:${selected}`;
+                            setRcaBusy(true);
+                            setError("");
+                            try {
+                              const res = await api<RcaToolPack>(
+                                `${base}/rca-tools?window_hours=24`,
+                              );
+                              if (activeEvent.current === target)
+                                setRcaPack(res);
+                            } catch (e) {
+                              setError((e as Error).message);
+                            } finally {
+                              setRcaBusy(false);
+                            }
+                          }}
+                        >
+                          {rcaBusy ? "正在执行取证…" : "运行有界只读取证"}
+                        </button>
+                      </div>
+                      {(rcaPack ?? review?.rca_tools) ? (
+                        <div className="rca-tool-trace">
+                          {(rcaPack ?? review?.rca_tools)!.summary_clues
+                            .length > 0 && (
+                            <ul className="rca-clue-list">
+                              {(rcaPack ??
+                                review?.rca_tools)!.summary_clues.map(
+                                (clue, idx) => (
+                                  <li key={idx}>{clue}</li>
+                                ),
+                              )}
+                            </ul>
+                          )}
+                          <div className="spatial-cluster-tags">
+                            {(rcaPack ?? review?.rca_tools)!.tool_results.map(
+                              (tr) => (
+                                <span
+                                  key={tr.tool}
+                                  className="spatial-cluster-tag"
+                                >
+                                  {tr.tool} · {tr.status} ·{" "}
+                                  {tr.elapsed_ms.toFixed(1)}ms
+                                </span>
+                              ),
+                            )}
+                          </div>
+                          <p className="muted small">
+                            {(rcaPack ?? review?.rca_tools)!.scope_boundary}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="muted small">
+                          无外部命令权限，仅聚合近 24h
+                          趋势、历史案例、工况／记忆库变更记录与候选局部裁剪框。
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {profile !== "lab" && (
                     <>
                       <label>

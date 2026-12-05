@@ -13,6 +13,54 @@ type Job = {
   confirmation?: string;
 };
 type Asset = { id: string; name: string; mode: string; file_status?: string };
+type CanaryStage = {
+  index: number;
+  kind: "canary" | "batch";
+  stations: string[];
+  job_ids: string[];
+  status: string;
+  evaluation?: {
+    passed: boolean;
+    gate: string;
+    reasons: string[];
+  } | null;
+};
+type CanaryRollout = {
+  id: string;
+  created: number;
+  updated: number;
+  action: "switch" | "distribute-vision";
+  target: string;
+  rollback_target: string | null;
+  batch_size: number;
+  status: string;
+  current_stage: number;
+  message: string;
+  stages: CanaryStage[];
+  rollback?: {
+    action: string;
+    target: string | null;
+    dispatched_stations: string[];
+    skipped_attention_stations: { station_id: string; reason: string }[];
+  } | null;
+};
+const canaryStatusLabels: Record<string, string> = {
+  canary_running: "金丝雀观测中",
+  canary_ready: "金丝雀通过 · 待推进",
+  batch_running: "批次执行中",
+  batch_ready: "批次通过 · 待推进",
+  halted_attention: "门禁熔断暂停",
+  paused_interrupted: "重启已暂停",
+  succeeded: "全量完成",
+  aborted: "已人工终止",
+  rolled_back: "已发起回滚",
+};
+const fleetModeLabels: Record<string, string> = {
+  raw: "原图版",
+  aligned: "对齐版",
+  roi_crop: "几何裁剪版",
+  aligned_roi_crop: "对齐+裁剪版",
+};
 const actions: Record<string, string> = {
   check: "检查连接",
   prepare: "准备官方文件",
@@ -49,10 +97,24 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [rollouts, setRollouts] = useState<CanaryRollout[]>([]);
+  const [canaryCursor, setCanaryCursor] = useState<number | null>(null);
+  const [canaryAction, setCanaryAction] = useState<
+    "switch" | "distribute-vision"
+  >("switch");
+  const [canaryTarget, setCanaryTarget] = useState("spark-drift:1.7b-q4");
+  const [canaryAssetId, setCanaryAssetId] = useState("");
+  const [canaryStation, setCanaryStation] = useState("");
+  const [canaryRemaining, setCanaryRemaining] = useState<string[]>([]);
+  const [canaryBatchSize, setCanaryBatchSize] = useState(2);
+  const [canaryRollbackTarget, setCanaryRollbackTarget] = useState("");
   const refresh = async () => {
-    const [tasks, catalog] = await Promise.all([
+    const [tasks, catalog, canaryRes] = await Promise.all([
       control<{ items: Job[]; next_cursor: number | null }>("fleet/jobs"),
       control<{ assets: Asset[] }>("fleet/assets"),
+      control<{ items: CanaryRollout[]; next_cursor: number | null }>(
+        "fleet/canary",
+      ),
     ]);
     setJobs((old) => {
       const updates = new Map(tasks.items.map((item) => [item.id, item]));
@@ -60,6 +122,14 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
     });
     setCursor((old) => old ?? tasks.next_cursor);
     setAssets(catalog.assets);
+    setRollouts((old) => {
+      const updates = new Map(canaryRes.items.map((item) => [item.id, item]));
+      return [
+        ...canaryRes.items,
+        ...old.filter((item) => !updates.has(item.id)),
+      ];
+    });
+    setCanaryCursor((old) => old ?? canaryRes.next_cursor);
   };
   useEffect(() => {
     let live = true;
@@ -180,7 +250,7 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
                     .map((asset) => (
                       <option key={asset.id} value={asset.id}>
                         {asset.name} ·{" "}
-                        {asset.mode === "aligned" ? "对齐版" : "原图版"}
+                        {fleetModeLabels[asset.mode] ?? asset.mode}
                       </option>
                     ))}
                 </select>
@@ -252,6 +322,303 @@ export function FleetModelPanel({ stations }: { stations: Station[] }) {
           <button disabled={busy}>核验并登记配方</button>
         </form>
       </details>
+      <details className="panel fleet-asset-import">
+        <summary>
+          金丝雀分批灰度发布编排（单机试跑 → 健康门禁 → 分批推进）
+        </summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void operate(async () => {
+              const chosenTarget =
+                canaryAction === "distribute-vision"
+                  ? canaryAssetId
+                  : canaryTarget;
+              await control("fleet/canary", {
+                action: canaryAction,
+                target: chosenTarget,
+                canary_station_id: canaryStation,
+                remaining_stations: canaryRemaining,
+                batch_size: canaryBatchSize,
+                rollback_target: canaryRollbackTarget.trim() || null,
+              });
+              setMessage(
+                "金丝雀编排已创建并仅向首台试运行工位下发；观察稳定后请手动执行阶段核验并推进下一批。",
+              );
+            });
+          }}
+        >
+          <div className="fleet-form-grid">
+            <label>
+              灰度发布类型
+              <select
+                aria-label="灰度发布类型"
+                disabled={busy}
+                value={canaryAction}
+                onChange={(e) =>
+                  setCanaryAction(
+                    e.target.value as "switch" | "distribute-vision",
+                  )
+                }
+              >
+                <option value="switch">切换官方 Spark 模型</option>
+                <option value="distribute-vision">分发已登记视觉配方</option>
+              </select>
+            </label>
+            {canaryAction === "distribute-vision" ? (
+              <label>
+                目标视觉配方
+                <select
+                  required
+                  disabled={busy}
+                  value={canaryAssetId}
+                  onChange={(e) => setCanaryAssetId(e.target.value)}
+                >
+                  <option value="">请选择目标配方</option>
+                  {assets
+                    .filter((a) => a.file_status === "compatible")
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} · {fleetModeLabels[a.mode] ?? a.mode}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : (
+              <label>
+                目标 Spark 模型
+                <select
+                  disabled={busy}
+                  value={canaryTarget}
+                  onChange={(e) => setCanaryTarget(e.target.value)}
+                >
+                  <option value="spark-drift:1.7b-q4">Spark 1.7B</option>
+                  <option value="spark-drift:4b-q4">Spark 4B</option>
+                </select>
+              </label>
+            )}
+            <label>
+              首台金丝雀试跑工位
+              <select
+                aria-label="首台金丝雀试跑工位"
+                required
+                disabled={busy}
+                value={canaryStation}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setCanaryStation(next);
+                  setCanaryRemaining((old) => old.filter((id) => id !== next));
+                }}
+              >
+                <option value="">选择单台金丝雀工位</option>
+                {stations
+                  .filter((s) => s.enabled)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.id})
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              后续每批推进工位数
+              <input
+                aria-label="后续每批推进工位数"
+                type="number"
+                min={1}
+                max={16}
+                disabled={busy}
+                value={canaryBatchSize}
+                onChange={(e) => setCanaryBatchSize(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              显式回滚目标（选填，视觉回滚必填父配方 ID）
+              <input
+                aria-label="显式回滚目标"
+                disabled={busy}
+                maxLength={100}
+                placeholder={
+                  canaryAction === "switch"
+                    ? "留空默认调用边缘上一模型回滚"
+                    : "填写回滚目标视觉配方 ID"
+                }
+                value={canaryRollbackTarget}
+                onChange={(e) => setCanaryRollbackTarget(e.target.value)}
+              />
+            </label>
+          </div>
+          {canaryStation && (
+            <div className="fleet-targets">
+              {stations
+                .filter((s) => s.enabled && s.id !== canaryStation)
+                .map((station) => (
+                  <label className="check-label" key={station.id}>
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={canaryRemaining.includes(station.id)}
+                      onChange={(e) =>
+                        setCanaryRemaining((old) =>
+                          e.target.checked
+                            ? [...old, station.id]
+                            : old.filter((id) => id !== station.id),
+                        )
+                      }
+                    />
+                    <span>
+                      <strong>后续批次：{station.name}</strong>
+                      <small>{station.id}</small>
+                    </span>
+                  </label>
+                ))}
+            </div>
+          )}
+          <button
+            className="primary"
+            disabled={
+              busy ||
+              !canaryStation ||
+              !canaryRemaining.length ||
+              (canaryAction === "distribute-vision" && !canaryAssetId)
+            }
+          >
+            启动金丝雀分批编排（1 + {canaryRemaining.length} 台）
+          </button>
+        </form>
+      </details>
+      {rollouts.length > 0 && (
+        <section className="panel" aria-label="金丝雀发布记录">
+          <div className="panel-heading">
+            <h2>金丝雀分批发布进度</h2>
+          </div>
+          <div className="fleet-card-body remote-audit-list">
+            {rollouts.map((r) => (
+              <article key={r.id}>
+                <div>
+                  <strong>
+                    {actions[r.action]} ·{" "}
+                    {assets.find((a) => a.id === r.target)?.name ?? r.target}
+                  </strong>
+                  <span
+                    className={`badge ${r.status === "succeeded" ? "green" : r.status === "canary_ready" || r.status === "batch_ready" ? "blue" : "orange"}`}
+                  >
+                    {canaryStatusLabels[r.status] ?? r.status}
+                  </span>
+                </div>
+                <span>
+                  阶段 {r.current_stage + 1}/{r.stages.length} ·{" "}
+                  {r.stages
+                    .map(
+                      (st) =>
+                        `${st.kind === "canary" ? "金丝雀" : `批${st.index}`}[${st.stations.join(",")}:${st.status}]`,
+                    )
+                    .join(" → ")}
+                </span>
+                <p>{r.message}</p>
+                <div className="fleet-actions">
+                  {[
+                    "canary_running",
+                    "canary_ready",
+                    "batch_running",
+                    "batch_ready",
+                  ].includes(r.status) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void operate(async () => {
+                          await control(`fleet/canary/${r.id}/evaluate`, {});
+                        })
+                      }
+                    >
+                      执行阶段健康门禁
+                    </button>
+                  )}
+                  {["canary_ready", "batch_ready"].includes(r.status) && (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        void operate(async () => {
+                          await control(`fleet/canary/${r.id}/advance`, {});
+                        })
+                      }
+                    >
+                      推进下一批次
+                    </button>
+                  )}
+                  {![
+                    "succeeded",
+                    "aborted",
+                    "rolled_back",
+                    "halted_attention",
+                  ].includes(r.status) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void operate(async () => {
+                          await control(`fleet/canary/${r.id}/abort`, {});
+                        })
+                      }
+                    >
+                      终止后续批次
+                    </button>
+                  )}
+                  {[
+                    "halted_attention",
+                    "aborted",
+                    "paused_interrupted",
+                    "canary_ready",
+                    "batch_ready",
+                    "succeeded",
+                  ].includes(r.status) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void operate(async () => {
+                          await control(`fleet/canary/${r.id}/rollback`, {
+                            rollback_target: r.rollback_target,
+                          });
+                        })
+                      }
+                    >
+                      回滚已触达工位
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+            {canaryCursor && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void operate(async () => {
+                    const more = await control<{
+                      items: CanaryRollout[];
+                      next_cursor: number | null;
+                    }>(`fleet/canary?before=${canaryCursor}`);
+                    setRollouts((old) => [
+                      ...old,
+                      ...more.items.filter(
+                        (item) =>
+                          !old.some((previous) => previous.id === item.id),
+                      ),
+                    ]);
+                    setCanaryCursor(more.next_cursor);
+                  }, false)
+                }
+              >
+                加载更早灰度编排
+              </button>
+            )}
+          </div>
+        </section>
+      )}
       {error && (
         <p className="notice error" role="alert">
           {error}

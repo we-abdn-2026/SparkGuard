@@ -321,7 +321,7 @@ export interface State {
   vision_runtime: {
     status: "disabled" | "loading" | "ready" | "processing" | "failed";
     model_id?: string;
-    mode?: "raw" | "aligned";
+    mode?: "raw" | "aligned" | "roi_crop" | "aligned_roi_crop";
     timeout_seconds?: number;
     pending: boolean;
     last_ms?: number | null;
@@ -789,10 +789,97 @@ export interface Review {
   evidence_warnings: string[];
   raw_response: string;
   similar_cases?: SimilarFaultCase[];
+  rca_tools?: RcaToolPack | null;
   review_recipe?: {
     id: string;
     recipe_sha256: string;
   };
+}
+export interface RcaToolResult {
+  tool: string;
+  status: "ok" | "empty" | "unavailable";
+  elapsed_ms: number;
+  window_hours?: number;
+  sampled_frames?: number;
+  recent_incidents_in_window?: number;
+  matched_count?: number;
+  reason?: string;
+  note?: string;
+  crop_candidate?: {
+    crop_rect_px: [number, number, number, number];
+    grid_cell?: string | null;
+    peak_score?: number | null;
+  } | null;
+  recent_changes?: { event_id: number; kind: string; created: number }[];
+}
+export interface RcaToolPack {
+  schema_version: string;
+  executed_at: number;
+  session: string;
+  incident_id: number | null;
+  planned_tools: string[];
+  tool_results: RcaToolResult[];
+  summary_clues: string[];
+  read_only: boolean;
+  scope_boundary: string;
+}
+export interface ShiftBriefingEpisode {
+  episode_id: string;
+  drift_type: string;
+  baseline_generation: number;
+  primary_grid_cell: string | null;
+  provenance_domain: "synthetic" | "real_or_replay";
+  sources: string[];
+  incident_count: number;
+  incident_ids: number[];
+  first_created: number;
+  last_created: number;
+  frame_span: [number, number];
+  lifecycle_counts: Record<string, number>;
+  assessment_counts: Record<string, number>;
+  disposition_actions: string[];
+  actors: string[];
+  hard_case_ids: string[];
+  fault_case_ids: string[];
+}
+export interface ShiftBriefing {
+  schema_version: string;
+  generated_at: number;
+  station_id: string;
+  session: string;
+  window: { start_utc: number; end_utc: number; hours: number };
+  provenance_summary: {
+    synthetic_incidents: number;
+    real_or_replay_incidents: number;
+    contains_synthetic: boolean;
+  };
+  totals: {
+    incidents: number;
+    episodes: number;
+    assessed: number;
+    pending_assessment: number;
+    confirmed_changes: number;
+    false_alarms: number;
+    insufficient_evidence: number;
+    hard_cases_enrolled: number;
+    fault_cases_published: number;
+    memory_adaptations: number;
+    regime_switches: number;
+    line_commands_total: number;
+    line_commands_attention: number;
+    handoff_todo_count: number;
+  };
+  episodes: ShiftBriefingEpisode[];
+  handoff_todos: {
+    kind: string;
+    priority: "high" | "medium" | "low";
+    incident_id?: number;
+    command_id?: string;
+    created: number;
+    summary: string;
+  }[];
+  briefing_sha256: string;
+  scope_boundary: string;
 }
 export interface Bundle {
   updates: EvidenceEvent<{

@@ -58,6 +58,13 @@ const methodLabels: Record<string, string> = {
   "padim-resnet18-v1": "PaDiM ResNet18",
   "frozen-padim-v1": "封存 PaDiM",
   "dense-patch-memory-v1": "稠密记忆库 DensePatchMemory",
+  "stratified-shrinkage-padim-v1": "分层收缩 PaDiM（几何裁剪／鲁棒分位）",
+};
+const visionModeLabels: Record<string, string> = {
+  raw: "原图",
+  aligned: "姿态对齐",
+  roi_crop: "几何 ROI 裁剪",
+  aligned_roi_crop: "姿态对齐 + 几何裁剪",
 };
 interface Selection {
   model_id: string;
@@ -269,7 +276,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
                   {item.method
                     ? (methodLabels[item.method] ?? item.method)
                     : "固定配方"}{" "}
-                  · {item.mode === "aligned" ? "姿态对齐" : "原图"}
+                  · {visionModeLabels[item.mode] ?? item.mode}
                 </option>
               ))}
             </select>
@@ -279,6 +286,7 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               {asset.method
                 ? `${methodLabels[asset.method] ?? asset.method} · `
                 : ""}
+              {visionModeLabels[asset.mode] ?? asset.mode} ·{" "}
               {fileLabels[asset.file_status]} · 登记于{" "}
               {new Date(asset.created * 1000).toLocaleString("zh-CN")}
               。加载时重新核验文件与兼容性。

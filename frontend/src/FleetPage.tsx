@@ -1,5 +1,13 @@
-import { ArrowRight, Cpu, Pencil, Plus, Search, Server } from "lucide-react";
-import { useState } from "react";
+import {
+  Activity,
+  ArrowRight,
+  Cpu,
+  Pencil,
+  Plus,
+  Search,
+  Server,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 
 export type Station = {
   id: string;
@@ -69,6 +77,29 @@ function attention(station: Station) {
       ))
   );
 }
+type FleetObservation = {
+  kind: string;
+  severity: "ok" | "info" | "warning" | "attention";
+  cohort: string;
+  affected_stations: string[];
+  peer_stations: string[];
+  summary: string;
+  recommended_focus: string;
+  is_observational_clue: boolean;
+};
+type FleetDiagnosticsResponse = {
+  queried_at: number;
+  coverage: {
+    total_stations: number;
+    enabled_stations: number;
+    online_stations: number;
+    offline_stations: number;
+    disabled_stations: number;
+    calibrated_online_stations: number;
+  };
+  observations: FleetObservation[];
+  scope_boundary: string;
+};
 const blank: Draft = { id: "", name: "", endpoint: "", key: "", enabled: true };
 function time(value?: number | null) {
   return value ? new Date(value * 1000).toLocaleTimeString() : "未取得";
@@ -92,6 +123,30 @@ export function FleetPage({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [diagnostics, setDiagnostics] =
+    useState<FleetDiagnosticsResponse | null>(null);
+  const [diagnosticsStale, setDiagnosticsStale] = useState(false);
+  const [diagnosticsError, setDiagnosticsError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void control<FleetDiagnosticsResponse>("fleet/diagnostics")
+      .then((res) => {
+        if (live) {
+          setDiagnostics(res);
+          setDiagnosticsStale(false);
+          setDiagnosticsError("");
+        }
+      })
+      .catch((err) => {
+        if (live) {
+          setDiagnosticsStale(true);
+          setDiagnosticsError((err as Error).message);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [stations]);
   const mutate = async (work: () => Promise<void>) => {
     setBusy(true);
     setError("");
@@ -135,6 +190,66 @@ export function FleetPage({
           </div>
         ))}
       </div>
+      {(diagnostics || diagnosticsError) && (
+        <section
+          className="panel fleet-differential"
+          aria-label="跨工位横向差分诊断"
+        >
+          <div className="panel-heading">
+            <div>
+              <h2>跨工位横向差分诊断</h2>
+              <span className="muted small">
+                {diagnostics
+                  ? `读取时间 ${time(diagnostics.queried_at)}${stale || diagnosticsStale ? " · 状态已过期" : ""} · 已建基线在线 ${diagnostics.coverage.calibrated_online_stations} / ${diagnostics.coverage.enabled_stations} 启用工位${diagnostics.coverage.offline_stations > 0 ? ` · 离线排除 ${diagnostics.coverage.offline_stations}` : ""}`
+                  : "暂未取得当前横向诊断读数"}
+              </span>
+            </div>
+            <span
+              className={`badge ${stale || diagnosticsStale ? "orange" : "blue"}`}
+            >
+              <Activity size={13} />{" "}
+              {stale || diagnosticsStale ? "诊断已过期" : "候选排查线索"}
+            </span>
+          </div>
+          <div className="fleet-card-body">
+            {diagnosticsError && (
+              <p className="notice small" role="alert">
+                横向差分诊断刷新失败：{diagnosticsError}
+                （不将旧读数视为当前正常状态）
+              </p>
+            )}
+            {diagnostics && !stale && !diagnosticsStale && (
+              <>
+                <div className="differential-list">
+                  {diagnostics.observations.map((obs, idx) => (
+                    <div
+                      key={`${obs.cohort}-${obs.kind}-${idx}`}
+                      className={`differential-item severity-${obs.severity}`}
+                    >
+                      <div className="differential-head">
+                        <strong>{obs.summary}</strong>
+                        <span
+                          className={`badge ${obs.severity === "ok" ? "green" : obs.severity === "attention" || obs.severity === "warning" ? "orange" : "blue"}`}
+                        >
+                          {obs.severity === "ok"
+                            ? "同组一致"
+                            : obs.severity === "attention"
+                              ? "优先核查"
+                              : obs.severity === "warning"
+                                ? "分母受限"
+                                : "观测提示"}
+                        </span>
+                      </div>
+                      <p className="muted small">{obs.recommended_focus}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="muted small">{diagnostics.scope_boundary}</p>
+              </>
+            )}
+          </div>
+        </section>
+      )}
       <div className="fleet-filters">
         <label className="fleet-search">
           <span>

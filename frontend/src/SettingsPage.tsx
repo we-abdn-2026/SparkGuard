@@ -306,16 +306,26 @@ export function SettingsPage({
         {profile !== "lab" && (
           <div className="maintenance-layout">
             <div>
-              <MaintenancePanel />
+              <MaintenancePanel session={s.session} />
               <DiagnosticsPanel />
               {showRemoteAdmin && <RemoteAdminPanel />}
             </div>
             <aside className="maintenance-context">
               <Panel title="会话证据" action={<Download size={19} />}>
-                <a className="button" href={apiUrl("/api/export")} download>
-                  <Download size={15} />
-                  导出会话证据
-                </a>
+                <div className="actions">
+                  <a className="button" href={apiUrl("/api/export")} download>
+                    <Download size={15} />
+                    导出会话证据
+                  </a>
+                  <a
+                    className="button"
+                    href={apiUrl(`/api/sessions/${s.session}/audit-package`)}
+                    download
+                  >
+                    <Download size={15} />
+                    下载合规审计包（ZIP）
+                  </a>
+                </div>
               </Panel>
               <Panel title="本地模型" action={<Cpu size={19} />}>
                 <a className="button" href="#models">

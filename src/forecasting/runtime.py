@@ -1067,11 +1067,19 @@ class ForecastRuntime:
             ],
         }
 
-    def full_snapshot(self, *, lock: Any) -> dict[str, Any]:
+    def full_snapshot(
+        self,
+        *,
+        lock: Any,
+        window_start_utc: float | None = None,
+    ) -> dict[str, Any]:
         """Capture streaming state under `lock` and compute human override stats lock-free."""
         with lock:
             in_mem = self.snapshot_in_lock()
-        overrides = compute_override_stats(self.database)
+        overrides = compute_override_stats(
+            self.database,
+            window_start_utc=window_start_utc,
+        )
         return {
             **in_mem,
             "override_stats": overrides,

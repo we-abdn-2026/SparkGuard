@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useAccess } from "./AccessContext";
-import { downloadBackup } from "./api";
+import { download, downloadBackup } from "./api";
 import { useApi } from "./ApiScope";
-import { Panel } from "./components";
+import { Badge, Panel } from "./components";
+import type { ShiftBriefing } from "./types";
+import { driftLabels } from "./types";
 
 interface StorageInfo {
   database_bytes: number;
@@ -11,7 +13,7 @@ interface StorageInfo {
   sessions: number;
   scope: string;
 }
-export function MaintenancePanel() {
+export function MaintenancePanel({ session }: { session?: string }) {
   const { api, apiUrl } = useApi();
 
   const { can } = useAccess();
@@ -38,6 +40,9 @@ export function MaintenancePanel() {
       error?: string;
     }[]
   >([]);
+  const [shiftHours, setShiftHours] = useState(8);
+  const [briefing, setBriefing] = useState<ShiftBriefing | null>(null);
+  const [briefingBusy, setBriefingBusy] = useState(false);
   const refresh = async (signal?: AbortSignal) => {
     try {
       setInfo(
@@ -126,7 +131,175 @@ export function MaintenancePanel() {
         >
           {busy ? "正在生成备份…" : "下载会话证据备份"}
         </button>
+        {session && (
+          <a
+            className="button"
+            href={apiUrl(`/api/sessions/${session}/audit-package`)}
+            download
+          >
+            下载合规质量审计包（ZIP）
+          </a>
+        )}
       </div>
+
+      <details>
+        <summary>班次质量与维护交接简报</summary>
+        <p className="muted small">
+          按基线代次、漂移类别与主空间格自动聚类班次时间窗内的异常周期，完整保留原始事件编号与摘要校验码。
+        </p>
+        <label>
+          统计时间窗（小时）
+          <select
+            aria-label="班次统计时间窗"
+            disabled={briefingBusy}
+            value={shiftHours}
+            onChange={(e) => setShiftHours(Number(e.target.value))}
+          >
+            <option value={8}>近 8 小时（标准单班）</option>
+            <option value={12}>近 12 小时（两班制）</option>
+            <option value={24}>近 24 小时（全天汇总）</option>
+          </select>
+        </label>
+        <div className="model-actions">
+          <button
+            type="button"
+            disabled={briefingBusy}
+            onClick={async () => {
+              setBriefingBusy(true);
+              setError("");
+              try {
+                const query = `/shift-briefing?hours=${shiftHours}${session ? `&session=${encodeURIComponent(session)}` : ""}`;
+                setBriefing(await api<ShiftBriefing>(query));
+              } catch (reason) {
+                setError((reason as Error).message);
+              } finally {
+                setBriefingBusy(false);
+              }
+            }}
+          >
+            {briefingBusy ? "正在生成简报…" : "生成班次交接简报"}
+          </button>
+          {briefing && (
+            <button
+              type="button"
+              onClick={() =>
+                download(
+                  `spark-shift-briefing-${briefing.session}.json`,
+                  briefing,
+                )
+              }
+            >
+              导出简报 JSON
+            </button>
+          )}
+        </div>
+        {briefing && (
+          <div className="shift-briefing-card">
+            <div className="cbr-section-head">
+              <strong>
+                班次简报 · {briefing.window.hours}h · {briefing.totals.episodes}{" "}
+                个根因周期 / {briefing.totals.incidents} 次事件
+              </strong>
+              <Badge
+                tone={
+                  briefing.totals.handoff_todo_count > 0 ? "orange" : "green"
+                }
+              >
+                待交接 {briefing.totals.handoff_todo_count} 项
+              </Badge>
+            </div>
+            <div className="spatial-metrics-grid">
+              <div>
+                <span>已复核 / 待复核</span>
+                <strong>
+                  {briefing.totals.assessed} /{" "}
+                  {briefing.totals.pending_assessment}
+                </strong>
+              </div>
+              <div>
+                <span>确认变化 / 误报</span>
+                <strong>
+                  {briefing.totals.confirmed_changes} /{" "}
+                  {briefing.totals.false_alarms}
+                </strong>
+              </div>
+              <div>
+                <span>难例池 / CBR 入库</span>
+                <strong>
+                  {briefing.totals.hard_cases_enrolled} /{" "}
+                  {briefing.totals.fault_cases_published}
+                </strong>
+              </div>
+              <div>
+                <span>模拟控制 / 待核对</span>
+                <strong>
+                  {briefing.totals.line_commands_total} /{" "}
+                  {briefing.totals.line_commands_attention}
+                </strong>
+              </div>
+            </div>
+            {briefing.episodes.length > 0 && (
+              <div className="cbr-case-list">
+                {briefing.episodes.map((ep) => (
+                  <div key={ep.episode_id} className="cbr-case-card">
+                    <div className="cbr-case-top">
+                      <strong>
+                        {ep.episode_id} ·{" "}
+                        {driftLabels[ep.drift_type] ?? ep.drift_type} · B
+                        {ep.baseline_generation}
+                      </strong>
+                      <Badge
+                        tone={
+                          ep.provenance_domain === "synthetic"
+                            ? "orange"
+                            : "blue"
+                        }
+                      >
+                        {ep.provenance_domain === "synthetic"
+                          ? "含合成扰动"
+                          : "真实／回放"}
+                      </Badge>
+                    </div>
+                    <p className="small">
+                      聚合 {ep.incident_count} 次告警（#
+                      {ep.incident_ids.join(", #")}） · 帧区间{" "}
+                      {ep.frame_span[0]}–{ep.frame_span[1]}
+                      {ep.disposition_actions.length > 0
+                        ? ` · 处置：${ep.disposition_actions.join(", ")}`
+                        : ""}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {briefing.handoff_todos.length > 0 && (
+              <>
+                <ul className="rca-clue-list">
+                  {briefing.handoff_todos.slice(0, 8).map((todo, idx) => (
+                    <li key={idx}>{todo.summary}</li>
+                  ))}
+                </ul>
+                {briefing.handoff_todos.length > 8 && (
+                  <details>
+                    <summary>
+                      展开其余 {briefing.handoff_todos.length - 8} 项待交接记录
+                    </summary>
+                    <ul className="rca-clue-list">
+                      {briefing.handoff_todos.slice(8).map((todo, idx) => (
+                        <li key={idx + 8}>{todo.summary}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+            <p className="muted small">
+              简报校验码：{briefing.briefing_sha256.slice(0, 16)}… ·{" "}
+              {briefing.scope_boundary}
+            </p>
+          </div>
+        )}
+      </details>
 
       <details>
         <summary>旧会话归档与空间管理</summary>

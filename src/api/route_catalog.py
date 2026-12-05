@@ -8,6 +8,7 @@ from src.api.profiles import lab_route_available, route_available
 from src.api.routers import (
     acquisition,
     baseline,
+    compliance_audit,
     datasets_eval,
     fault_cases,
     forecast_backtests,
@@ -19,8 +20,10 @@ from src.api.routers import (
     llm,
     maintenance,
     monitoring,
+    rca_tools,
     regimes,
     review,
+    shift_briefing,
     vision,
     vision_adaptation,
 )
@@ -38,6 +41,9 @@ DOMAIN_ROUTERS = (
     hard_cases,
     fault_cases,
     vision_adaptation,
+    rca_tools,
+    shift_briefing,
+    compliance_audit,
     regimes,
     inspection_stream,
     forecasting,

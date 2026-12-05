@@ -14,7 +14,7 @@ from typing import Callable, Iterable, Mapping, Protocol
 import cv2
 from pydantic import BaseModel
 
-from src.inspection import patch_memory_visual, release_deployment, vision_model
+from src.inspection import advanced_visual, patch_memory_visual, release_deployment, vision_model
 
 ORIGINAL_FILES = ('recipe.json', 'weights.pth', 'statistics.npz', 'reference.png')
 
@@ -82,6 +82,16 @@ VISUAL_METHODS = make_visual_registry((
         required_files=patch_memory_visual.patch_memory_required_files,
         check_asset=patch_memory_visual.validated_patch_memory_asset,
         load_model=patch_memory_visual.DensePatchVisionModel,
+    ),
+    VisualMethodSpec(
+        method=advanced_visual.ADVANCED_VISUAL_METHOD,
+        schema_version=4,
+        recipe_model=advanced_visual.StratifiedVisualRecipe,
+        method_sha256=advanced_visual.advanced_visual_method_digest,
+        required_files=advanced_visual.advanced_visual_required_files,
+        check_asset=advanced_visual.validated_advanced_visual_asset,
+        load_model=advanced_visual.StratifiedShrinkageVisionModel,
+        modes=advanced_visual.ADVANCED_VISUAL_MODES,
     ),
 ))
 
