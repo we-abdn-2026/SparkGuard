@@ -25,7 +25,12 @@ from src.monitoring.image_analyzer import ImageQualityAnalyzer
 from src.llm.management import ModelManager
 from src.llm.policy import DEFAULT_POLICY
 from src.inspection.catalog import VisionCatalog
+from src.inspection.live_stream import ConfigureInspectionStreamCommand, LiveInspectionStream
+from src.forecasting.backtesting import ForecastBacktestRunner
+from src.forecasting.contracts import FORECAST_SCHEMA_VERSION, ForecastConfigureCommand
+from src.forecasting.runtime import ForecastRuntime
 from src.line_control import LineControl
+from src.regimes import RegimeStore
 
 from src.api.history import HistoryQueries, capture_history
 
@@ -63,18 +68,51 @@ class Workstation:
         self.results = self.shared_assets.results
         self.replay = None
         self.vision_frame = None
+        self.vision_frame_captured: tuple[float, float] | None = None
+        self.stream_frame = None
+        self.stream_frame_captured: tuple[float, float] | None = None
         self.vision_loading = False
         self.replay_loading = False
+        self.regime_loading = False
         self._transition_id: str | None = None
         self._transition_kind: str | None = None
         self._state_epoch = 0
         self.vision_management_error = ''
         self.vision_catalog = VisionCatalog(self.monitor.store.path) if self.profile != 'lab' else None
+        self.regimes = RegimeStore(self.monitor.store.path) if self.profile != 'lab' else None
+        self.live_stream = (
+            LiveInspectionStream(self.monitor.store.path, station_id=station_id)
+            if self.profile != 'lab'
+            else None
+        )
+        if self.live_stream is not None:
+            self.monitor.live_stream_reference_resolver = (
+                lambda img, idx: self.live_stream.resolve_reference_frame(
+                    img, session=self.monitor.session, index=idx
+                )
+            )
+        self.forecasting = ForecastRuntime(
+            self.monitor.store.path,
+            station_id=station_id,
+            enabled=(self.profile != 'lab'),
+        )
+        self.forecast_backtests = (
+            ForecastBacktestRunner(self.monitor.store.path, self.shared_assets)
+            if self.profile == 'lab'
+            else None
+        )
         if self.profile != 'lab':
             self.monitor.open_source("synthetic")
-            self.monitor.calibrate()
-            for _ in range(12):
-                self.sample()
+            if (
+                self.live_stream is None
+                or self.live_stream.snapshot()["status"] != "configured_pending_connect"
+            ):
+                self.monitor.calibrate()
+                self.on_context_changed()
+                for _ in range(12):
+                    self.sample()
+            else:
+                self.on_context_changed()
         self.thread = threading.Thread(target=self._loop, name=self.profile, daemon=True)
 
     def _model_busy(self) -> bool:
@@ -137,8 +175,10 @@ class Workstation:
         with model_guard:
             with self.lock:
                 if (self.maintenance_busy or self.write_requests > 1 or self.running or self.vision_loading or
-                        self.replay_loading or self.vision_frame is not None or self.preview_saving > 0 or
+                        self.replay_loading or self.regime_loading or self.vision_frame is not None or
+                        self.is_stream_frame_pending() or self.preview_saving > 0 or
                         self.monitor.pending is not None or
+                        (self.forecast_backtests is not None and self.forecast_backtests.has_active_jobs()) or
                         (self.models is not None and self.models.operation is not None) or
                         (self.line_control is not None and self.line_control.snapshot()['state'] == 'pending')):
                     raise RuntimeError('请先暂停采集并等待其他保存、加载、复核、模型或控制反馈任务结束，再执行存储维护')
@@ -180,7 +220,17 @@ class Workstation:
                         self.finish_vision()
                     except (RuntimeError, ValueError, cv2.error):
                         self.running = False
-                if self.running and self.vision_frame is None and time.monotonic() >= next_capture:
+                if self.stream_frame is not None:
+                    try:
+                        self.finish_stream()
+                    except (RuntimeError, ValueError, cv2.error):
+                        self.running = False
+                if (
+                    self.running
+                    and self.vision_frame is None
+                    and self.stream_frame is None
+                    and time.monotonic() >= next_capture
+                ):
                     try:
                         self.sample()
                     except (RuntimeError, ValueError, cv2.error):
@@ -190,20 +240,39 @@ class Workstation:
     def sample(self):
         if self.profile == 'lab' and self.replay is None:
             raise RuntimeError('Lab 只允许显式固定回放，不允许实时采样')
-        if self.vision_loading or self.vision_frame is not None:
-            raise RuntimeError('视觉模型加载或上一帧推理进行中，请等待完成')
-        if self.replay_loading:
-            raise RuntimeError('回放准备进行中，请等待完成后操作')
+        if self.vision_loading or self.vision_frame is not None or self.stream_frame is not None:
+            raise RuntimeError('视觉模型加载或上一帧推理／流对齐进行中，请等待完成')
+        if self.replay_loading or self.regime_loading:
+            raise RuntimeError('回放或工况准备进行中，请等待完成后操作')
         self.require_preview_idle()
         self.clear_preview()
         try:
+            captured_utc = time.time()
+            captured_mono = time.monotonic()
             if self.replay is None:
                 frame = self.monitor.read()
                 if self.monitor.vision is not None:
                     self.monitor.vision.submit(frame)
                     self.vision_frame = frame.copy()
+                    self.vision_frame_captured = (captured_utc, captured_mono)
+                elif self.monitor.inspection_source.get('kind') == 'external_live_stream':
+                    assert self.live_stream is not None
+                    _, immediate_record = self.live_stream.submit_frame(
+                        frame,
+                        session=self.monitor.session,
+                        baseline_generation=self.monitor.baseline_generation,
+                    )
+                    if immediate_record is not None:
+                        self.monitor.process(
+                            frame, detection_record=immediate_record
+                        )
+                        self._observe_forecast(captured_utc, captured_mono)
+                    else:
+                        self.stream_frame = frame.copy()
+                        self.stream_frame_captured = (captured_utc, captured_mono)
                 else:
                     self.monitor.process(frame, self.scenario, self.intensity)
+                    self._observe_forecast(captured_utc, captured_mono)
             else:
                 replay = self.replay
                 if replay["position"] >= len(replay["samples"]):
@@ -213,10 +282,11 @@ class Workstation:
                 package = replay.get("inspection_results")
                 record = detection_record(package, sample, replay["position"]) if package else None
                 self.monitor.process(frame, sample={**sample, "dataset_id": replay["dataset_id"]}, detection_record=record)
+                self._observe_forecast(captured_utc, captured_mono, persist_events=False)
                 replay["position"] += 1
                 if replay["position"] == len(replay["samples"]):
                     self.running = False
-            if self.vision_frame is None and self.line_control is not None:
+            if self.vision_frame is None and self.stream_frame is None and self.line_control is not None:
                 self.line_control.session = self.monitor.session
                 self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ""
@@ -244,8 +314,11 @@ class Workstation:
         record = self.monitor.vision.poll()
         if record is None: return
         frame, self.vision_frame = self.vision_frame, None
+        cap_times, self.vision_frame_captured = self.vision_frame_captured, None
+        cap_utc, cap_mono = cap_times if cap_times is not None else (time.time(), time.monotonic())
         try:
             self.monitor.process(frame, detection_record=record)
+            self._observe_forecast(cap_utc, cap_mono)
             self.line_control.session = self.monitor.session
             self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
             self.monitor.capture_error = ''
@@ -258,14 +331,212 @@ class Workstation:
             self.monitor.alerts.interrupt()
             raise RuntimeError(str(exc)) from exc
 
+    def finish_stream(self):
+        if self.live_stream is None or self.stream_frame is None:
+            return
+        record = self.live_stream.poll_frame()
+        if record is None:
+            return
+        frame, self.stream_frame = self.stream_frame, None
+        cap_times, self.stream_frame_captured = self.stream_frame_captured, None
+        cap_utc, cap_mono = cap_times if cap_times is not None else (time.time(), time.monotonic())
+        try:
+            self.monitor.process(frame, detection_record=record)
+            self._observe_forecast(cap_utc, cap_mono)
+            if self.line_control is not None:
+                self.line_control.session = self.monitor.session
+                self.line_control.observe({**self.monitor.latest, 'session': self.monitor.session})
+            self.monitor.capture_error = ''
+            self._state_epoch += 1
+        except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
+            self.running = False
+            self._state_epoch += 1
+            if self.line_control is not None:
+                self.line_control.interrupt('实时检测流留证失败，连续触发计数已清除')
+            self.monitor.capture_error = str(exc)
+            self.monitor.alerts.interrupt()
+            raise RuntimeError(str(exc)) from exc
+
+    def is_stream_frame_pending(self) -> bool:
+        return self.stream_frame is not None
+
+    def configure_live_stream(self, command: ConfigureInspectionStreamCommand) -> dict:
+        if self.live_stream is None:
+            raise RuntimeError('当前运行档案不启用生产实时检测流')
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running:
+                raise RuntimeError('请先暂停监测，再修改实时检测流配置')
+            if self.live_stream.connected:
+                self.monitor.reset_baseline('inspection_source_changed')
+                self.on_context_changed()
+                snap = self.live_stream.configure(command)
+                self.monitor.inspection_source = self.live_stream.inspection_source()
+                self._state_epoch += 1
+                return snap
+        return self.live_stream.configure(command)
+
+    def connect_live_stream(self) -> dict:
+        if self.live_stream is None:
+            raise RuntimeError('当前运行档案不启用生产实时检测流')
+        previous_vision = None
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running or self.replay is not None:
+                raise RuntimeError('请先暂停监测并退出数据集回放，再连接实时检测流')
+            self.monitor.poll_review()
+            if self.monitor.pending is not None:
+                raise RuntimeError('语言模型复核进行中，请等待完成后切换检测源')
+            self.monitor.reset_baseline('inspection_source_changed')
+            previous_vision = self.monitor.vision
+            self.monitor.vision = None
+            self.scenario = 'none'
+            self.on_context_changed()
+            snap = self.live_stream.connect_stream()
+            self.monitor.inspection_source = self.live_stream.inspection_source()
+            self._state_epoch += 1
+        if previous_vision is not None:
+            previous_vision.close()
+        return snap
+
+    def disconnect_live_stream(self) -> dict:
+        if self.live_stream is None:
+            raise RuntimeError('当前运行档案不启用生产实时检测流')
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running or self.replay is not None:
+                raise RuntimeError('请先暂停监测并退出数据集回放，再断开实时检测流')
+            self.monitor.poll_review()
+            if self.monitor.pending is not None:
+                raise RuntimeError('语言模型复核进行中，请等待完成后断开检测源')
+            was_active = self.monitor.inspection_source.get('kind') == 'external_live_stream'
+            if was_active:
+                self.monitor.reset_baseline('inspection_source_changed')
+                self.monitor.inspection_source = {
+                    'kind': 'reference_residual_demo',
+                    'provenance': 'synthetic_fixture',
+                }
+                self.scenario = 'none'
+                self.on_context_changed()
+                self._state_epoch += 1
+            return self.live_stream.disconnect_stream()
+
+    def observation_context(self) -> dict:
+        m = self.monitor
+        return {
+            'session': m.session,
+            'baseline_generation': m.baseline_generation,
+            'context_epoch': m.context_epoch,
+            'regime_version_id': m.active_regime['version_id'] if m.active_regime else None,
+            'active_regime': copy.deepcopy(m.active_regime),
+            'can_save_current_baseline': (
+                self.profile != 'lab'
+                and self.replay is None
+                and m.baseline is not None
+                and m.calibrated_reference is not None
+                and m.calibrated_reference.get('generation') == m.baseline_generation
+            ),
+        }
+
+    def _observe_forecast(
+        self,
+        captured_utc: float,
+        captured_mono: float,
+        *,
+        persist_events: bool = True,
+    ) -> None:
+        """Feed committed frame measurements into ForecastRuntime without failing capture."""
+        if not self.forecasting.enabled or self.monitor.latest is None:
+            return
+        try:
+            closed_items = self.forecasting.observe_committed_frame(
+                latest=self.monitor.latest,
+                captured_utc=captured_utc,
+                captured_mono=captured_mono,
+            )
+            if persist_events and closed_items:
+                self.monitor.store.append(
+                    self.monitor.session,
+                    'forecast_observation',
+                    time.time(),
+                    {
+                        'schema_version': FORECAST_SCHEMA_VERSION,
+                        'frame': self.monitor.frame_count,
+                        'baseline_generation': self.monitor.baseline_generation,
+                        'closed_series': closed_items,
+                    },
+                )
+        except Exception as exc:
+            self.forecasting.record_error(str(exc))
+            if persist_events:
+                try:
+                    self.monitor.store.append(
+                        self.monitor.session,
+                        'forecast_error',
+                        time.time(),
+                        {
+                            'schema_version': FORECAST_SCHEMA_VERSION,
+                            'frame': self.monitor.frame_count,
+                            'baseline_generation': self.monitor.baseline_generation,
+                            'error': str(exc)[:1000],
+                        },
+                    )
+                except (sqlite3.Error, OSError):
+                    pass
+
+    def forecasting_snapshot(self) -> dict:
+        if not self.forecasting.enabled:
+            raise RuntimeError('当前运行档案不启用实时时序预测')
+        return self.forecasting.full_snapshot(lock=self.lock)
+
+    def configure_forecasting(self, command: ForecastConfigureCommand) -> dict:
+        if not self.forecasting.enabled:
+            raise RuntimeError('当前运行档案不启用实时时序预测')
+        with self.lock:
+            self.require_transition_idle()
+            self.require_preview_idle()
+            if self.running:
+                raise RuntimeError('请先暂停监测，再修改时序预测配置')
+            self.monitor.context_epoch += 1
+            self.forecasting.configure(command)
+            self.on_context_changed()
+            self._state_epoch += 1
+        return self.forecasting.full_snapshot(lock=self.lock)
+
+    def on_context_changed(self):
+        """Invalidate transient preview, live-stream and forecasting state after a context change."""
+        self.clear_preview()
+        self.vision_frame_captured = None
+        self.stream_frame = None
+        self.stream_frame_captured = None
+        if self.live_stream is not None:
+            self.live_stream.on_context_changed()
+        if self.forecasting.enabled:
+            m = self.monitor
+            self.forecasting.reset_context(
+                session=m.session,
+                baseline_generation=m.baseline_generation,
+                context_epoch=m.context_epoch,
+                regime_version_id=m.active_regime['version_id'] if m.active_regime else None,
+                baseline=m.baseline,
+                reference_records=m.reference_records,
+                inspection_source=m.inspection_source,
+                thresholds=m.detector.thresholds,
+            )
+
     def require_vision_idle(self):
-        if self.vision_loading or self.vision_frame is not None:
+        if self.vision_loading or self.vision_frame is not None or self.is_stream_frame_pending():
             raise RuntimeError('请等待当前视觉模型加载／推理完成后操作')
 
     def require_transition_idle(self):
         self.require_vision_idle()
         if self.replay_loading:
             raise RuntimeError('回放准备进行中，请等待完成后操作')
+        if self.regime_loading:
+            raise RuntimeError('工况切换准备进行中，请等待完成后操作')
 
     def connect_vision(self, root: Path, timeout_seconds: float, model_id: str | None = None) -> dict:
         return run_vision_transition(self, root, timeout_seconds, model_id)
@@ -284,7 +555,7 @@ class Workstation:
             self.monitor.vision = None
             self.monitor.inspection_source = {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'}
             self.scenario = 'none'
-            self.clear_preview()
+            self.on_context_changed()
             self.vision_management_error = ''
             self._state_epoch += 1
         if previous is not None:
@@ -304,7 +575,7 @@ class Workstation:
         self.monitor.inspection_source = ({'kind': 'local_visual', 'provenance': runtime.producer['provenance'],
             'producer': runtime.producer, 'model_id': runtime.id} if runtime else
             {'kind': 'reference_residual_demo', 'provenance': 'synthetic_fixture'})
-        self.scenario = 'none'; self.clear_preview()
+        self.scenario = 'none'; self.on_context_changed()
         self._state_epoch += 1
         if previous is not None: previous.close()
 
@@ -397,6 +668,12 @@ class Workstation:
                 if self.monitor.pending is not None:
                     raise RuntimeError("模型复核进行中，请等待完成后切换采集源")
                 candidate = Monitor(self.monitor.store.path)
+                if self.live_stream is not None:
+                    candidate.live_stream_reference_resolver = (
+                        lambda img, idx: self.live_stream.resolve_reference_frame(
+                            img, session=candidate.session, index=idx
+                        )
+                    )
                 try:
                     candidate.open_source(mode, device, path)
                     self.monitor.store.append_many(self.monitor.session, self.monitor.alert_closure("source_changed"))
@@ -404,13 +681,14 @@ class Workstation:
                     candidate.close()
                     raise
                 old_monitor = self.monitor
+                candidate.context_epoch = max(candidate.context_epoch, old_monitor.context_epoch + 1)
                 self.monitor = candidate
             else:
                 self.monitor.open_source(mode, device, path)
             self.running = False
-            self.clear_preview()
             self.replay = None
             self.scenario = "none"
+            self.on_context_changed()
             self._state_epoch += 1
         if old_monitor is not None:
             old_monitor.close()
@@ -455,6 +733,15 @@ class Workstation:
                                 "revision": self.acquisition_revision},
                 "alert": m.alerts.snapshot(), "baseline_attempt": copy.deepcopy(m.baseline_attempt),
                 "thresholds": copy.deepcopy(m.detector.thresholds), "baseline_generation": m.baseline_generation,
+                "context": self.observation_context(),
+                "inspection_stream": (
+                    {
+                        **(stream_snap := self.live_stream.snapshot()),
+                        "status": "processing" if self.stream_frame is not None else stream_snap["status"],
+                    }
+                    if self.live_stream is not None
+                    else None
+                ),
             }
             if history_token != token:
                 result['history'] = list(m.history)
@@ -470,8 +757,15 @@ class Workstation:
                 if self.line_control is not None:
                     self.line_control.close()
             finally:
-                if self.models is not None:
-                    self.models.close()
+                try:
+                    if self.models is not None:
+                        self.models.close()
+                finally:
+                    try:
+                        self.forecasting.close()
+                    finally:
+                        if self.forecast_backtests is not None:
+                            self.forecast_backtests.close()
         finally:
             if self.thread.is_alive():
                 self.thread.join(timeout=10)

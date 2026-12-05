@@ -88,6 +88,10 @@ class Monitor:
         self.simulator = None
         self.simulator_key = None
         self.baseline_generation = 0
+        self.context_epoch = 0
+        self.active_regime: dict[str, Any] | None = None
+        self.calibrated_reference: dict[str, Any] | None = None
+        self.reference_records: list[DetectionRecord] = []
         self.pending_generation = 0
         self.pending_incident_id: int | None = None
         self.previous_frame: np.ndarray | None = None
@@ -95,6 +99,7 @@ class Monitor:
         self.baseline_attempt: dict[str, Any] | None = None
         self.inspection_source = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
         self.vision = None
+        self.live_stream_reference_resolver = None
 
     def open_source(
         self,
@@ -146,6 +151,10 @@ class Monitor:
 
     def _clear_baseline(self) -> None:
         self.baseline_generation += 1
+        self.context_epoch += 1
+        self.active_regime = None
+        self.calibrated_reference = None
+        self.reference_records = []
         self.baseline = None
         self.baseline_frame = None
         self.last_frame = None
@@ -171,6 +180,8 @@ class Monitor:
         return cv2.resize(image, (640, 480), interpolation=cv2.INTER_AREA)
 
     def detection(self, frame: np.ndarray) -> DetectionRecord:
+        if self.inspection_source.get("kind") in ("external_results", "external_live_stream"):
+            raise RuntimeError("外部检测源必须使用显式对齐结果，禁止回退至演示代理")
         if self.vision is not None:
             return self.vision.infer(frame)
         if self.reference_gray is None:
@@ -223,8 +234,15 @@ class Monitor:
     ) -> int:
         return persist_incident(self, trigger, connection=connection)
 
-    def record_incident_assessment(self, session: str, incident_id: int, outcome: str, note: str) -> int:
-        return save_incident_assessment(self, session, incident_id, outcome, note)
+    def record_incident_assessment(
+        self,
+        session: str,
+        incident_id: int,
+        outcome: str,
+        note: str,
+        **structured: Any,
+    ) -> int:
+        return save_incident_assessment(self, session, incident_id, outcome, note, **structured)
 
     def snapshot(self) -> dict[str, Any]:
         return build_model_snapshot(self)

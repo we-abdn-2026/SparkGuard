@@ -59,14 +59,14 @@ class FleetConfig(BaseModel):
 
 
 def create_fleet(config_path: Path, access: RemoteAccess, transport=None, registry_path: Path | None = None):
-    config = FleetConfig.model_validate_json(config_path.read_text())
+    config = FleetConfig.model_validate_json(config_path.read_text(encoding='utf-8'))
     def seeds():
         for edge in config.stations:
             token_path = Path(edge.token_file)
             if not token_path.is_absolute():
                 token_path = config_path.parent / token_path
             yield {'id': edge.id, 'name': edge.name, 'endpoint': edge.endpoint,
-                   'key': token_path.read_text().strip()}
+                   'key': token_path.read_text(encoding='utf-8').strip()}
     registry = FleetRegistry(registry_path or config_path.with_suffix('.fleet.sqlite'), seeds())
 
     @asynccontextmanager
@@ -220,10 +220,8 @@ def create_fleet(config_path: Path, access: RemoteAccess, transport=None, regist
             # The edge response used the service credential; intersect its physical
             # capabilities with the current browser actor, never expose admin grants.
             from src.api.profiles import capabilities
-            from src.api.routers import monitoring, baseline, line_control, llm, vision, maintenance, acquisition, datasets_eval, review, lab_replay
-            inventory = [(module.__name__.rsplit('.', 1)[-1], route)
-                         for module in (monitoring, baseline, line_control, llm, vision, maintenance, acquisition, datasets_eval, review, lab_replay)
-                         for route in module.router.routes]
+            from src.api.route_catalog import capability_inventory
+            inventory = capability_inventory()
             grants = capabilities(data['profile'], actor['role'], inventory)
             data['capabilities'] = {
                 group: (bool(actions and actor['role'] == 'admin') if group == 'lab' else

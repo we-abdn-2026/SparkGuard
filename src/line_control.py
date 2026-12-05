@@ -136,6 +136,51 @@ class LineControl:
         self.value['streak'] = 0
         self.value['reason'] = reason
 
+    def apply_regime_reset_in_tx(self, db, *, session: str, regime_id: str, version_id: str, actor: str):
+        """Persist line-control streak/context reset & auto-stop disarm in caller's transaction.
+
+        Preserves `stopped` and `unknown` latches; only returns an in-memory commit callback
+        so a transaction rollback leaves live `LineControl` state untouched.
+        """
+        with self.lock:
+            if self.value['state'] == 'pending':
+                raise RuntimeError('模拟控制命令待反馈，请等待完成后切换工况')
+            next_value = json.loads(json.dumps(self.value))
+            next_value['streak'] = 0
+            next_value['policy'] = {**next_value['policy'], 'enabled': False}
+            if next_value['state'] == 'running':
+                next_value['reason'] = '工况已切换，自动停线已关闭，须重新显式启用'
+            self.store.append(
+                session,
+                'line_control_context_reset',
+                time.time(),
+                {
+                    'simulated': True,
+                    'station_id': self.station_id,
+                    'reason': 'regime_activated',
+                    'regime_id': regime_id,
+                    'version_id': version_id,
+                    'actor': actor,
+                    'preserved_state': next_value['state'],
+                    'policy_enabled': False,
+                },
+                connection=db,
+            )
+            db.execute(
+                'INSERT INTO line_control(id,payload) VALUES(1,?) '
+                'ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',
+                (json.dumps(next_value, ensure_ascii=False, allow_nan=False),),
+            )
+
+            def commit_memory():
+                with self.lock:
+                    self.session = session
+                    self.value = next_value
+                    self.last_frame = None
+                    self.context = None
+
+            return commit_memory
+
     @serialized
     def observe(self, latest):
         frame = (latest['session'], latest['frame'])

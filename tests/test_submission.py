@@ -61,6 +61,18 @@ COMPATIBILITY_RESOURCES = {
     'tests/test_attachment_lifecycle.py',
     'tests/test_externalized_incident_writes.py',
     'src/evidence_migration.py', 'scripts/migrate_evidence.py', 'tests/test_evidence_migration.py',
+    'src/api/route_catalog.py', 'src/human_facts.py', 'src/hard_cases.py',
+    'src/api/routers/hard_cases.py', 'tests/wave5_contracts.py', 'tests/test_human_facts_and_hard_cases.py',
+    'src/regimes.py', 'src/api/routers/regimes.py', 'tests/test_regimes.py',
+    'src/inspection/live_stream.py', 'src/api/routers/inspection_stream.py', 'tests/test_live_inspection_stream.py',
+    'src/forecasting/__init__.py', 'src/forecasting/contracts.py', 'src/forecasting/identity.py',
+    'src/forecasting/bucketing.py', 'src/forecasting/kalman.py', 'src/forecasting/holt.py',
+    'src/forecasting/changepoints.py', 'src/forecasting/adaptation.py', 'src/forecasting/conformal.py',
+    'src/forecasting/thresholds.py', 'src/forecasting/distribution.py', 'src/forecasting/overrides.py',
+    'src/forecasting/plugins.py', 'src/forecasting/runtime.py', 'src/forecasting/backtesting.py',
+    'src/forecasting/reports.py', 'src/api/routers/forecasting.py', 'src/api/routers/forecast_backtests.py',
+    'frontend/src/ForecastChart.tsx', 'frontend/src/ForecastBacktestPanel.tsx',
+    'tests/test_forecasting.py', 'tests/test_forecast_backtests.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

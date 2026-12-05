@@ -83,7 +83,17 @@ def claim_database(database, profile):
     return path
 
 
+PRODUCTION_ADDITIVE_MODULES = frozenset(
+    {'hard_cases', 'regimes', 'inspection_stream', 'forecasting'}
+)
+LAB_ONLY_ADDITIVE_MODULES = frozenset({'forecast_backtests'})
+
+
 def route_available(profile, module, method, path):
+    if module in LAB_ONLY_ADDITIVE_MODULES:
+        return False
+    if module in PRODUCTION_ADDITIVE_MODULES:
+        return profile in ('workstation', 'edge')
     if profile == 'workstation':
         return module != 'lab_replay'
     if profile == 'edge':
@@ -125,6 +135,10 @@ def capabilities(profile, role, inventory):
 
 
 def lab_route_available(module, method, path):
+    if module in LAB_ONLY_ADDITIVE_MODULES:
+        return True
+    if module in PRODUCTION_ADDITIVE_MODULES:
+        return False
     if module == 'monitoring':
         return path in ('/api/state', '/api/images/{kind}')
     if module == 'maintenance':

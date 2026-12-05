@@ -12,8 +12,20 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
+import {
+  ForecastChart,
+  ForecastConfigForm,
+  renderTtdBadge,
+} from "./ForecastChart";
 import { InspectionEvidence } from "./InspectionResults";
-import type { Bundle, Frame, Incident, State } from "./types";
+import type {
+  Bundle,
+  ForecastingSnapshot,
+  Frame,
+  Incident,
+  RegimeListResponse,
+  State,
+} from "./types";
 import { driftLabels, metricDetails, metrics, scenarios, stamp } from "./types";
 
 import { AlertEvidence } from "./AlertEvidence";
@@ -45,8 +57,20 @@ export function MonitorPage({
   const { can } = useAccess();
   const [metric, setMetric] = useSessionValue("monitor:metric", "sharpness");
   const [view, setView] = useSessionValue("monitor:view", "compare");
+  const [trendMode, setTrendMode] = useSessionValue("monitor:trend", "frames");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
-  const scope = `${s.session}:${s.baseline_generation}`;
+  const contextEpoch = s.context?.context_epoch ?? 0;
+  const scope = `${s.session}:${s.baseline_generation}:${contextEpoch}`;
+  const [forecastState, setForecastState] = useState<{
+    scope: string;
+    data: ForecastingSnapshot;
+  } | null>(null);
+  const [forecastError, setForecastError] = useState("");
+  const [forecastReload, setForecastReload] = useState(0);
+  const [forecastConfigOpen, setForecastConfigOpen] = useState(false);
+  const [regimeList, setRegimeList] = useState<RegimeListResponse | null>(null);
+  const [candidateKey, setCandidateKey] = useState("");
+  const [switchNote, setSwitchNote] = useState("");
   const [selection, setSelection] = useState<{
     scope: string;
     frame: Frame;
@@ -90,7 +114,52 @@ export function MonitorPage({
   useEffect(() => {
     setSelection(null);
     setEventId(null);
-  }, [s.session, s.baseline_generation]);
+  }, [s.session, s.baseline_generation, contextEpoch]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<RegimeListResponse>("/regimes", "GET", undefined, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setRegimeList(res);
+        const activatable = res.items.filter(
+          (i) => i.latest_version?.activatable,
+        );
+        if (!candidateKey && activatable.length > 0) {
+          const first = activatable[0];
+          setCandidateKey(
+            `${first.regime_id}:${first.latest_version!.version_id}`,
+          );
+        }
+      })
+      .catch(() => {
+        /* optional on edge read failures */
+      });
+    return () => controller.abort();
+  }, [s.session, s.baseline_generation, contextEpoch]);
+  useEffect(() => {
+    const controller = new AbortController();
+    api<ForecastingSnapshot>(
+      "/forecasting",
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setForecastError("");
+        if (
+          res.context.session === s.session &&
+          res.context.baseline_generation === s.baseline_generation &&
+          res.context.context_epoch === contextEpoch
+        ) {
+          setForecastState({ scope, data: res });
+        }
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setForecastError((e as Error).message);
+      });
+    return () => controller.abort();
+  }, [scope, s.frame_count, s.event_revision, forecastReload]);
   useEffect(() => {
     setLinks((previous) =>
       previous.key === frameKey ? previous : { key: frameKey, items: [] },
@@ -156,6 +225,13 @@ export function MonitorPage({
   const complete = !!s.replay?.completed;
   const pending = incidents.filter((x) => !x.assessment).length;
   const trendHistory = s.history.slice(-Number(windowSize));
+  const stream = s.inspection_stream;
+  const streamPending = stream?.status === "processing";
+  const forecast =
+    forecastState?.scope === scope ? forecastState.data : undefined;
+  const activeForecastSeries = forecast?.series[metric];
+  const activeShift = forecast?.distribution_shift.metrics[metric];
+  const overrideProd = forecast?.override_stats.production;
   return (
     <>
       <div className="page-heading">
@@ -170,6 +246,7 @@ export function MonitorPage({
               s.running ||
               complete ||
               s.vision_runtime.pending ||
+              streamPending ||
               s.vision_runtime.status === "loading"
             }
             onClick={() => act("/capture", { action: "sample" })}
@@ -185,6 +262,7 @@ export function MonitorPage({
               complete ||
               (!s.running &&
                 (s.vision_runtime.pending ||
+                  streamPending ||
                   s.vision_runtime.status === "loading"))
             }
             onClick={() =>
@@ -201,16 +279,24 @@ export function MonitorPage({
           {s.vision_runtime.error}。历史观测保留，当前视觉服务不可用。
         </div>
       )}
+      {stream?.status === "configured_pending_connect" && (
+        <div className="notice">
+          已保存实时检测流配置（{stream.stream_id}
+          ），当前处于待显式连接状态；未自动启用演示代理基线。
+        </div>
+      )}
       <div className="source-strip">
         <span>
           <span className={`status-dot ${s.running ? "live" : ""}`} />
           {s.vision_runtime.pending
             ? "当前帧视觉推理中"
-            : complete
-              ? "回放完成"
-              : s.running
-                ? "持续观测中"
-                : "采集已暂停"}
+            : streamPending
+              ? "等待实时质检流结果对齐"
+              : complete
+                ? "回放完成"
+                : s.running
+                  ? "持续观测中"
+                  : "采集已暂停"}
         </span>
         <span>
           {s.replay ? (
@@ -231,9 +317,32 @@ export function MonitorPage({
         <span>
           <Layers size={14} />
           {ready
-            ? `基线 B${s.baseline_generation} · ${s.baseline?.sample_count} 个样本`
+            ? `基线 B${s.baseline_generation} · ${s.baseline?.sample_count} 个样本${s.context?.active_regime ? ` · 工况 ${s.context.active_regime.recipe_code} (${s.context.active_regime.version_id.slice(0, 8)})` : ""}`
             : "尚未建立基线"}
         </span>
+        {stream && stream.status !== "disabled" && (
+          <span>
+            <Badge
+              tone={
+                stream.status === "processing" ||
+                stream.counters.conflict > 0 ||
+                stream.counters.timeout > 0
+                  ? "orange"
+                  : stream.connected
+                    ? "blue"
+                    : ""
+              }
+            >
+              {stream.status === "processing"
+                ? `实时流等待对齐 (${stream.in_flight?.remaining_ms ?? 0}ms)`
+                : stream.connected
+                  ? `实时流 ${stream.stream_id} · 队列 ${stream.queue_size}/${stream.queue_capacity}`
+                  : `实时流待连接 (${stream.stream_id})`}
+            </Badge>
+            {(stream.counters.conflict > 0 || stream.counters.timeout > 0) &&
+              ` 冲突 ${stream.counters.conflict} / 超时 ${stream.counters.timeout}`}
+          </span>
+        )}
         <span className="source-tail">
           {latest?.sample
             ? `${latest.synthetic ? "合成样本" : "真实采集（声明）"} · ${latest.injected ? `软件扰动：${latest.sample.perturbation}` : "无软件扰动"}`
@@ -259,6 +368,86 @@ export function MonitorPage({
           <button onClick={() => selectFrame(null)}>返回当前采样</button>
         ) : null}
       </div>
+      {regimeList &&
+        regimeList.items.some((i) => i.latest_version) &&
+        !s.replay && (
+          <div className="regime-strip">
+            <span>
+              当前工况：
+              <strong>
+                {s.context?.active_regime
+                  ? `${s.context.active_regime.recipe_code} · ${s.context.active_regime.name}（${s.context.active_regime.version_id.slice(0, 8)}）`
+                  : "未激活固定工况"}
+              </strong>
+            </span>
+            <div className="regime-strip-controls">
+              <select
+                aria-label="候选工况版本"
+                disabled={!can("regimes", "activate_regime") || s.running}
+                value={candidateKey}
+                onChange={(e) => setCandidateKey(e.target.value)}
+              >
+                {regimeList.items
+                  .filter((item) => item.latest_version)
+                  .map((item) => {
+                    const ver = item.latest_version!;
+                    return (
+                      <option
+                        key={ver.version_id}
+                        value={`${item.regime_id}:${ver.version_id}`}
+                        disabled={!ver.activatable}
+                      >
+                        {ver.recipe_code} · {ver.name}（
+                        {ver.version_id.slice(0, 8)}
+                        {ver.activatable ? "" : " · 不可用"}）
+                      </option>
+                    );
+                  })}
+              </select>
+              <input
+                aria-label="工况切换说明"
+                disabled={!can("regimes", "activate_regime") || s.running}
+                maxLength={200}
+                value={switchNote}
+                onChange={(e) => setSwitchNote(e.target.value)}
+                placeholder="换线说明（必填）"
+              />
+              <button
+                type="button"
+                disabled={
+                  !can("regimes", "activate_regime") ||
+                  s.running ||
+                  !candidateKey ||
+                  !switchNote.trim() ||
+                  !s.context
+                }
+                onClick={async () => {
+                  if (!candidateKey || !s.context) return;
+                  const [regId, verId] = candidateKey.split(":");
+                  if (
+                    await act(
+                      `/regimes/${regId}/activate`,
+                      {
+                        version_id: verId,
+                        expected_context: {
+                          session: s.context.session,
+                          baseline_generation: s.context.baseline_generation,
+                          context_epoch: s.context.context_epoch,
+                        },
+                        note: switchNote.trim(),
+                      },
+                      "已切换生产工况，监测保持暂停。",
+                    )
+                  ) {
+                    setSwitchNote("");
+                  }
+                }}
+              >
+                切换工况
+              </button>
+            </div>
+          </div>
+        )}
       <div className="metrics-grid">
         {Object.entries(metrics).map(([key, label]) => (
           <Metric
@@ -452,32 +641,135 @@ export function MonitorPage({
             </div>
           </Panel>
           <Panel
-            title={`${metrics[metric]}趋势`}
+            title={
+              trendMode === "forecast"
+                ? `${metrics[metric]}时序预测`
+                : `${metrics[metric]}趋势`
+            }
             action={
-              <label className="compact-control">
-                显示窗口
-                <select
-                  aria-label="趋势显示窗口"
-                  value={windowSize}
-                  onChange={(e) => {
-                    setWindowSize(e.target.value);
-                    selectFrame(null);
-                  }}
-                >
-                  <option value="30">最近 30 帧</option>
-                  <option value="100">最近 100 帧</option>
-                  <option value="300">最近 300 帧</option>
-                </select>
-              </label>
+              <div className="trend-panel-actions">
+                <div className="segmented">
+                  <button
+                    className={trendMode === "frames" ? "active" : ""}
+                    aria-pressed={trendMode === "frames"}
+                    onClick={() => setTrendMode("frames")}
+                  >
+                    帧序列
+                  </button>
+                  <button
+                    className={trendMode === "forecast" ? "active" : ""}
+                    aria-pressed={trendMode === "forecast"}
+                    onClick={() => setTrendMode("forecast")}
+                  >
+                    时序预测
+                  </button>
+                </div>
+                {trendMode === "frames" && (
+                  <label className="compact-control">
+                    显示窗口
+                    <select
+                      aria-label="趋势显示窗口"
+                      value={windowSize}
+                      onChange={(e) => {
+                        setWindowSize(e.target.value);
+                        selectFrame(null);
+                      }}
+                    >
+                      <option value="30">最近 30 帧</option>
+                      <option value="100">最近 100 帧</option>
+                      <option value="300">最近 300 帧</option>
+                    </select>
+                  </label>
+                )}
+              </div>
             }
           >
-            <Trend
-              history={trendHistory}
-              baseline={s.baseline}
-              metric={metric}
-              selectFrame={selectFrame}
-              selectedFrame={selectedFrame}
-            />
+            {trendMode === "forecast" ? (
+              <>
+                {forecastError && (
+                  <div className="notice danger" role="alert">
+                    读取预测状态失败：{forecastError}
+                  </div>
+                )}
+                <ForecastChart
+                  seriesData={activeForecastSeries}
+                  bucketSeconds={forecast?.config.bucket_seconds ?? 10}
+                  observingHistoryFrame={selectedFrame}
+                />
+                {!observing && (
+                  <ForecastConfigForm
+                    snapshot={forecast}
+                    canConfigure={can("forecasting", "configure_forecasting")}
+                    running={s.running}
+                    busy={
+                      s.vision_runtime.pending ||
+                      streamPending ||
+                      s.vision_runtime.status === "loading"
+                    }
+                    open={forecastConfigOpen}
+                    onOpenChange={setForecastConfigOpen}
+                    onSave={async (body, message) => {
+                      const ok = await act(
+                        "/forecasting/configure",
+                        body,
+                        message,
+                      );
+                      if (ok) setForecastReload((v) => v + 1);
+                      return ok;
+                    }}
+                  />
+                )}
+              </>
+            ) : (
+              <Trend
+                history={trendHistory}
+                baseline={s.baseline}
+                metric={metric}
+                selectFrame={selectFrame}
+                selectedFrame={selectedFrame}
+              />
+            )}
+            {!observing && forecast && (
+              <div
+                className="forecast-health-strip"
+                aria-label="预测与偏移健康摘要"
+              >
+                <span>
+                  {renderTtdBadge(
+                    activeForecastSeries?.envelope.time_to_threshold,
+                  )}
+                </span>
+                <span>
+                  {activeShift?.status === "ok" ||
+                  activeShift?.status === "degraded_baseline"
+                    ? `PSI ${activeShift.psi !== null ? activeShift.psi.toFixed(3) : "—"} · MMD² ${activeShift.mmd2 !== null ? activeShift.mmd2.toFixed(4) : "—"}（样本 ${activeShift.valid_current_count}/${activeShift.valid_reference_count}）`
+                    : `偏移待满窗（参考 ${activeShift?.valid_reference_count ?? 0}/30 · 当前 ${activeShift?.valid_current_count ?? 0}/30）`}
+                </span>
+                <span>
+                  {overrideProd
+                    ? `人工推翻率 ${overrideProd.override_rate !== null ? `${(overrideProd.override_rate * 100).toFixed(1)}%` : "—"} · 覆盖 ${overrideProd.pair_coverage !== null ? `${(overrideProd.pair_coverage * 100).toFixed(1)}%` : "—"}（${overrideProd.paired_count}/${overrideProd.scope_count}）`
+                    : "人工推翻率 —"}
+                </span>
+                {can("forecasting", "configure_forecasting") && (
+                  <button
+                    type="button"
+                    className="text-button forecast-config-trigger"
+                    onClick={() => {
+                      if (trendMode !== "forecast") {
+                        setTrendMode("forecast");
+                        setForecastConfigOpen(true);
+                      } else {
+                        setForecastConfigOpen((prev) => !prev);
+                      }
+                    }}
+                  >
+                    {trendMode === "forecast" && forecastConfigOpen
+                      ? "收起配置"
+                      : "配置预测"}
+                  </button>
+                )}
+              </div>
+            )}
           </Panel>
           {!observing && <LineControlPanel state={s} act={act} />}
         </div>

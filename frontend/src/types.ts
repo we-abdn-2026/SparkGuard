@@ -7,10 +7,16 @@ export interface InspectionProducer {
   decision_threshold?: number | null;
 }
 export interface InspectionSource {
-  kind: "reference_residual_demo" | "external_results" | "local_visual";
+  kind:
+    | "reference_residual_demo"
+    | "external_results"
+    | "local_visual"
+    | "external_live_stream";
+  contract?: string;
   provenance: "upstream" | "synthetic_fixture";
   result_id?: string;
   model_id?: string;
+  stream_id?: string;
   producer?: InspectionProducer;
 }
 export interface InspectionResult {
@@ -144,7 +150,147 @@ export interface ModelPolicy {
   autostart: boolean;
   auto_restart: boolean;
 }
+export interface ActiveRegime {
+  regime_id: string;
+  version_id: string;
+  recipe_code: string;
+  name: string;
+  activated_at: number;
+  activated_by: string;
+}
+export interface ObservationContext {
+  session: string;
+  baseline_generation: number;
+  context_epoch: number;
+  regime_version_id: string | null;
+  active_regime: ActiveRegime | null;
+  can_save_current_baseline: boolean;
+}
+export interface RegimeVersion {
+  version_id: string;
+  regime_id: string;
+  created: number;
+  recipe_code: string;
+  name: string;
+  description: string;
+  reference_count: number;
+  manifest_sha256: string;
+  bundle_sha256: string;
+  inspection_source: InspectionSource;
+  visual_binding: {
+    model_id: string;
+    name?: string;
+    method: string;
+    mode: string;
+    decision_threshold?: number | null;
+  } | null;
+  visual_binding_status: {
+    bound: boolean;
+    status:
+      | "not_required"
+      | "ready"
+      | "asset_missing"
+      | "binding_mismatch"
+      | "unavailable";
+    model_id: string | null;
+    detail: string;
+  };
+  baseline_image_quality: Quality;
+  source_provenance: Record<string, unknown>;
+  asset_status: "ready" | "assets_missing" | "corrupted";
+  asset_detail: string;
+  activatable: boolean;
+}
+export interface RegimeSummary {
+  regime_id: string;
+  created: number;
+  created_by: string;
+  version_count: number;
+  latest_version: RegimeVersion | null;
+}
+export interface RegimeListResponse {
+  items: RegimeSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+  active_regime: ActiveRegime | null;
+  recent_selection: {
+    regime_id: string;
+    version_id: string;
+    recipe_code?: string;
+    name?: string;
+    selected_at?: number;
+  } | null;
+  current_context: ObservationContext;
+}
+export interface RegimeDetailResponse {
+  regime_id: string;
+  created: number;
+  created_by: string;
+  version_count: number;
+  versions: RegimeVersion[];
+  active_regime: ActiveRegime | null;
+  recent_selection: RegimeListResponse["recent_selection"];
+  current_context: ObservationContext;
+}
+export interface RegimeSuggestion {
+  regime_id: string;
+  version_id: string;
+  recipe_code: string;
+  name: string;
+  distance: number;
+  metrics_used: string[];
+  reference_count: number;
+  is_active: boolean;
+}
+export interface RegimeSuggestionsResponse {
+  status: "ok" | "insufficient_data";
+  reason: string;
+  evaluated_count: number;
+  suggestions: RegimeSuggestion[];
+  scope?: string;
+}
+export interface LiveStreamState {
+  contract: string;
+  digest_protocol: string;
+  status:
+    | "disabled"
+    | "configured_pending_connect"
+    | "connected"
+    | "processing";
+  connected: boolean;
+  stream_id: string | null;
+  stream_epoch: number;
+  producer: InspectionProducer | null;
+  config: {
+    queue_capacity: number;
+    result_ttl_seconds: number;
+    frame_wait_seconds: number;
+  } | null;
+  queue_size: number;
+  queue_capacity: number;
+  tombstone_count: number;
+  counters: {
+    received: number;
+    matched: number;
+    duplicate: number;
+    conflict: number;
+    expired: number;
+    late_rejected: number;
+    full_rejected: number;
+    timeout: number;
+  };
+  in_flight: {
+    frame_id: string;
+    image_sha256: string;
+    digest_protocol: string;
+    stream_epoch: number;
+    remaining_ms: number;
+  } | null;
+}
 export interface State {
+  context?: ObservationContext;
+  inspection_stream?: LiveStreamState | null;
   capabilities?: import("./AccessContext").Access["capabilities"];
   line_control?: {
     adapter: "simulator";
@@ -340,7 +486,7 @@ export interface CapturePreview {
   usable_for_baseline: boolean;
   source_properties: Record<string, number | null>;
 }
-export interface CapturedSample extends DatasetSample {
+export interface PreviewCapturedSample extends DatasetSample {
   sha256: string;
   capture_token: string;
   source: string;
@@ -348,6 +494,24 @@ export interface CapturedSample extends DatasetSample {
   image_quality: Quality;
   quality_reasons: string[];
 }
+export interface IncidentCapturedSample extends DatasetSample {
+  record_type: "incident_hard_case";
+  record_version: 1;
+  sha256: string;
+  image_sha256: string;
+  source: string;
+  source_session: string;
+  incident_id: number;
+  source_frame: number;
+  source_generation: number;
+  assessment_id: number;
+  enrolled_by: string;
+  enrolled_at: string;
+  source_properties: Record<string, number | null>;
+  image_quality: Quality;
+  quality_reasons: string[];
+}
+export type CapturedSample = PreviewCapturedSample | IncidentCapturedSample;
 export interface CaptureBatch {
   id: string;
   name: string;
@@ -370,12 +534,115 @@ export const qualityReasons: Record<string, string> = {
   no_texture: "缺少纹理",
   non_finite_metrics: "指标无效",
 };
-export interface Assessment {
+export type ProductVerdict =
+  | "ok"
+  | "ng"
+  | "insufficient_evidence"
+  | "not_assessed";
+export type DriftVerdict =
+  | "drift"
+  | "no_drift"
+  | "insufficient_evidence"
+  | "not_assessed";
+export type DispositionActionKind =
+  | "none"
+  | "inspect"
+  | "clean_optics"
+  | "adjust_lighting"
+  | "adjust_fixture"
+  | "change_recipe"
+  | "recalibrate"
+  | "other";
+export type RecoveryStatus =
+  | "not_observed"
+  | "observing"
+  | "recovered"
+  | "not_recovered"
+  | "insufficient_evidence";
+export interface DispositionAction {
+  action: DispositionActionKind;
+  note: string;
+  performed_at: string | null;
+}
+export interface RecoveryEvidenceRef {
+  session: string;
+  baseline_generation: number;
+  frame: number | null;
+  event_id: number | null;
+}
+export interface RecoveryObservation {
+  status: RecoveryStatus;
+  note: string;
+  observed_at: string | null;
+  evidence: RecoveryEvidenceRef[];
+}
+export interface AssessmentV1 {
+  assessment_version?: 1;
   outcome: string;
   note: string;
   incident_id: number;
   created?: number;
+  actor?: string | null;
+  product_verdict?: "not_assessed";
+  drift_verdict?: "not_assessed";
+  disposition_action?: null;
+  recovery_observation?: null;
 }
+export interface AssessmentV2 {
+  assessment_version: 2;
+  outcome: string;
+  note: string;
+  incident_id: number;
+  created?: number;
+  actor: string | null;
+  product_verdict: ProductVerdict;
+  drift_verdict: DriftVerdict;
+  disposition_action: DispositionAction | null;
+  recovery_observation: RecoveryObservation | null;
+}
+export type Assessment = AssessmentV1 | AssessmentV2;
+export interface HardCaseStatus {
+  status: "not_enrolled" | "enrolled" | "verification_required";
+  batch_id: string | null;
+  sample_id: string | null;
+  assessment_id: number | null;
+  image_sha256: string | null;
+  enrolled_by: string | null;
+  enrolled_at: string | null;
+  matches_latest_assessment: boolean | null;
+  origin_status: "ok" | "insufficient_origin";
+  origin_detail: string;
+  error: string;
+}
+export const productVerdictLabels: Record<ProductVerdict, string> = {
+  not_assessed: "未评",
+  ok: "产品 OK",
+  ng: "产品 NG",
+  insufficient_evidence: "证据不足",
+};
+export const driftVerdictLabels: Record<DriftVerdict, string> = {
+  not_assessed: "未评",
+  drift: "确认漂移",
+  no_drift: "无工况漂移",
+  insufficient_evidence: "证据不足",
+};
+export const dispositionLabels: Record<DispositionActionKind, string> = {
+  none: "无需处置",
+  inspect: "人工点检",
+  clean_optics: "清洁镜头",
+  adjust_lighting: "调整光源",
+  adjust_fixture: "调整治具",
+  change_recipe: "切换配方",
+  recalibrate: "重新标定",
+  other: "其他处置",
+};
+export const recoveryStatusLabels: Record<RecoveryStatus, string> = {
+  not_observed: "尚未观察",
+  observing: "观察中",
+  recovered: "人工观察已恢复",
+  not_recovered: "人工观察未恢复",
+  insufficient_evidence: "恢复证据不足",
+};
 export interface Incident {
   trigger: string;
   lifecycle: IncidentLifecycle;
@@ -441,6 +708,359 @@ export interface Bundle {
   assessments: EvidenceEvent<Assessment>[];
   reviews: EvidenceEvent<Review>[];
   errors: EvidenceEvent<{ error: string }>[];
+  current_image_sha256?: string | null;
+  hard_case?: HardCaseStatus;
+}
+export interface ClosedBucketPoint {
+  bucket_index: number;
+  end_bucket_index: number;
+  start_utc: number;
+  end_utc: number;
+  total_count: number;
+  valid_count: number;
+  unavailable_count: number;
+  value: number | null;
+  is_gap: boolean;
+  gap_span: number;
+}
+export interface ForecastQuantilePoint {
+  horizon_buckets: number;
+  lead_seconds: number;
+  status: "ok" | "warmup";
+  reason: string;
+  p10: number | null;
+  p50: number | null;
+  p90: number | null;
+  interval90: [number, number] | null;
+  calibration_count: number;
+  recent_coverage80: number | null;
+  recent_coverage90: number | null;
+  coverage_denominator: number;
+}
+export interface TimeToThreshold {
+  metric: string;
+  threshold: number | null;
+  upper_threshold?: number | null;
+  lower_threshold?: number | null;
+  direction: string;
+  threshold_source: string;
+  baseline_generation: number;
+  status:
+    | "crossing"
+    | "already_crossed"
+    | "no_crossing"
+    | "insufficient_data"
+    | "unavailable";
+  T_low_seconds: number | null;
+  T_mid_seconds: number | null;
+  T_high_seconds: number | null;
+  forecast_horizon_seconds: number;
+  censored: boolean;
+  method: string;
+}
+export interface ForecastEnvelope {
+  schema_version: string;
+  forecaster_identity: string;
+  context: {
+    session: string;
+    baseline_generation: number;
+    context_epoch: number;
+    regime_version_id: string | null;
+  };
+  as_of_bucket: number | null;
+  issued_at_utc: number | null;
+  valid_bucket_count?: number;
+  gap_reset_count?: number;
+  status: "ok" | "warmup" | "unavailable" | "error";
+  reason: string;
+  quantiles: ForecastQuantilePoint[];
+  slope: {
+    per_second: number | null;
+    kalman: {
+      per_second: number;
+      std_per_second: number;
+      ci90_low: number;
+      ci90_high: number;
+    } | null;
+    holt_per_second: number | null;
+    adaptation_bias: number;
+  } | null;
+  changepoint: {
+    detected: boolean;
+    adaptation_boost_active: boolean;
+    cusum_score: number;
+    page_hinkley_score: number;
+    last_detected: {
+      bucket_index: number;
+      detected_at_utc: number;
+      algorithm: string;
+      direction: string;
+      cusum_score: number;
+      page_hinkley_score: number;
+    } | null;
+  } | null;
+  time_to_threshold: TimeToThreshold;
+  recent_coverage: {
+    recent_coverage80: number | null;
+    recent_coverage90: number | null;
+    coverage_denominator: number;
+  } | null;
+}
+export interface ForecastSeriesSnapshot {
+  metric: string;
+  unit: string;
+  history_buckets: ClosedBucketPoint[];
+  open_bucket: {
+    bucket_index: number;
+    start_utc: number;
+    end_utc: number;
+    total_count: number;
+    valid_count: number;
+    unavailable_count: number;
+  } | null;
+  late_rejected_count: number;
+  envelope: ForecastEnvelope;
+}
+export interface ShiftMetricSnapshot {
+  regime_version: string | null;
+  baseline_generation: number;
+  score_semantics: string;
+  metric: string;
+  reference_sample_digest: string | null;
+  current_window_capacity: number;
+  valid_reference_count: number;
+  total_reference_count: number;
+  valid_current_count: number;
+  total_current_count: number;
+  observed_total_frames: number;
+  min_required_samples: number;
+  status:
+    | "ok"
+    | "degraded_baseline"
+    | "insufficient_reference_samples"
+    | "insufficient_current_samples"
+    | "unavailable";
+  reason: string;
+  psi: number | null;
+  psi_bins: number;
+  wasserstein: number | null;
+  mmd2: number | null;
+  mmd_bandwidth: number | null;
+}
+export interface OverrideCohortStats {
+  scope_count: number;
+  upstream_valid_count: number;
+  human_decisive_count: number;
+  paired_count: number;
+  overridden_count: number;
+  unreviewed_count: number;
+  insufficient_count: number;
+  upstream_unavailable_count: number;
+  conflict_count: number;
+  pair_coverage: number | null;
+  override_rate: number | null;
+}
+export interface RegisteredForecastPlugin {
+  plugin_id: string;
+  name: string;
+  version: string;
+}
+export interface ForecastingSnapshot {
+  schema_version: string;
+  forecaster_identity: {
+    config_sha256: string;
+    forecast_contract_version: string;
+    forecast_source_sha256: string;
+  };
+  config: {
+    bucket_seconds: 10 | 30 | 60;
+    horizons: number[];
+    series: string[];
+    forecaster: "kalman_holt_v1" | "plugin";
+    enable_adaptation?: boolean;
+    enable_conformal?: boolean;
+    plugin_id: string | null;
+    plugin_timeout_seconds: number;
+  };
+  registered_plugins?: RegisteredForecastPlugin[];
+  context: {
+    session: string;
+    baseline_generation: number;
+    context_epoch: number;
+    regime_version_id: string | null;
+  };
+  status: "ok" | "warmup" | "unavailable" | "error";
+  error: string;
+  series: Record<string, ForecastSeriesSnapshot>;
+  distribution_shift: {
+    status: string;
+    metrics: Record<string, ShiftMetricSnapshot>;
+  };
+  override_stats: {
+    as_of_event_id: number;
+    production: OverrideCohortStats;
+    cohorts: {
+      real_upstream: OverrideCohortStats;
+      demo_proxy: OverrideCohortStats;
+      synthetic_or_perturbed: OverrideCohortStats;
+    };
+  };
+}
+export interface ForecastBacktestJob {
+  job_id: string;
+  created: number;
+  updated: number;
+  status:
+    | "pending"
+    | "running"
+    | "succeeded"
+    | "failed"
+    | "interrupted_after_restart";
+  spec: {
+    dataset_id: string;
+    result_id: string | null;
+    series: string[];
+    bucket_policy: { bucket_seconds: 10 | 30 | 60 };
+    initial_training_buckets: number;
+    origin_stride: number;
+    horizons: number[];
+    clock_policy: {
+      mode: "real_capture_time" | "synthetic_clock";
+      synthetic_start_utc: string;
+      synthetic_step_seconds: number;
+    };
+    synthetic_degradation: {
+      kind: string;
+      target_series: string;
+      start_bucket_offset: number;
+      magnitude: number;
+      seed: number;
+    } | null;
+  };
+  report_id: string | null;
+  error: string;
+}
+export interface ForecastHorizonMetrics {
+  planned_targets: number;
+  issued_predictions: number;
+  calibrated_predictions: number;
+  valid_actuals: number;
+  paired_count: number;
+  calibrated_paired_count: number;
+  warmup_count: number;
+  gap_target_count: number;
+  failed_count: number;
+  mae: number | null;
+  smape: number | null;
+  pinball_q10: number | null;
+  pinball_q50: number | null;
+  pinball_q90: number | null;
+  coverage_80: number | null;
+  coverage_90: number | null;
+}
+export interface ForecastReport {
+  report_sha256: string;
+  schema_version: string;
+  forecast_contract_version: string;
+  forecast_source_sha256: string;
+  forecast_evaluation_source_sha256: string;
+  created_utc: number;
+  dataset: {
+    dataset_id: string;
+    name: string;
+    manifest_sha256: string;
+    sample_count: number;
+    baseline_ids: string[];
+    evaluation_ids: string[];
+    contains_synthetic_or_perturbed: boolean;
+  };
+  inspection_results: {
+    result_id: string | null;
+    package_sha256: string | null;
+    mode: string;
+    provenance: string;
+    score_semantics: string;
+  };
+  protocol: {
+    bucket_seconds: number;
+    initial_training_buckets: number;
+    origin_stride: number;
+    origin_count: number;
+    horizons: number[];
+    clock_policy: {
+      mode: "real_capture_time" | "synthetic_clock";
+      synthetic_start_utc: string;
+      synthetic_step_seconds: number;
+    };
+    time_provenance: string;
+    synthetic_degradation: {
+      simulated: boolean;
+      kind: string;
+      target_series: string;
+      start_bucket_offset: number;
+      magnitude: number;
+      seed: number;
+      injected_at_utc: number | null;
+    } | null;
+  };
+  environment: {
+    platform: string;
+    machine: string;
+    python: string;
+    numpy: string;
+    scipy: string;
+  };
+  candidates: {
+    spec: {
+      spec_id: string;
+      algorithm: string;
+      enable_adaptation: boolean;
+      enable_conformal: boolean;
+      plugin_id: string | null;
+    };
+    forecaster_identity: { config_sha256: string };
+    series: Record<
+      string,
+      {
+        unit: string;
+        total_bucket_entries: number;
+        gap_bucket_entries: number;
+        horizons: Record<string, ForecastHorizonMetrics>;
+        cohorts: Record<string, Record<string, ForecastHorizonMetrics>>;
+        changepoint_evaluation: {
+          declared_labels: {
+            status: "evaluated" | "not_labeled";
+            labeled_count: number;
+            detected_count: number;
+            missed_count: number | null;
+            mean_delay_seconds: number | null;
+            observation_cutoff_utc: number;
+          };
+          synthetic_injected: {
+            simulated: boolean;
+            injected_at_utc: number;
+            detected_at_utc: number | null;
+            delay_seconds: number | null;
+            missed: boolean;
+          } | null;
+        };
+      }
+    >;
+    cpu_step_latency: {
+      update: {
+        count: number;
+        p50_ms: number | null;
+        p95_ms: number | null;
+        max_ms: number | null;
+      };
+      predict: {
+        count: number;
+        p50_ms: number | null;
+        p95_ms: number | null;
+        max_ms: number | null;
+      };
+    };
+  }[];
 }
 export interface Alert {
   state:
@@ -509,6 +1129,8 @@ export const closureLabels: Record<string, string> = {
   baseline_reset: "基线已清空，原周期终止",
   source_changed: "采集源已切换，原周期终止",
   replay_replaced: "回放会话已切换，原周期终止",
+  regime_changed: "工况已切换，原周期终止",
+  inspection_source_changed: "检测源已切换，原周期终止",
 };
 export interface Session {
   session: string;

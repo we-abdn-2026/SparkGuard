@@ -102,8 +102,8 @@ def scenario(command: ScenarioCommand, request: Request):
     s = station(request)
     with s.lock:
         s.require_transition_idle()
-        if s.monitor.vision is not None:
-            raise RuntimeError('实时视觉模式不允许叠加演示扰动；请使用显式标记的视频输入')
+        if s.monitor.vision is not None or s.monitor.inspection_source.get("kind") == "external_live_stream":
+            raise RuntimeError('实时视觉或外部实时检测流模式不允许叠加演示扰动；请使用显式标记的视频输入')
         if s.replay is not None:
             raise RuntimeError("固定回放不允许叠加软件扰动；请切换采集源后操作")
         s.scenario, s.intensity = command.scenario, command.intensity

@@ -39,7 +39,7 @@ class RemoteAccess:
             if os.environ.get('SPARK_PUBLIC_ORIGIN'):
                 raise ValueError('远程服务必须配置 SPARK_REMOTE_TOKEN_FILE')
             return None
-        return cls(Path(path).read_text().strip(), os.environ.get('SPARK_PUBLIC_ORIGIN', ''),
+        return cls(Path(path).read_text(encoding='utf-8').strip(), os.environ.get('SPARK_PUBLIC_ORIGIN', ''),
                    os.environ.get('SPARK_STATION_ID', 'local'),
                    Path(os.environ['SPARK_ACCOUNTS']) if os.environ.get('SPARK_ACCOUNTS') else None)
 

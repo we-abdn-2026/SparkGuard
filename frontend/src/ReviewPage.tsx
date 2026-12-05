@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Check,
+  Database,
   Download,
   FileCheck2,
   Search,
@@ -14,15 +15,28 @@ import { Badge, ImageView, Panel } from "./components";
 import { ImageCompare } from "./ImageCompare";
 import { InspectionEvidence } from "./InspectionResults";
 import type { Act } from "./MonitorPage";
-import type { Bundle, Incident, Session, State } from "./types";
+import type {
+  Bundle,
+  DispositionActionKind,
+  DriftVerdict,
+  Incident,
+  ProductVerdict,
+  RecoveryStatus,
+  Session,
+  State,
+} from "./types";
 import {
   closureLabels,
   defectLabels,
+  dispositionLabels,
   driftLabels,
+  driftVerdictLabels,
   inspectionStatuses,
   lifecycleLabels,
   metrics,
   outcomes,
+  productVerdictLabels,
+  recoveryStatusLabels,
   sourceLabels,
   stamp,
 } from "./types";
@@ -72,7 +86,34 @@ export function ReviewPage({
     draftKey + ":outcome",
     "insufficient_evidence",
   );
+  const [productVerdict, setProductVerdict] = useSessionValue<ProductVerdict>(
+    draftKey + ":product",
+    "not_assessed",
+  );
+  const [driftVerdict, setDriftVerdict] = useSessionValue<DriftVerdict>(
+    draftKey + ":drift",
+    "not_assessed",
+  );
+  const [dispositionKind, setDispositionKind] = useSessionValue<
+    DispositionActionKind | ""
+  >(draftKey + ":disposition", "");
+  const [dispositionNote, setDispositionNote] = useSessionValue(
+    draftKey + ":dispositionNote",
+    "",
+  );
+  const [recoveryStatus, setRecoveryStatus] = useSessionValue<
+    RecoveryStatus | ""
+  >(draftKey + ":recovery", "");
+  const [recoveryNote, setRecoveryNote] = useSessionValue(
+    draftKey + ":recoveryNote",
+    "",
+  );
+  const [recoveryBindEvent, setRecoveryBindEvent] = useSessionValue(
+    draftKey + ":recoveryBind",
+    false,
+  );
   const [context, setContext] = useSessionValue(draftKey + ":context", "");
+  const [enrolling, setEnrolling] = useState(false);
   const [error, setError] = useState("");
   const [sessionError, setSessionError] = useState("");
   const [queueError, setQueueError] = useState("");
@@ -188,7 +229,20 @@ export function ReviewPage({
   const payload =
       bundle?.event.id === selected ? bundle?.event.payload : undefined,
     review = bundle?.reviews.at(-1)?.payload,
-    assessment = bundle?.assessments.at(-1)?.payload;
+    latestAssessmentEvent = bundle?.assessments.at(-1),
+    assessment = latestAssessmentEvent?.payload,
+    hardCase = bundle?.hard_case,
+    currentImageSha256 = bundle?.current_image_sha256 ?? null;
+  const savedProduct: ProductVerdict =
+    assessment?.product_verdict ?? "not_assessed";
+  const unsavedProductDiff =
+    productVerdict !== "not_assessed" && productVerdict !== savedProduct;
+  const hardCaseEligible =
+    Boolean(latestAssessmentEvent) &&
+    (savedProduct === "ok" || savedProduct === "ng") &&
+    Boolean(currentImageSha256) &&
+    hardCase?.origin_status !== "insufficient_origin" &&
+    !unsavedProductDiff;
   const base = `/sessions/${session}/incidents/${selected}`;
   const timeline = [
     ...(bundle?.lifecycle_events ?? []).map((event) => ({
@@ -593,8 +647,54 @@ export function ReviewPage({
                       <Check size={16} />
                       <div>
                         <strong>已记录：{outcomes[assessment.outcome]}</strong>
+                        <p className="muted small">
+                          {assessment.actor ? `${assessment.actor} · ` : ""}
+                          产品：
+                          {
+                            productVerdictLabels[
+                              assessment.product_verdict ?? "not_assessed"
+                            ]
+                          }{" "}
+                          · 漂移：
+                          {
+                            driftVerdictLabels[
+                              assessment.drift_verdict ?? "not_assessed"
+                            ]
+                          }
+                          {assessment.disposition_action
+                            ? ` · 处置：${dispositionLabels[assessment.disposition_action.action]}`
+                            : ""}
+                          {assessment.recovery_observation
+                            ? ` · 观察：${recoveryStatusLabels[assessment.recovery_observation.status]}`
+                            : ""}
+                        </p>
                         <p>{assessment.note}</p>
                       </div>
+                    </div>
+                  )}
+                  {hardCase && hardCase.status !== "not_enrolled" && (
+                    <div
+                      className={`notice ${hardCase.status === "verification_required" || hardCase.matches_latest_assessment === false ? "warn" : ""}`}
+                    >
+                      <strong>
+                        {hardCase.status === "enrolled"
+                          ? "已入共享难例池"
+                          : "难例入池待核对"}
+                      </strong>
+                      {hardCase.batch_id && hardCase.sample_id && (
+                        <>
+                          {" · "}批次 {hardCase.batch_id.slice(0, 8)} / 样本{" "}
+                          {hardCase.sample_id.slice(0, 8)}
+                        </>
+                      )}
+                      {hardCase.matches_latest_assessment === false &&
+                        hardCase.assessment_id !== null && (
+                          <>
+                            {" · "}与最新评估不同（入池绑定评估 #
+                            {hardCase.assessment_id}）
+                          </>
+                        )}
+                      {hardCase.error ? ` · ${hardCase.error}` : ""}
                     </div>
                   )}
                   {profile !== "lab" && (
@@ -603,10 +703,45 @@ export function ReviewPage({
                         onSubmit={async (e) => {
                           e.preventDefault();
                           const target = `${session}:${selected}`;
+                          const nowIso = new Date().toISOString();
+                          const body = {
+                            outcome,
+                            note,
+                            product_verdict: productVerdict,
+                            drift_verdict: driftVerdict,
+                            disposition_action: dispositionKind
+                              ? {
+                                  action: dispositionKind,
+                                  note: dispositionNote,
+                                  performed_at: nowIso,
+                                }
+                              : null,
+                            recovery_observation: recoveryStatus
+                              ? {
+                                  status: recoveryStatus,
+                                  note: recoveryNote,
+                                  observed_at: nowIso,
+                                  evidence:
+                                    recoveryBindEvent &&
+                                    selected !== undefined &&
+                                    payload
+                                      ? [
+                                          {
+                                            session,
+                                            baseline_generation:
+                                              payload.baseline_generation,
+                                            frame: payload.frame,
+                                            event_id: selected,
+                                          },
+                                        ]
+                                      : [],
+                                }
+                              : null,
+                          };
                           if (
                             await act(
                               base + "/assessment",
-                              { outcome, note },
+                              body,
                               "人工复核已保存。",
                             )
                           ) {
@@ -620,21 +755,153 @@ export function ReviewPage({
                           }
                         }}
                       >
+                        <div className="field-grid two-col">
+                          <label>
+                            核验结论
+                            <select
+                              disabled={!can("review", "assessment")}
+                              aria-label="核验结论"
+                              value={outcome}
+                              onChange={(e) => setOutcome(e.target.value)}
+                            >
+                              {Object.entries(outcomes).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          <label>
+                            产品判定
+                            <select
+                              disabled={!can("review", "assessment")}
+                              aria-label="产品判定"
+                              value={productVerdict}
+                              onChange={(e) =>
+                                setProductVerdict(
+                                  e.target.value as ProductVerdict,
+                                )
+                              }
+                            >
+                              {Object.entries(productVerdictLabels).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          <label>
+                            工况漂移判断
+                            <select
+                              disabled={!can("review", "assessment")}
+                              aria-label="工况漂移判断"
+                              value={driftVerdict}
+                              onChange={(e) =>
+                                setDriftVerdict(e.target.value as DriftVerdict)
+                              }
+                            >
+                              {Object.entries(driftVerdictLabels).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          <label>
+                            处置动作
+                            <select
+                              disabled={!can("review", "assessment")}
+                              aria-label="处置动作"
+                              value={dispositionKind}
+                              onChange={(e) =>
+                                setDispositionKind(
+                                  e.target.value as DispositionActionKind | "",
+                                )
+                              }
+                            >
+                              <option value="">未记录处置</option>
+                              {Object.entries(dispositionLabels).map(
+                                ([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                        </div>
+                        {dispositionKind && (
+                          <label>
+                            处置说明
+                            <input
+                              aria-label="处置说明"
+                              disabled={!can("review", "assessment")}
+                              maxLength={2000}
+                              value={dispositionNote}
+                              onChange={(e) =>
+                                setDispositionNote(e.target.value)
+                              }
+                              placeholder="可选：记录清洁、调光或治具调整细节"
+                            />
+                          </label>
+                        )}
                         <label>
-                          核验结论
+                          处置后观察
                           <select
                             disabled={!can("review", "assessment")}
-                            aria-label="核验结论"
-                            value={outcome}
-                            onChange={(e) => setOutcome(e.target.value)}
+                            aria-label="处置后观察"
+                            value={recoveryStatus}
+                            onChange={(e) =>
+                              setRecoveryStatus(
+                                e.target.value as RecoveryStatus | "",
+                              )
+                            }
                           >
-                            {Object.entries(outcomes).map(([value, label]) => (
-                              <option key={value} value={value}>
-                                {label}
-                              </option>
-                            ))}
+                            <option value="">未记录观察</option>
+                            {Object.entries(recoveryStatusLabels).map(
+                              ([value, label]) => (
+                                <option key={value} value={value}>
+                                  {label}
+                                </option>
+                              ),
+                            )}
                           </select>
                         </label>
+                        {recoveryStatus && (
+                          <>
+                            <label>
+                              观察说明
+                              <input
+                                aria-label="观察说明"
+                                disabled={!can("review", "assessment")}
+                                maxLength={2000}
+                                value={recoveryNote}
+                                onChange={(e) =>
+                                  setRecoveryNote(e.target.value)
+                                }
+                                placeholder="可选：记录观察依据（人工观察不自动复位告警）"
+                              />
+                            </label>
+                            <label className="check-label">
+                              <input
+                                type="checkbox"
+                                disabled={!can("review", "assessment")}
+                                checked={recoveryBindEvent}
+                                onChange={(e) =>
+                                  setRecoveryBindEvent(e.target.checked)
+                                }
+                              />
+                              绑定当前事件帧 #{payload.frame}（B
+                              {payload.baseline_generation}）作为证据引用
+                            </label>
+                          </>
+                        )}
                         <label>
                           复核记录
                           <textarea
@@ -648,26 +915,102 @@ export function ReviewPage({
                           />
                         </label>
 
+                        <div className="actions">
+                          <button
+                            type="button"
+                            disabled={!can("review", "assessment")}
+                            onClick={() => {
+                              setNote("");
+                              setContext("");
+                              setOutcome("insufficient_evidence");
+                              setProductVerdict("not_assessed");
+                              setDriftVerdict("not_assessed");
+                              setDispositionKind("");
+                              setDispositionNote("");
+                              setRecoveryStatus("");
+                              setRecoveryNote("");
+                              setRecoveryBindEvent(false);
+                            }}
+                          >
+                            清空此事件草稿
+                          </button>
+                          <button
+                            disabled={!can("review", "assessment")}
+                            className="primary"
+                            type="submit"
+                          >
+                            <Check size={15} />
+                            记录人工复核
+                          </button>
+                        </div>
+                      </form>
+                      <div className="hard-case-bar">
+                        <div className="muted small">
+                          {!currentImageSha256
+                            ? "当前事件缺少有效冻结图像，无法入池"
+                            : hardCase?.origin_status === "insufficient_origin"
+                              ? hardCase.origin_detail ||
+                                "来源声明不足，无法自动入池"
+                              : unsavedProductDiff
+                                ? "草稿中的产品判定尚未保存，请先记录人工复核"
+                                : !latestAssessmentEvent ||
+                                    (savedProduct !== "ok" &&
+                                      savedProduct !== "ng")
+                                  ? "保存产品 OK 或 NG 结论后可加入共享难例池"
+                                  : `可按评估 #${latestAssessmentEvent.id}（${productVerdictLabels[savedProduct]}）无损入池`}
+                        </div>
                         <button
                           type="button"
-                          disabled={!can("review", "assessment")}
-                          onClick={() => {
-                            setNote("");
-                            setContext("");
-                            setOutcome("insufficient_evidence");
+                          disabled={
+                            !can("hard_cases", "enroll_hard_case") ||
+                            enrolling ||
+                            (hardCase?.status === "verification_required"
+                              ? !currentImageSha256
+                              : !hardCaseEligible ||
+                                (hardCase?.status === "enrolled" &&
+                                  hardCase.matches_latest_assessment === true))
+                          }
+                          onClick={async () => {
+                            const repairId =
+                              hardCase?.status === "verification_required" &&
+                              hardCase.assessment_id !== null
+                                ? hardCase.assessment_id
+                                : latestAssessmentEvent?.id;
+                            if (!repairId || !currentImageSha256) return;
+                            const target = `${session}:${selected}`;
+                            setEnrolling(true);
+                            setError("");
+                            try {
+                              await api(base + "/hard-case", "POST", {
+                                assessment_id: repairId,
+                                image_sha256: currentImageSha256,
+                              });
+                              const updated = await api<Bundle>(base);
+                              if (activeEvent.current === target)
+                                setBundle(updated);
+                            } catch (e) {
+                              setError((e as Error).message);
+                              try {
+                                const updated = await api<Bundle>(base);
+                                if (activeEvent.current === target)
+                                  setBundle(updated);
+                              } catch {
+                                /* preserve primary error */
+                              }
+                            } finally {
+                              setEnrolling(false);
+                            }
                           }}
                         >
-                          清空此事件草稿
+                          <Database size={15} />
+                          {hardCase?.status === "verification_required"
+                            ? "补齐入池记录"
+                            : hardCase?.status === "enrolled" &&
+                                hardCase.matches_latest_assessment
+                              ? "已入难例池"
+                              : "加入难例池"}
                         </button>
-                        <button
-                          disabled={!can("review", "assessment")}
-                          className="primary"
-                          type="submit"
-                        >
-                          <Check size={15} />
-                          记录人工复核
-                        </button>
-                      </form>
+                      </div>
                     </>
                   )}
                   <details>
@@ -676,7 +1019,26 @@ export function ReviewPage({
                     </summary>
                     {bundle?.assessments.map((e) => (
                       <p key={e.id}>
-                        {stamp(e.created)} · {outcomes[e.payload.outcome]}
+                        {stamp(e.created)} · #{e.id} ·{" "}
+                        {outcomes[e.payload.outcome]}
+                        {e.payload.actor ? ` · ${e.payload.actor}` : ""} · 产品{" "}
+                        {
+                          productVerdictLabels[
+                            e.payload.product_verdict ?? "not_assessed"
+                          ]
+                        }{" "}
+                        / 漂移{" "}
+                        {
+                          driftVerdictLabels[
+                            e.payload.drift_verdict ?? "not_assessed"
+                          ]
+                        }
+                        {e.payload.disposition_action
+                          ? ` / 处置 ${dispositionLabels[e.payload.disposition_action.action]}`
+                          : ""}
+                        {e.payload.recovery_observation
+                          ? ` / 观察 ${recoveryStatusLabels[e.payload.recovery_observation.status]}`
+                          : ""}
                         <br />
                         {e.payload.note}
                       </p>

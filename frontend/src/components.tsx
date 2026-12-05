@@ -298,11 +298,12 @@ export function Metric({
   );
 }
 const tooltip = {
-  background: "#252a30",
-  border: "1px solid #343b44",
+  background: "#181e27",
+  border: "1px solid rgba(226, 236, 248, 0.14)",
   borderRadius: 6,
-  color: "#e8edf2",
+  color: "#ecf1f7",
   fontSize: 12,
+  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.42)",
 };
 export function Trend({
   history,
@@ -378,15 +379,15 @@ export function Trend({
           }}
           margin={{ top: 12, right: 12, left: -20, bottom: 0 }}
         >
-          <CartesianGrid stroke="#292e35" vertical={false} />
+          <CartesianGrid stroke="rgba(226, 236, 248, 0.06)" vertical={false} />
           <XAxis
             dataKey="frame"
-            tick={{ fill: "#87929f", fontSize: 11 }}
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
           />
           <YAxis
-            tick={{ fill: "#87929f", fontSize: 11 }}
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
             axisLine={false}
             tickLine={false}
             width={64}
@@ -533,9 +534,20 @@ export function Distribution({
       </div>
       <ResponsiveContainer width="100%" height={220}>
         <BarChart data={bins}>
-          <CartesianGrid stroke="#292e35" vertical={false} />
-          <XAxis dataKey="name" tick={{ fill: "#87929f", fontSize: 10 }} />
-          <YAxis unit="%" tick={{ fill: "#87929f", fontSize: 10 }} width={42} />
+          <CartesianGrid stroke="rgba(226, 236, 248, 0.06)" vertical={false} />
+          <XAxis
+            dataKey="name"
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            unit="%"
+            tick={{ fill: "#94a3b5", fontSize: 11 }}
+            axisLine={false}
+            tickLine={false}
+            width={44}
+          />
           <Tooltip
             contentStyle={tooltip}
             formatter={(value) =>

@@ -237,13 +237,20 @@ export function InspectionEvidence({
   availability?: DetectionAvailability;
 }) {
   const live = source?.kind === "local_visual";
-  const external = live || source?.kind === "external_results";
+  const stream = source?.kind === "external_live_stream";
+  const external = live || stream || source?.kind === "external_results";
   const anomaly = source?.producer?.score_semantics === "anomaly_score";
   return (
     <div className="inspection-evidence">
       <div className="actions">
         <Badge tone={external ? "blue" : "orange"}>
-          {live ? "本地视觉推理" : external ? "外部质检结果" : "演示检测"}
+          {live
+            ? "本地视觉推理"
+            : stream
+              ? "外部实时质检流"
+              : external
+                ? "外部质检结果"
+                : "演示检测"}
         </Badge>
         {source?.producer?.provenance === "synthetic_fixture" && (
           <Badge tone="orange">合成结果夹具</Badge>
@@ -260,7 +267,7 @@ export function InspectionEvidence({
       {source?.result_id && (
         <p className="muted small">结果版本 {source.result_id.slice(0, 12)}</p>
       )}
-      {live && detection?.metadata.elapsed_ms != null && (
+      {(live || stream) && detection?.metadata.elapsed_ms != null && (
         <p className="muted small">
           检测观测耗时 {detection.metadata.elapsed_ms.toFixed(1)} ms
         </p>

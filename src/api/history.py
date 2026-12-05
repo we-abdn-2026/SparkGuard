@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from src.datasets import DatasetStore, digest
 from src.evaluation import compare_replays, evaluate_replay
+from src.hard_cases import inspect_incident_hard_case
+from src.human_facts import IncidentNotFoundError, project_assessment
 from src.inspection.results import ResultStore
 from src.monitoring.measurement import replay_measurement
 from src.monitoring.measurement_v1 import replay_measurement as legacy_replay_measurement
@@ -14,10 +16,7 @@ from src.storage import EvidenceStore
 
 if TYPE_CHECKING:
     from src.api.service import Workstation
-
-
-class IncidentNotFoundError(LookupError):
-    """Raised when an event ID does not exist or is not an incident."""
+    from src.asset_io import SharedAssets
 
 
 @dataclass(frozen=True)
@@ -30,6 +29,7 @@ class HistoryContext:
     alert: dict[str, Any]
     datasets: DatasetStore
     results: ResultStore
+    shared_assets: "SharedAssets | None" = None
 
 
 def capture_history(station: "Workstation") -> HistoryContext:
@@ -45,6 +45,7 @@ def capture_history(station: "Workstation") -> HistoryContext:
             alert=deepcopy(monitor.alerts.snapshot()),
             datasets=station.datasets,
             results=station.results,
+            shared_assets=station.shared_assets,
         )
 
 
@@ -99,6 +100,8 @@ class HistoryQueries:
             frame=frame, baseline_generation=baseline_generation, include_terminal=True,
         )
         for item in result["items"]:
+            if item.get("assessment") is not None:
+                item["assessment"] = project_assessment(item["assessment"])
             if "terminal" in item:
                 terminal = item.pop("terminal")
                 lifecycle = [terminal] if terminal is not None else []
@@ -119,15 +122,30 @@ class HistoryQueries:
             kind: store.all_events(session, kind=kind, incident_id=event_id)
             for kind in ("incident_assessment", "model_review", "model_error", "incident_updated")
         }
+        assessments = [
+            {**item, "payload": project_assessment(item["payload"])}
+            for item in related["incident_assessment"]
+        ]
+        latest_assessment_id = assessments[-1]["id"] if assessments else None
+        current_sha256, hard_case = inspect_incident_hard_case(
+            store=store,
+            shared_assets=self.context.shared_assets,
+            session=session,
+            incident_id=event_id,
+            hydrated_incident_payload=event["payload"],
+            latest_assessment_id=latest_assessment_id,
+        )
         lifecycle = self.lifecycle_events(session, event_id)
         return {
             "event": event,
-            "assessments": related["incident_assessment"],
+            "assessments": assessments,
             "reviews": related["model_review"],
             "errors": related["model_error"],
             "updates": related["incident_updated"],
             "lifecycle": self.incident_lifecycle(session, event, lifecycle),
             "lifecycle_events": [item for item in lifecycle if item["payload"]["incident_id"] == event_id],
+            "current_image_sha256": current_sha256,
+            "hard_case": hard_case,
         }
 
     def replay_history(self) -> list[dict[str, Any]]:

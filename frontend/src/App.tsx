@@ -471,7 +471,13 @@ function Workspace({
                 {(page === "baseline" || page === "lab/baseline") && (
                   <BaselinePage state={state} act={act} />
                 )}
-                {page === "lab/evaluation" && <EvaluationPage state={state} />}
+                {page === "lab/evaluation" && (
+                  <EvaluationPage
+                    state={state}
+                    navigate={navigate}
+                    requestedSection={route.split("/")[2]?.split("?")[0]}
+                  />
+                )}
                 {page === "lab/datasets" && (
                   <DatasetPanel state={state} act={act} />
                 )}

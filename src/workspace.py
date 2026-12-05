@@ -22,6 +22,7 @@ from src.evidence_attachments import (
     prune_unreferenced_blobs,
     verify_snapshot_attachments,
 )
+from src.regimes import verify_restored_regimes
 from src.storage import EvidenceStore, restore_evidence
 from src.sqlite_store import connect, TABLE_COLUMNS
 from src.acquisition import write_json
@@ -35,6 +36,7 @@ def managed_paths(database):
     database = Path(database).resolve()
     return [*(database.parent / name for name in DATA_DIRECTORIES),
             database.with_name(database.name + '-attachments'),
+            database.with_name(database.name + '-regimes'),
             database.with_name(database.name + '-model.json'),
             database.with_name(database.name + '-vision-models'),
             database.parent / 'archives']
@@ -84,7 +86,7 @@ def backup_workspace(store, destination):
             raise ValueError('工作空间超过单次备份 20 GiB 上限')
 
         manifest = {'schema_version': 1, 'database': database.name, 'created': time.time(),
-                    'scope': '生产会话数据库及其图像附件、受管数据集、采集留存、上游结果、生产复核研究、视觉资产、模型配置及旧会话归档（含归档附件）',
+                    'scope': '生产会话数据库及其图像附件、生产工况参考包、受管数据集、采集留存、上游结果、生产复核研究、视觉资产、模型配置及旧会话归档（含归档附件）',
                     'excluded': ['项目源码与 Python/Node 依赖', '外部原始数据和视频',
                                  '独立 Lab 实验数据库（lab.db）、Lab 图像附件与 Lab 私有复核研究',
                                  '官方语言模型 GGUF 缓存与 Ollama 运行时/驻留库', '进程 PID、运行日志和浏览器草稿'],
@@ -168,7 +170,7 @@ def restore_workspace(source, destination):
         expected = {'manifest.json', *('workspace/' + p for p in manifest['files'])}
         if set(archive.namelist()) != expected or name not in manifest['files']: raise ValueError('备份清单与实际文件不一致')
         total = 0
-        allowed = (*DATA_DIRECTORIES, 'archives', name + '-vision-models', name + '-attachments', name + '-model.json', name)
+        allowed = (*DATA_DIRECTORIES, 'archives', name + '-vision-models', name + '-attachments', name + '-regimes', name + '-model.json', name)
         for relative, record in manifest['files'].items():
             path = PurePosixPath(relative)
             if path.is_absolute() or '..' in path.parts or '\\' in relative or not path.parts or path.parts[0] not in allowed:
@@ -203,6 +205,7 @@ def restore_workspace(source, destination):
             if staged_attachments.exists():
                 os.replace(staged_attachments, attachment_root_for(destination / name))
             shutil.rmtree(staging, ignore_errors=True)
+            verify_restored_regimes(destination / name)
             config = destination / (name + '-model.json')
             if config.is_file():
                 settings = json.loads(config.read_bytes())

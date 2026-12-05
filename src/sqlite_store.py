@@ -13,7 +13,23 @@ import sqlite3
 from src.query_projections import PROJECTION_TABLE_COLUMNS, migrate_query_projections
 
 TIMEOUT_SECONDS = 10
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
+
+REGIME_TABLE_COLUMNS = {
+    'regimes': ('id', 'created', 'created_by'),
+    'regime_versions': (
+        'version_id', 'regime_id', 'created',
+        'manifest_json', 'manifest_sha256', 'bundle_sha256',
+    ),
+    'workstation_preferences': ('key', 'schema_version', 'payload'),
+}
+
+FORECAST_TABLE_COLUMNS = {
+    'forecast_backtest_jobs': (
+        'id', 'created', 'updated', 'status',
+        'spec_json', 'report_id', 'error',
+    ),
+}
 
 
 class SQLiteSchemaError(sqlite3.DatabaseError):
@@ -92,13 +108,66 @@ def _command_history(db):
                         json.dumps(payload.get('feedback')), payload.get('error', ''), payload['command_id']))
 
 
-MIGRATIONS = (_base_schema, _command_history, migrate_query_projections)
+def _regimes_and_preferences(db):
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS regimes ('
+        'id TEXT PRIMARY KEY, '
+        'created REAL NOT NULL, '
+        'created_by TEXT NOT NULL)'
+    )
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS regime_versions ('
+        'version_id TEXT PRIMARY KEY, '
+        'regime_id TEXT NOT NULL REFERENCES regimes(id) ON DELETE RESTRICT, '
+        'created REAL NOT NULL, '
+        'manifest_json TEXT NOT NULL, '
+        'manifest_sha256 TEXT NOT NULL, '
+        'bundle_sha256 TEXT NOT NULL)'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS regime_versions_by_regime '
+        'ON regime_versions(regime_id, created DESC, version_id)'
+    )
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS workstation_preferences ('
+        'key TEXT PRIMARY KEY, '
+        'schema_version INTEGER NOT NULL, '
+        'payload TEXT NOT NULL)'
+    )
+
+
+def _forecast_backtest_jobs(db):
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS forecast_backtest_jobs ('
+        'id TEXT PRIMARY KEY, '
+        'created REAL NOT NULL, '
+        'updated REAL NOT NULL, '
+        'status TEXT NOT NULL, '
+        'spec_json TEXT NOT NULL, '
+        'report_id TEXT, '
+        'error TEXT NOT NULL)'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS forecast_backtest_jobs_created '
+        'ON forecast_backtest_jobs(created DESC, id)'
+    )
+
+
+MIGRATIONS = (
+    _base_schema,
+    _command_history,
+    migrate_query_projections,
+    _regimes_and_preferences,
+    _forecast_backtest_jobs,
+)
 TABLE_COLUMNS = {
     'events': ('id', 'session', 'kind', 'created', 'payload'),
     'model_tasks': ('id', 'created', 'record'),
     'line_control': ('id', 'payload'),
     'line_commands': ('id', 'created', 'session', 'command', 'result', 'feedback', 'error', 'confirmation'),
     **PROJECTION_TABLE_COLUMNS,
+    **REGIME_TABLE_COLUMNS,
+    **FORECAST_TABLE_COLUMNS,
 }
 
 
@@ -107,6 +176,10 @@ def _validate_schema(db, version):
         if table == 'line_commands' and version < 2:
             continue
         if table in PROJECTION_TABLE_COLUMNS and version < 3:
+            continue
+        if table in REGIME_TABLE_COLUMNS and version < 4:
+            continue
+        if table in FORECAST_TABLE_COLUMNS and version < 5:
             continue
         actual = tuple(row[1] for row in db.execute(f'PRAGMA table_info({table})'))
         if actual != columns:
