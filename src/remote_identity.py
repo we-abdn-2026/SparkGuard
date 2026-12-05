@@ -123,7 +123,7 @@ def permitted(role, method, path):
         return True
     if route == '/api/local/paths':
         return False
-    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry', '/api/fleet/jobs', '/api/fleet/assets')):
+    if route.startswith(('/api/access/users', '/api/access/audit', '/api/fleet/registry', '/api/fleet/jobs', '/api/fleet/assets', '/api/fleet/canary')):
         return False
     if method in ('GET', 'HEAD', 'OPTIONS'):
         return True

@@ -491,10 +491,13 @@ class Workstation:
                 except (sqlite3.Error, OSError):
                     pass
 
-    def forecasting_snapshot(self) -> dict:
+    def forecasting_snapshot(self, *, override_since_utc: float | None = None) -> dict:
         if not self.forecasting.enabled:
             raise RuntimeError('当前运行档案不启用实时时序预测')
-        return self.forecasting.full_snapshot(lock=self.lock)
+        return self.forecasting.full_snapshot(
+            lock=self.lock,
+            window_start_utc=override_since_utc,
+        )
 
     def configure_forecasting(self, command: ForecastConfigureCommand) -> dict:
         if not self.forecasting.enabled:

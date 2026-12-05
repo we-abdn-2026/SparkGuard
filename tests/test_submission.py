@@ -78,6 +78,11 @@ COMPATIBILITY_RESOURCES = {
     'src/api/routers/fault_cases.py', 'src/api/routers/vision_adaptation.py',
     'tests/wave6_contracts.py', 'tests/test_spatial_evidence.py',
     'tests/test_review_v2_and_cbr.py', 'tests/test_patch_memory_and_adaptation.py',
+    'src/inspection/advanced_visual.py', 'src/fleet_diagnostics.py', 'src/fleet_canary.py',
+    'src/llm/rca_tools.py', 'src/shift_briefing.py', 'src/compliance_audit.py',
+    'src/api/routers/rca_tools.py', 'src/api/routers/shift_briefing.py', 'src/api/routers/compliance_audit.py',
+    'tests/wave7_contracts.py', 'tests/test_advanced_visual_and_roi.py',
+    'tests/test_fleet_differential_and_canary.py', 'tests/test_rca_briefing_and_compliance.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

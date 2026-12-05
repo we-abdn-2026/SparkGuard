@@ -18,7 +18,7 @@ from src.human_facts import (
     RecoveryObservation,
     build_assessment_payload,
 )
-from src.llm import review_v2
+from src.llm import rca_tools, review_v2
 from src.llm.recipes import get_production_review_recipe
 
 if TYPE_CHECKING:
@@ -26,19 +26,29 @@ if TYPE_CHECKING:
 
 
 _CBR_CACHE_LOCK = threading.Lock()
-_CBR_CONTEXT_CACHE: OrderedDict[int, list[dict[str, Any]]] = OrderedDict()
+_CBR_CONTEXT_CACHE: OrderedDict[int, dict[str, Any]] = OrderedDict()
 
 
-def _stash_similar_cases(snapshot: dict[str, Any], similar_cases: list[dict[str, Any]]) -> None:
+def _stash_review_aux(
+    snapshot: dict[str, Any],
+    similar_cases: list[dict[str, Any]],
+    rca_pack: dict[str, Any] | None = None,
+) -> None:
     with _CBR_CACHE_LOCK:
-        _CBR_CONTEXT_CACHE[id(snapshot)] = deepcopy(similar_cases)
+        _CBR_CONTEXT_CACHE[id(snapshot)] = {
+            "similar_cases": deepcopy(similar_cases),
+            "rca_tools": deepcopy(rca_pack),
+        }
         while len(_CBR_CONTEXT_CACHE) > 32:
             _CBR_CONTEXT_CACHE.popitem(last=False)
 
 
-def _pop_similar_cases(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+def _pop_review_aux(snapshot: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     with _CBR_CACHE_LOCK:
-        return _CBR_CONTEXT_CACHE.pop(id(snapshot), [])
+        entry = _CBR_CONTEXT_CACHE.pop(id(snapshot), None)
+        if not entry:
+            return [], None
+        return entry.get("similar_cases", []), entry.get("rca_tools")
 
 
 def execute_review_snapshot(
@@ -54,7 +64,7 @@ def execute_review_snapshot(
     lock: threading.Lock,
     failure_cls: type[RuntimeError],
 ) -> dict[str, Any]:
-    similar_cases = _pop_similar_cases(snapshot)
+    similar_cases, rca_pack = _pop_review_aux(snapshot)
     recipe = get_production_review_recipe()
     recipe_identity = recipe.identity()
     prompt = review_v2.build_review_prompt(snapshot, context, similar_cases=similar_cases)
@@ -85,6 +95,7 @@ def execute_review_snapshot(
                     "prompt_sha256": prompt_digest,
                     "review_recipe": recipe_identity,
                     "similar_cases": similar_cases,
+                    "rca_tools": rca_pack,
                     "created": time.time(),
                 },
             ) from exc
@@ -105,6 +116,7 @@ def execute_review_snapshot(
             "prompt_sha256": prompt_digest,
             "review_recipe": recipe_identity,
             "similar_cases": similar_cases,
+            "rca_tools": rca_pack,
             "review_id": uuid.uuid4().hex,
         }
 
@@ -127,6 +139,7 @@ def submit_review(
     if monitor.pending is not None:
         raise RuntimeError("A review is already pending")
     incident_payload: dict[str, Any] | None = None
+    incident_created: float | None = None
     if incident_id is None:
         snapshot = monitor.snapshot()
     else:
@@ -134,6 +147,7 @@ def submit_review(
         if incident["kind"] != "incident":
             raise ValueError("Model review must reference an incident")
         incident_payload = incident["payload"]
+        incident_created = incident["created"]
         snapshot = incident_payload["snapshot"]
     similar_cases = retrieve_similar_fault_cases(
         monitor.store,
@@ -142,7 +156,15 @@ def submit_review(
         incident_id=incident_id,
         incident_payload=incident_payload,
     )
-    _stash_similar_cases(snapshot, similar_cases)
+    rca_pack = rca_tools.execute_bounded_rca_tools(
+        monitor.store,
+        snapshot,
+        session=monitor.session,
+        incident_id=incident_id,
+        incident_payload=incident_payload,
+        incident_created=incident_created,
+    )
+    _stash_review_aux(snapshot, similar_cases, rca_pack)
     monitor.review = None
     monitor.review_error = ""
     monitor.review_failure = None

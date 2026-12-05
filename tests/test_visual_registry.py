@@ -288,7 +288,7 @@ def future_registry():
 
 def test_future_registration_catalog_repair_recycle_transport_without_resigning_old_methods(tmp_path):
     extended = future_registry()
-    assert len(registry.VISUAL_METHODS) == 3 and len(extended) == 4
+    assert len(registry.VISUAL_METHODS) == 4 and len(extended) == 5
     with pytest.raises(TypeError): extended['overwrite'] = extended['padim-resnet18-v1']
     with pytest.raises(FrozenInstanceError): extended['padim-resnet18-v1'].schema_version = 9
     with pytest.raises(ValueError, match='重复'):
@@ -345,5 +345,10 @@ def test_diagnostics_reports_registry_identity_without_loading_models(monkeypatc
             'method': 'dense-patch-memory-v1',
             'schema_version': 3,
             'method_sha256': registry.visual_method_digest('dense-patch-memory-v1'),
+        },
+        {
+            'method': 'stratified-shrinkage-padim-v1',
+            'schema_version': 4,
+            'method_sha256': registry.visual_method_digest('stratified-shrinkage-padim-v1'),
         },
     ]

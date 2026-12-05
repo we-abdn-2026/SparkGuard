@@ -695,6 +695,7 @@ main {
 .panel > .model-empty,
 .panel > .spatial-evidence-box,
 .panel > .cbr-section,
+.panel > .rca-tools-section,
 .panel > .disambiguation-callout,
 .panel > ul,
 .panel > h3 {
@@ -4114,4 +4115,77 @@ ul {
   font-family: var(--font-mono);
   font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
+}
+.heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rca-tools-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 8px;
+}
+.rca-tool-trace {
+  display: grid;
+  gap: 8px;
+}
+.rca-clue-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.fleet-differential {
+  margin-bottom: 18px;
+}
+.remote-audit-list article > .fleet-actions {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.differential-list {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.differential-item {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--panel-well);
+  display: grid;
+  gap: 4px;
+}
+.differential-item > p {
+  margin: 0;
+}
+.differential-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.differential-head > strong {
+  font-size: var(--font-sm);
+  line-height: 1.45;
+}
+details > .model-actions {
+  margin: 12px 0 0;
+}
+.shift-briefing-card {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-well);
+  display: grid;
+  gap: 10px;
+}
+.shift-briefing-card > p {
+  margin: 0;
 }
