@@ -46,6 +46,8 @@ class Asset(BaseModel):
     stamps: dict[str, list[int]]
     files: list[str] = Field(max_length=32)
     repaired: float | None = None
+    parent_model_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    adaptation: dict | None = None
 
     @model_validator(mode='before')
     @classmethod
@@ -146,7 +148,10 @@ class VisionCatalog:
                     published = True
                 asset = {'id': model_id, 'name': name.strip(), 'mode': recipe['mode'],
                          'method': recipe['method'], 'method_sha256': recipe['method_sha256'],
-                         'created': time.time(), 'stamps': stamps(target, files), 'files': list(files), 'repaired': None}
+                         'created': time.time(), 'stamps': stamps(target, files), 'files': list(files),
+                         'repaired': None,
+                         'parent_model_id': recipe.get('parent_model_id'),
+                         'adaptation': copy.deepcopy(recipe.get('adaptation'))}
                 assets = {**self.assets, model_id: asset}
                 self._save(assets, self.selections)
                 self.assets = assets

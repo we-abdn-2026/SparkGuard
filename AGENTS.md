@@ -40,7 +40,8 @@
 - 集中模型维护：`src/fleet_jobs.py`、`src/fleet_maintenance.py`、`frontend/src/FleetModelPanel.tsx`；逐工位意图先留存，任务身份核验，不自动重发；登记变更不转移旧任务，未知结果须人工核对。`src/inspection/transfer.py` 有界传输完整视觉配方，核验包摘要和原资产身份，登记不自动启用。
 - 模型与证据：`src/llm/`、`src/storage.py`、`models/manifest*.json`。
 - 历史与空间维护：`src/workspace.py`、`frontend/src/MaintenancePanel.tsx`、`docs/operations.md`；分页／关联查询不截断，归档先逐项核验再释放，当前会话受保护；受管 ZIP 与 SQLite 快照范围不同，恢复只写新目录，关闭模型自动动作，不含外部运行时和语言模型缓存。
-- 视觉资产维护与研发部署：`src/inspection/catalog.py`、`deployment_assets.py`、`release_deployment.py`；原部署 v1 与封存适配 v2 独立，保留阈值、ROI、统计与封存身份，不消费最终图像；加载检查源码与依赖版本，运行版本禁止修复／卸载，受损及回收副本保留。共用诊断入口：`src/diagnostics.py`、`scripts/diagnose_workstation.py`。
+- 视觉资产维护与研发部署：`src/inspection/catalog.py`、`deployment_assets.py`、`release_deployment.py`、`patch_memory_visual.py`；原部署 v1、封存适配 v2 与稠密记忆库 v3（`dense-patch-memory-v1`）独立注册，保留阈值、ROI、统计与封存身份，不消费最终图像；免重训误报消除（`src/api/routers/vision_adaptation.py`）仅限管理员对人工确认 `false_alarm + ok` 的冻结原图发起，必须经影响预览后生成带 `parent_model_id` 的全新不可变资产版本并支持一键回滚，严禁原地改写父版本。加载检查源码与依赖版本，运行版本禁止修复／卸载，受损及回收副本保留。共用诊断入口：`src/diagnostics.py`、`scripts/diagnose_workstation.py`。
+- 空间语义与工位故障记忆（CBR）：`src/inspection/spatial_evidence.py`、`src/fault_cases.py`、`src/llm/review_v2.py`、`src/api/routers/fault_cases.py`；空间证据与外置 `heatmap` PNG 旁路保分提取（不改动原检测分数／阈值与 `src/monitoring/*.py` 测量身份，跨帧 `spatial_iou` 仅作候选观测线索并在换上下文或失败帧重置）；生产复核使用 `spark-spatial-cbr-v2` 联合空间／时序预测／CBR 消歧且不改动 v1 冻结提示词；仅经确认变化、有效处置与已恢复核验的事件可入 `fault_cases`，检索严格隔离真实采集与合成样本。
 - 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`scripts/run_review_experiment.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用、数值核对不代替模型回答，历史配方按封存版本验证；独立 Qwen 研究模型固定身份并使用独立服务，不进入日常模型候选；留出实验声明已观察根且单次消费，人工未评不得补成安全，软件类别对照不称现场验收。
 - 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 

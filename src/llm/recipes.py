@@ -14,7 +14,7 @@ import json
 from types import MappingProxyType
 from typing import Any, Callable
 
-from . import review_v1
+from . import review_v1, review_v2
 
 
 @dataclass(frozen=True)
@@ -64,14 +64,40 @@ def _v1_recipe(id, prompt_sha256, prompt_format_version):
     )
 
 
+def _v2_recipe():
+    prompt_sha256 = review_v2.prompt_v2_sha256()
+    return ReviewRecipe(
+        id='spark-spatial-cbr-v2',
+        prompt_sha256=prompt_sha256,
+        measurement_version='review-measurements-spatial-cbr-v2',
+        prompt_format_version='review-spatial-cbr-v2',
+        analysis_schema_version='review-analysis-v2',
+        parser_version='review-parser-v2',
+        evidence_guard_version='review-evidence-v2',
+        scoring_policy_version='review-effects-v1',
+        build_prompt=review_v2.build_review_prompt,
+        input_measurements=review_v2.review_input_measurements,
+        parse_analysis=review_v2.ResponseParserV2.parse_drift_analysis,
+        evidence_warnings=review_v2.evidence_warnings,
+        analysis_schema=lambda: deepcopy(review_v2.ANALYSIS_SCHEMA_V2),
+    )
+
+
 CURRENT_PROMPT_SHA256 = '79fe5afef39506d9dce60dd45b550a084880734f98ac45921f5127574a0ebe0e'
+SPATIAL_CBR_V2_PROMPT_SHA256 = review_v2.prompt_v2_sha256()
+PRODUCTION_PROMPT_SHA256 = SPATIAL_CBR_V2_PROMPT_SHA256
 REVIEW_RECIPES = MappingProxyType({recipe.prompt_sha256: recipe for recipe in (
     _v1_recipe('review-legacy-source-1', review_v1.LEGACY_PROMPT_DIGESTS[0], 'review-legacy-v1'),
     _v1_recipe('review-legacy-source-2', review_v1.LEGACY_PROMPT_DIGESTS[1], 'review-legacy-v1'),
     _v1_recipe('review-concise', '5287ab60d465a1c0deb3ff5bb9df17676d05a40b44a5901119782317914a4ba8',
                'review-concise-v1'),
     _v1_recipe('review-checks', CURRENT_PROMPT_SHA256, 'review-checks-v1'),
+    _v2_recipe(),
 )})
+
+
+def get_production_review_recipe() -> ReviewRecipe:
+    return REVIEW_RECIPES[PRODUCTION_PROMPT_SHA256]
 
 
 def get_review_recipe(recipe_sha256: str | None = None) -> ReviewRecipe:

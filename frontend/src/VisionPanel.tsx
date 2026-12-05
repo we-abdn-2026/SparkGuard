@@ -1,19 +1,64 @@
-import { ScanEye } from "lucide-react";
+import { RotateCcw, ScanEye, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAccess } from "./AccessContext";
 import { useApi } from "./ApiScope";
 import { Badge, Panel } from "./components";
 import type { Act } from "./MonitorPage";
 import { PathInput } from "./PathInput";
-import type { State } from "./types";
+import type { Bundle, Incident, State } from "./types";
+
+interface AdaptationInfo {
+  parent_model_id: string;
+  session: string;
+  incident_id: number;
+  assessment_id: number;
+  image_sha256: string;
+  added_patches: number;
+  bank_size_before: number;
+  bank_size_after: number;
+  score_before: number;
+  score_after: number;
+  actor: string;
+  note: string;
+}
 
 interface VisualAsset {
   id: string;
   name: string;
   mode: string;
+  method?: string;
   file_status: string;
   created: number;
+  parent_model_id?: string | null;
+  adaptation?: AdaptationInfo | null;
 }
+
+interface AdaptationPreview {
+  parent_model_id: string;
+  parent_name: string;
+  mode: string;
+  decision_threshold: number;
+  session: string;
+  incident_id: number;
+  assessment_id: number;
+  image_sha256: string;
+  max_new_patches: number;
+  added_patches: number;
+  bank_size_before: number;
+  bank_size_after: number;
+  score_before: number;
+  is_ng_before: boolean;
+  score_after: number;
+  is_ng_after: boolean;
+  preview_token: string;
+  immutable_guarantee: string;
+}
+
+const methodLabels: Record<string, string> = {
+  "padim-resnet18-v1": "PaDiM ResNet18",
+  "frozen-padim-v1": "封存 PaDiM",
+  "dense-patch-memory-v1": "稠密记忆库 DensePatchMemory",
+};
 interface Selection {
   model_id: string;
   timeout_seconds: number;
@@ -73,6 +118,15 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
     token: string;
     scope: string;
   }>();
+  const [benignIncidents, setBenignIncidents] = useState<Incident[]>([]);
+  const [benignNextBefore, setBenignNextBefore] = useState<number | null>(null);
+  const [adaptIncidentId, setAdaptIncidentId] = useState("");
+  const [adaptMaxPatches, setAdaptMaxPatches] = useState(32);
+  const [adaptName, setAdaptName] = useState("");
+  const [adaptNote, setAdaptNote] = useState("");
+  const [adaptPreview, setAdaptPreview] = useState<AdaptationPreview | null>(
+    null,
+  );
   const runtime = s.vision_runtime;
   const refresh = async (signal?: AbortSignal) => {
     try {
@@ -110,6 +164,38 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
     void refresh(controller.signal);
     return () => controller.abort();
   }, [runtime.model_id]);
+  const asset = catalog.assets.find((item) => item.id === selected);
+  useEffect(() => {
+    setAdaptPreview(null);
+    if (asset?.method !== "dense-patch-memory-v1") return;
+    const controller = new AbortController();
+    void api<{ items: Incident[]; next_before: number | null }>(
+      `/sessions/${s.session}/incidents?page=true&limit=50&status=done`,
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const eligible = res.items.filter(
+          (inc) =>
+            inc.assessment?.outcome === "false_alarm" &&
+            inc.assessment?.product_verdict === "ok",
+        );
+        setBenignIncidents(eligible);
+        setBenignNextBefore(res.next_before);
+        if (eligible.length > 0 && !adaptIncidentId) {
+          setAdaptIncidentId(String(eligible[0].id));
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setBenignIncidents([]);
+          setBenignNextBefore(null);
+        }
+      });
+    return () => controller.abort();
+  }, [selected, asset?.method, s.session, s.event_revision]);
   const blocked =
     busy ||
     s.running ||
@@ -117,10 +203,17 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
     runtime.pending ||
     runtime.status === "loading" ||
     s.model.pending;
-  const asset = catalog.assets.find((item) => item.id === selected);
   const inactive =
     runtime.model_id !== selected || runtime.status === "disabled";
   const current = catalog.assets.find((item) => item.id === runtime.model_id);
+  const rollbackSource = current?.parent_model_id
+    ? current
+    : asset?.parent_model_id
+      ? asset
+      : undefined;
+  const rollbackParent = rollbackSource?.parent_model_id
+    ? catalog.assets.find((item) => item.id === rollbackSource.parent_model_id)
+    : undefined;
   const previous = [...catalog.selections]
     .reverse()
     .find(
@@ -172,17 +265,38 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
               </option>
               {catalog.assets.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.name} · {item.mode === "aligned" ? "姿态对齐" : "原图"}
+                  {item.name} ·{" "}
+                  {item.method
+                    ? (methodLabels[item.method] ?? item.method)
+                    : "固定配方"}{" "}
+                  · {item.mode === "aligned" ? "姿态对齐" : "原图"}
                 </option>
               ))}
             </select>
           </label>
           {asset && (
             <p className="muted small">
+              {asset.method
+                ? `${methodLabels[asset.method] ?? asset.method} · `
+                : ""}
               {fileLabels[asset.file_status]} · 登记于{" "}
               {new Date(asset.created * 1000).toLocaleString("zh-CN")}
               。加载时重新核验文件与兼容性。
             </p>
+          )}
+          {asset?.parent_model_id && asset.adaptation && (
+            <div className="notice">
+              <strong>受控记忆库派生版本</strong> · 父版本{" "}
+              {catalog.assets.find((x) => x.id === asset.parent_model_id)
+                ?.name ?? asset.parent_model_id.slice(0, 12)}
+              {" · "}源自事件 #{asset.adaptation.incident_id}（评估 #
+              {asset.adaptation.assessment_id}） · 新增{" "}
+              {asset.adaptation.added_patches} 块（
+              {asset.adaptation.bank_size_before} →{" "}
+              {asset.adaptation.bank_size_after}） · 异常分{" "}
+              {asset.adaptation.score_before.toFixed(3)} →{" "}
+              {asset.adaptation.score_after.toFixed(3)}
+            </div>
           )}
           <label>
             单帧推理时限（秒）
@@ -254,6 +368,41 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
         >
           恢复最近保存的视觉配置
         </button>
+        {rollbackSource && (
+          <button
+            type="button"
+            disabled={
+              !can("vision_adaptation", "rollback_model") ||
+              blocked ||
+              !rollbackParent ||
+              rollbackParent.file_status !== "compatible"
+            }
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              setMessage("");
+              try {
+                const res = await api<{
+                  active_model_id: string;
+                }>(`/vision/models/${rollbackSource.id}/rollback`, "POST", {
+                  timeout_seconds: timeout,
+                });
+                setSelected(res.active_model_id);
+                await refresh();
+                setMessage(
+                  "已一键回滚至适配前父视觉模型版本，请重新建立正常基线。",
+                );
+              } catch (reason) {
+                setError((reason as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <RotateCcw size={15} />
+            回滚至适配前父版本
+          </button>
+        )}
       </div>
       {blocked && (
         <p className="muted small">
@@ -309,10 +458,252 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           </button>
         </form>
         <p className="muted small">
-          完整校验后复制到工作台管理目录，原文件保持原样。这里只管理导出的 PaDiM
-          固定配方，不能导入任意训练模型。
+          完整校验后复制到工作台管理目录，原文件保持原样。支持导出的 PaDiM
+          与稠密特征记忆库（DensePatchMemory）固定配方，不能导入任意未校验训练模型。
         </p>
       </details>
+      {asset?.method === "dense-patch-memory-v1" && (
+        <details>
+          <summary>免重训误报消除（生成不可变新记忆库版本）</summary>
+          <p className="muted small">
+            仅针对人工复核明确判定为「误报（false_alarm）且产品
+            OK」的冻结事件，提取高残差良性局部块生成全新候选版本；原父版本目录与模型身份保持只读不变，随时支持一键回滚。
+          </p>
+          {benignIncidents.length > 0 && (
+            <label>
+              快捷选择已复核良性误报事件
+              <select
+                aria-label="当前会话良性误报事件"
+                disabled={!can("vision_adaptation", "adapt_preview") || blocked}
+                value={
+                  benignIncidents.some(
+                    (inc) => String(inc.id) === adaptIncidentId,
+                  )
+                    ? adaptIncidentId
+                    : ""
+                }
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setAdaptIncidentId(e.target.value);
+                    setAdaptPreview(null);
+                  }
+                }}
+              >
+                <option value="">手工指定其他事件编号…</option>
+                {benignIncidents.map((inc) => (
+                  <option key={inc.id} value={String(inc.id)}>
+                    事件 #{inc.id} · 帧 {inc.frame}（B
+                    {inc.baseline_generation}）
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {benignNextBefore !== null && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  const more = await api<{
+                    items: Incident[];
+                    next_before: number | null;
+                  }>(
+                    `/sessions/${s.session}/incidents?page=true&limit=50&status=done&before=${benignNextBefore}`,
+                  );
+                  const eligible = more.items.filter(
+                    (inc) =>
+                      inc.assessment?.outcome === "false_alarm" &&
+                      inc.assessment?.product_verdict === "ok",
+                  );
+                  setBenignIncidents((prev) => {
+                    const seen = new Set(prev.map((x) => x.id));
+                    return [
+                      ...prev,
+                      ...eligible.filter((x) => !seen.has(x.id)),
+                    ];
+                  });
+                  setBenignNextBefore(more.next_before);
+                } catch (reason) {
+                  setError((reason as Error).message);
+                }
+              }}
+            >
+              加载更早已复核事件
+            </button>
+          )}
+          <div className="field-grid two-col">
+            <label>
+              良性误报事件编号
+              <input
+                aria-label="良性误报事件编号"
+                type="number"
+                min={1}
+                disabled={!can("vision_adaptation", "adapt_preview") || blocked}
+                value={adaptIncidentId}
+                onChange={(e) => {
+                  setAdaptIncidentId(e.target.value);
+                  setAdaptPreview(null);
+                }}
+                placeholder="输入已判定为误报+产品OK的事件编号"
+              />
+            </label>
+            <label>
+              单次最多增量块数（1–128）
+              <input
+                aria-label="单次最多增量块数"
+                type="number"
+                min={1}
+                max={128}
+                disabled={!can("vision_adaptation", "adapt_preview") || blocked}
+                value={adaptMaxPatches}
+                onChange={(e) => {
+                  setAdaptMaxPatches(Number(e.target.value));
+                  setAdaptPreview(null);
+                }}
+              />
+            </label>
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              disabled={
+                !can("vision_adaptation", "adapt_preview") ||
+                blocked ||
+                !adaptIncidentId
+              }
+              onClick={async () => {
+                const incNum = Number(adaptIncidentId);
+                if (!Number.isInteger(incNum) || incNum < 1) return;
+                setBusy(true);
+                setError("");
+                setMessage("");
+                setAdaptPreview(null);
+                try {
+                  const incBundle = await api<Bundle>(
+                    `/sessions/${s.session}/incidents/${incNum}`,
+                  );
+                  const latestAss = incBundle.assessments.at(-1);
+                  const imgSha = incBundle.current_image_sha256;
+                  if (!latestAss || !imgSha) {
+                    throw new Error(
+                      "所选事件缺少最新结构化人工结论或冻结原图摘要",
+                    );
+                  }
+                  const preview = await api<AdaptationPreview>(
+                    `/vision/models/${asset.id}/adapt-preview`,
+                    "POST",
+                    {
+                      session: s.session,
+                      incident_id: incNum,
+                      assessment_id: latestAss.id,
+                      image_sha256: imgSha,
+                      max_new_patches: adaptMaxPatches,
+                    },
+                  );
+                  setAdaptPreview(preview);
+                  if (!adaptName) {
+                    setAdaptName(`${asset.name}-消误报#${incNum}`);
+                  }
+                } catch (reason) {
+                  setError((reason as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              预览影响评估
+            </button>
+          </div>
+          {adaptPreview && adaptPreview.parent_model_id === asset.id && (
+            <div className="adapt-preview-card">
+              <div className="adapt-preview-stats">
+                <div>
+                  <span>该事件异常分变化</span>
+                  <strong>
+                    {adaptPreview.score_before.toFixed(3)} →{" "}
+                    {adaptPreview.score_after.toFixed(3)}（阈值{" "}
+                    {adaptPreview.decision_threshold.toFixed(3)}）
+                  </strong>
+                </div>
+                <div>
+                  <span>记忆库块数（上限 4096）</span>
+                  <strong>
+                    {adaptPreview.bank_size_before} →{" "}
+                    {adaptPreview.bank_size_after}（+
+                    {adaptPreview.added_patches}）
+                  </strong>
+                </div>
+              </div>
+              <p className="muted small">{adaptPreview.immutable_guarantee}</p>
+              <label>
+                新候选视觉版本名称
+                <input
+                  aria-label="新候选视觉版本名称"
+                  required
+                  maxLength={100}
+                  disabled={!can("vision_adaptation", "adapt_apply") || blocked}
+                  value={adaptName}
+                  onChange={(e) => setAdaptName(e.target.value)}
+                />
+              </label>
+              <label>
+                适配备注（可选）
+                <input
+                  aria-label="适配备注"
+                  maxLength={500}
+                  disabled={!can("vision_adaptation", "adapt_apply") || blocked}
+                  value={adaptNote}
+                  onChange={(e) => setAdaptNote(e.target.value)}
+                  placeholder="例如：消除批次表面拉丝反光导致的边界误报"
+                />
+              </label>
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  !can("vision_adaptation", "adapt_apply") ||
+                  blocked ||
+                  !adaptName.trim()
+                }
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  setMessage("");
+                  try {
+                    const result = await api<{
+                      asset: VisualAsset;
+                    }>(`/vision/models/${asset.id}/adapt-apply`, "POST", {
+                      name: adaptName.trim(),
+                      session: adaptPreview.session,
+                      incident_id: adaptPreview.incident_id,
+                      assessment_id: adaptPreview.assessment_id,
+                      image_sha256: adaptPreview.image_sha256,
+                      preview_token: adaptPreview.preview_token,
+                      max_new_patches: adaptPreview.max_new_patches,
+                      note: adaptNote,
+                    });
+                    setAdaptPreview(null);
+                    setSelected(result.asset.id);
+                    await refresh();
+                    setMessage(
+                      `已生成不可变新记忆库版本「${result.asset.name}」，原父版本保留不变。可显式连接加载或随时一键回滚。`,
+                    );
+                  } catch (reason) {
+                    setError((reason as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <ShieldCheck size={15} />
+                生成新记忆库候选版本
+              </button>
+            </div>
+          )}
+        </details>
+      )}
       <details>
         <summary>从研发封存协议登记</summary>
         <p className="muted small">

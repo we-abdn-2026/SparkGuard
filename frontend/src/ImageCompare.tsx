@@ -1,12 +1,22 @@
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { ImageView } from "./components";
+import type { SpatialCluster } from "./types";
 
 export function ImageCompare({
   images,
   identity,
+  extraTools,
 }: {
-  images: { label: string; src?: string | null; meta?: string }[];
+  images: {
+    label: string;
+    src?: string | null;
+    overlaySrc?: string | null;
+    clusters?: SpatialCluster[];
+    meta?: string;
+  }[];
   identity: string;
+  extraTools?: ReactNode;
 }) {
   const [transform, setTransform] = useState({
     identity,
@@ -42,6 +52,7 @@ export function ImageCompare({
         >
           重置对照
         </button>
+        {extraTools}
       </div>
       <div className="image-grid">
         {images.map((image) => (

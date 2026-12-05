@@ -84,7 +84,14 @@ def claim_database(database, profile):
 
 
 PRODUCTION_ADDITIVE_MODULES = frozenset(
-    {'hard_cases', 'regimes', 'inspection_stream', 'forecasting'}
+    {
+        'hard_cases',
+        'fault_cases',
+        'vision_adaptation',
+        'regimes',
+        'inspection_stream',
+        'forecasting',
+    }
 )
 LAB_ONLY_ADDITIVE_MODULES = frozenset({'forecast_backtests'})
 
