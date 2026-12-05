@@ -160,6 +160,8 @@ def _instantiate_candidate(
             bucket_seconds=bucket_seconds,
             horizons=horizons,
             timeout_seconds=spec.plugin_timeout_seconds,
+            enable_adaptation=spec.enable_adaptation,
+            enable_conformal=spec.enable_conformal,
         )
     return InProcessSeriesForecaster(
         series_name=series_name,

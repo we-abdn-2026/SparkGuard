@@ -72,6 +72,58 @@ def main():
             with page.expect_download() as exported:
                 page.get_by_role('link', name='导出回放结果', exact=True).click()
             assert '/api/lab/replay/export' in exported.value.url
+            # Configure streaming forecasting & live upstream inspection stream through UI forms.
+            page.goto(url+'/#monitor')
+            expect(page.get_by_role('heading', name='监测工作台', exact=True)).to_be_visible()
+            page.get_by_role('button', name='配置预测', exact=True).click()
+            expect(page.get_by_label('预测时间桶宽', exact=True)).to_be_visible()
+            for width in (1440, 390):
+                page.set_viewport_size({'width': width, 'height': 1000})
+                page.wait_for_timeout(200)
+                assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), ('forecast-config', width)
+                assert_panel_text_insets(page, ('forecast-config', width))
+                page.screenshot(path=str(args.output/f'monitor-forecast-config-{width}.png'), full_page=True, animations='disabled')
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+            page.get_by_label('预测时间桶宽', exact=True).select_option('30')
+            page.get_by_label('预测引擎', exact=True).select_option('plugin')
+            page.get_by_label('预测插件超时', exact=True).fill('1.5')
+            page.get_by_label('启用残差偏差适配', exact=True).uncheck()
+            page.get_by_label('启用滚动保形校准', exact=True).uncheck()
+            page.get_by_role('button', name='保存预测配置', exact=True).click()
+            expect(page.locator('.forecast-config-disclosure > summary')).to_contain_text('桶宽 30s · 插件 kalman_holt_subprocess_v1 · 适配关 / 保形关')
+            fc_saved = page.request.get(url+'/api/forecasting').json()['config']
+            assert fc_saved['bucket_seconds'] == 30
+            assert fc_saved['forecaster'] == 'plugin'
+            assert fc_saved['plugin_id'] == 'kalman_holt_subprocess_v1'
+            assert fc_saved['enable_adaptation'] is False
+            assert fc_saved['enable_conformal'] is False
+
+            page.goto(url+'/#settings/vision')
+            expect(page.get_by_role('button', name='连接实时流', exact=True)).to_be_disabled()
+            page.get_by_label('实时流标识', exact=True).fill('line-a-aoi-01')
+            page.get_by_label('实时流产生器名称', exact=True).fill('AOI-Upstream')
+            page.get_by_label('实时流产生器版本', exact=True).fill('1.2.0')
+            page.get_by_label('实时流分数语义', exact=True).select_option('anomaly_score')
+            page.get_by_label('实时流异常判定阈值', exact=True).fill('0.65')
+            page.get_by_label('实时流队列容量', exact=True).fill('128')
+            page.get_by_label('实时流结果有效期', exact=True).fill('6')
+            page.get_by_label('实时流单帧等待时限', exact=True).fill('1.2')
+            for width in (1440, 390):
+                page.set_viewport_size({'width': width, 'height': 1000})
+                page.wait_for_timeout(200)
+                assert not page.evaluate('document.documentElement.scrollWidth > innerWidth'), ('stream-config', width)
+                assert_panel_text_insets(page, ('stream-config', width))
+                page.screenshot(path=str(args.output/f'settings-stream-config-{width}.png'), full_page=True, animations='disabled')
+            page.set_viewport_size({'width': 1440, 'height': 1000})
+            page.get_by_role('button', name='保存实时流配置', exact=True).click()
+            expect(page.get_by_text('待显式连接', exact=True)).to_be_visible()
+            expect(page.get_by_role('button', name='连接实时流', exact=True)).to_be_enabled()
+            expect(page.get_by_text('AOI-Upstream · v1.2.0 · 异常分数 > 0.65', exact=True)).to_be_visible()
+            st_saved = page.request.get(url+'/api/inspection-stream').json()
+            assert st_saved['stream_id'] == 'line-a-aoi-01'
+            assert st_saved['config']['queue_capacity'] == 128
+            assert st_saved['config']['result_ttl_seconds'] == 6.0
+            assert st_saved['config']['frame_wait_seconds'] == 1.2
             page.goto(url+'/#lab/baseline')
             expect(page.get_by_role('heading', name='实验基线', exact=True)).to_be_visible()
             expect(page.get_by_role('button', name='建立新基线', exact=True)).to_have_count(0)
@@ -135,6 +187,12 @@ def main():
                     expect(page.get_by_role('button', name='研发实验台', exact=True)).to_have_count(0)
                     assert page.request.get(url+'/api/lab/state').status == 403
                     assert page.request.post(url+'/api/lab/replay', data={}).status == 403
+                    page.get_by_role('button', name='时序预测', exact=True).click()
+                    page.locator('.forecast-config-disclosure > summary').click()
+                    expect(page.get_by_role('button', name='保存预测配置', exact=True)).to_be_disabled()
+                    page.goto(url+'/#settings/vision')
+                    expect(page.get_by_role('button', name='保存实时流配置', exact=True)).to_be_disabled()
+                    page.goto(url+'/#monitor')
                 assert_panel_text_insets(page, ('remote', role))
                 page.screenshot(path=str(args.output/f'remote-{role}-390.png'), full_page=True)
             checks.append('Direct remote admin can enter Lab; viewer/operator hash replacement, missing switch and HTTP 403')

@@ -99,6 +99,8 @@ class ForecastConfigureCommand(BaseModel):
         max_length=MAX_SERIES,
     )
     forecaster: Literal["kalman_holt_v1", "plugin"] = "kalman_holt_v1"
+    enable_adaptation: bool = True
+    enable_conformal: bool = True
     plugin_id: str | None = Field(
         default=None,
         min_length=1,

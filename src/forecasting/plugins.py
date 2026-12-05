@@ -60,6 +60,8 @@ class SubprocessSeriesForecaster:
         bucket_seconds: int = 10,
         horizons: list[int] | tuple[int, ...] = (1, 3, 6, 12, 30, 60),
         timeout_seconds: float = 1.0,
+        enable_adaptation: bool = True,
+        enable_conformal: bool = True,
     ) -> None:
         if not (0.05 <= float(timeout_seconds) <= 5.0):
             raise ValueError("插件超时时间必须在 0.05..5.0 秒之间")
@@ -68,6 +70,8 @@ class SubprocessSeriesForecaster:
         self.bucket_seconds = int(bucket_seconds)
         self.horizons = list(horizons)
         self.timeout_seconds = float(timeout_seconds)
+        self.enable_adaptation = bool(enable_adaptation)
+        self.enable_conformal = bool(enable_conformal)
         self._lock = threading.Lock()
         self._cache_lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
@@ -167,6 +171,8 @@ class SubprocessSeriesForecaster:
             "name": self.spec.name,
             "version": self.spec.version,
             "timeout_seconds": self.timeout_seconds,
+            "enable_adaptation": self.enable_adaptation,
+            "enable_conformal": self.enable_conformal,
             "ipc_max_bytes": PLUGIN_IPC_MAX_BYTES,
         }
 
@@ -261,6 +267,8 @@ class SubprocessSeriesForecaster:
                         "series": self.series_name,
                         "bucket_seconds": self.bucket_seconds,
                         "horizons": self.horizons,
+                        "enable_adaptation": self.enable_adaptation,
+                        "enable_conformal": self.enable_conformal,
                     },
                 )
             except (RuntimeError, ValueError) as exc:
@@ -382,6 +390,8 @@ class SubprocessSeriesForecaster:
                         "series": self.series_name,
                         "bucket_seconds": self.bucket_seconds,
                         "horizons": self.horizons,
+                        "enable_adaptation": self.enable_adaptation,
+                        "enable_conformal": self.enable_conformal,
                     },
                 )
             except (RuntimeError, ValueError) as exc:
@@ -530,6 +540,8 @@ def _run_builtin_worker() -> int:
                     bucket_seconds=int(payload.get("bucket_seconds") or 10),
                     horizons=list(payload.get("horizons") or [1, 3, 6, 12, 30, 60]),
                     algorithm="kalman_holt_v1",
+                    enable_adaptation=bool(payload.get("enable_adaptation", True)),
+                    enable_conformal=bool(payload.get("enable_conformal", True)),
                 )
                 forecaster.reset(ctx or {})
                 result: dict[str, Any] = {"reset": True}

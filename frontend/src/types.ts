@@ -860,6 +860,11 @@ export interface OverrideCohortStats {
   pair_coverage: number | null;
   override_rate: number | null;
 }
+export interface RegisteredForecastPlugin {
+  plugin_id: string;
+  name: string;
+  version: string;
+}
 export interface ForecastingSnapshot {
   schema_version: string;
   forecaster_identity: {
@@ -872,9 +877,12 @@ export interface ForecastingSnapshot {
     horizons: number[];
     series: string[];
     forecaster: "kalman_holt_v1" | "plugin";
+    enable_adaptation?: boolean;
+    enable_conformal?: boolean;
     plugin_id: string | null;
     plugin_timeout_seconds: number;
   };
+  registered_plugins?: RegisteredForecastPlugin[];
   context: {
     session: string;
     baseline_generation: number;

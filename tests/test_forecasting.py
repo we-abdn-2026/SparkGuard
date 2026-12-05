@@ -909,3 +909,93 @@ def test_plugin_cache_invalidation_gap_refresh_and_bounded_queue(tmp_path, monke
             assert rt_bounded._plugin_executor.pending_count() <= 64
     finally:
         rt_bounded.close()
+
+
+def test_api_configure_adaptation_and_conformal_flags_and_plugin_forwarding(tmp_path):
+    app = create_app(database=tmp_path / "cfg_flags.db")
+    with TestClient(app) as client:
+        assert client.post("/api/capture", json={"action": "pause"}).status_code == 200
+        initial = client.get("/api/forecasting").json()
+        assert initial["config"]["enable_adaptation"] is True
+        assert initial["config"]["enable_conformal"] is True
+        assert any(
+            p["plugin_id"] == "kalman_holt_subprocess_v1"
+            for p in initial["registered_plugins"]
+        )
+
+        updated = client.post(
+            "/api/forecasting/configure",
+            json={
+                "bucket_seconds": 30,
+                "horizons": [1, 3, 6],
+                "series": ["sharpness", "brightness"],
+                "forecaster": "kalman_holt_v1",
+                "enable_adaptation": False,
+                "enable_conformal": False,
+            },
+        )
+        assert updated.status_code == 200
+        snap = updated.json()
+        assert snap["config"]["bucket_seconds"] == 30
+        assert snap["config"]["enable_adaptation"] is False
+        assert snap["config"]["enable_conformal"] is False
+        assert (
+            snap["forecaster_identity"]["config_sha256"]
+            != initial["forecaster_identity"]["config_sha256"]
+        )
+        assert (
+            snap["forecaster_identity"]["parameters"]["adaptation"]["enabled"]
+            is False
+        )
+        assert (
+            snap["forecaster_identity"]["parameters"]["conformal"]["enabled"]
+            is False
+        )
+
+    # Verify subprocess plugin also receives `enable_adaptation=False, enable_conformal=False`
+    EvidenceStore(tmp_path / "plugin_flags.db")
+    rt = ForecastRuntime(tmp_path / "plugin_flags.db", enabled=True)
+    try:
+        src = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
+        base = {"sample_count": 35, "quality_samples": [{"sharpness": 100.0}] * 35}
+        rt.configure(
+            ForecastConfigureCommand(
+                forecaster="plugin",
+                plugin_id="kalman_holt_subprocess_v1",
+                series=["sharpness"],
+                bucket_seconds=10,
+                horizons=[1],
+                enable_adaptation=False,
+                enable_conformal=False,
+            )
+        )
+        rt.reset_context(
+            session="s-flags",
+            baseline_generation=1,
+            context_epoch=1,
+            regime_version_id=None,
+            baseline=base,
+            reference_records=None,
+            inspection_source=src,
+            thresholds=None,
+        )
+        for k in range(36):
+            rt.observe_committed_frame(
+                latest={
+                    "inspection_source": src,
+                    "rule_report": {
+                        "metrics": {"image_quality": {"sharpness": 100.0 + k * 0.5}}
+                    },
+                },
+                captured_utc=float(k * 10 + 1),
+                captured_mono=float(k * 10 + 1),
+            )
+        assert rt._plugin_executor.flush(timeout=5.0)
+        env = rt.snapshot_in_lock()["series"]["sharpness"]["envelope"]
+        assert env["status"] == "ok"
+        assert env["quantiles"][0]["reason"] == "conformal_disabled"
+        assert env["quantiles"][0]["p50"] is not None
+        assert env["quantiles"][0]["p10"] is None
+        assert env["quantiles"][0]["p90"] is None
+    finally:
+        rt.close()

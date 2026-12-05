@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   Area,
   CartesianGrid,
@@ -10,7 +11,11 @@ import {
   YAxis,
 } from "recharts";
 import { Badge } from "./components";
-import type { ForecastSeriesSnapshot, TimeToThreshold } from "./types";
+import type {
+  ForecastingSnapshot,
+  ForecastSeriesSnapshot,
+  TimeToThreshold,
+} from "./types";
 import { metrics, stamp } from "./types";
 
 const tooltipStyle = {
@@ -328,5 +333,311 @@ export function ForecastChart({
         </span>
       </div>
     </div>
+  );
+}
+
+const FORECAST_SERIES_OPTIONS: readonly [string, string][] = [
+  ["sharpness", "清晰度"],
+  ["brightness", "亮度"],
+  ["contrast", "对比度"],
+  ["noise_level", "噪声代理"],
+  ["confidence", "判定置信度"],
+  ["anomaly_score", "异常分数"],
+  ["ng_rate", "NG 比例"],
+];
+
+const DEFAULT_FORECAST_SERIES = [
+  "sharpness",
+  "brightness",
+  "contrast",
+  "noise_level",
+  "confidence",
+  "ng_rate",
+];
+
+export function ForecastConfigForm({
+  snapshot,
+  canConfigure,
+  running,
+  busy,
+  open,
+  onOpenChange,
+  onSave,
+}: {
+  snapshot: ForecastingSnapshot | undefined;
+  canConfigure: boolean;
+  running: boolean;
+  busy: boolean;
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  onSave: (body: unknown, message: string) => Promise<boolean>;
+}) {
+  const cfg = snapshot?.config;
+  const plugins = snapshot?.registered_plugins?.length
+    ? snapshot.registered_plugins
+    : [
+        {
+          plugin_id: "kalman_holt_subprocess_v1",
+          name: "Kalman+Holt Isolated Worker",
+          version: "1.0.0",
+        },
+      ];
+  const configSig = cfg ? JSON.stringify(cfg) : "";
+  const [bucketSeconds, setBucketSeconds] = useState<10 | 30 | 60>(
+    cfg?.bucket_seconds ?? 10,
+  );
+  const [forecaster, setForecaster] = useState<"kalman_holt_v1" | "plugin">(
+    cfg?.forecaster ?? "kalman_holt_v1",
+  );
+  const [enableAdaptation, setEnableAdaptation] = useState(
+    cfg?.enable_adaptation ?? true,
+  );
+  const [enableConformal, setEnableConformal] = useState(
+    cfg?.enable_conformal ?? true,
+  );
+  const [pluginId, setPluginId] = useState(
+    cfg?.plugin_id ?? plugins[0].plugin_id,
+  );
+  const [pluginTimeout, setPluginTimeout] = useState(
+    String(cfg?.plugin_timeout_seconds ?? 1),
+  );
+  const [horizonsText, setHorizonsText] = useState(
+    (cfg?.horizons ?? [1, 3, 6, 12, 30, 60]).join(", "),
+  );
+  const [selectedSeries, setSelectedSeries] = useState<string[]>(
+    cfg?.series ?? DEFAULT_FORECAST_SERIES,
+  );
+  const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    if (!cfg) return;
+    setBucketSeconds(cfg.bucket_seconds);
+    setForecaster(cfg.forecaster);
+    setEnableAdaptation(cfg.enable_adaptation ?? true);
+    setEnableConformal(cfg.enable_conformal ?? true);
+    setPluginId(cfg.plugin_id ?? plugins[0].plugin_id);
+    setPluginTimeout(String(cfg.plugin_timeout_seconds));
+    setHorizonsText(cfg.horizons.join(", "));
+    setSelectedSeries(cfg.series);
+    setLocalError("");
+  }, [configSig]);
+
+  const controlsDisabled = !canConfigure || running || busy;
+  const activeBucket = cfg?.bucket_seconds ?? 10;
+  const activeEngine =
+    cfg?.forecaster === "plugin" ? `插件 ${cfg.plugin_id}` : "内置 Kalman+Holt";
+  const activeFlags = `${(cfg?.enable_adaptation ?? true) ? "适配开" : "适配关"} / ${(cfg?.enable_conformal ?? true) ? "保形开" : "保形关"}`;
+
+  return (
+    <details
+      className="forecast-config-disclosure"
+      open={open}
+      onToggle={(e) => onOpenChange(e.currentTarget.open)}
+    >
+      <summary>
+        时序预测运行配置（桶宽 {activeBucket}s · {activeEngine} · {activeFlags}
+        ）
+      </summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setLocalError("");
+          const tokens = horizonsText
+            .split(/[,，\s]+/)
+            .map((item) => item.trim())
+            .filter(Boolean);
+          const parsedHorizons = tokens.map((item) =>
+            /^[0-9]+$/.test(item) ? Number(item) : NaN,
+          );
+          const strictlyIncreasing = parsedHorizons.every(
+            (val, idx) =>
+              Number.isInteger(val) &&
+              val >= 1 &&
+              val <= 360 &&
+              (idx === 0 || val > parsedHorizons[idx - 1]),
+          );
+          if (
+            !parsedHorizons.length ||
+            parsedHorizons.length > 12 ||
+            !strictlyIncreasing
+          ) {
+            setLocalError(
+              "预测步长须为 1–12 个严格递增整数（1–360 桶），例如 1, 3, 6, 12, 30, 60。",
+            );
+            return;
+          }
+          if (!selectedSeries.length) {
+            setLocalError("请至少选择一条预测指标序列。");
+            return;
+          }
+          const timeoutVal = Number(pluginTimeout);
+          if (
+            forecaster === "plugin" &&
+            (!pluginId.trim() ||
+              !Number.isFinite(timeoutVal) ||
+              timeoutVal < 0.1 ||
+              timeoutVal > 5)
+          ) {
+            setLocalError(
+              "隔离插件须选择已登记插件标识，且超时位于 0.1–5 秒。",
+            );
+            return;
+          }
+          const orderedSeries = FORECAST_SERIES_OPTIONS.map(
+            ([key]) => key,
+          ).filter((key) => selectedSeries.includes(key));
+          void onSave(
+            {
+              bucket_seconds: bucketSeconds,
+              horizons: parsedHorizons,
+              series: orderedSeries,
+              forecaster,
+              enable_adaptation: enableAdaptation,
+              enable_conformal: enableConformal,
+              plugin_id: forecaster === "plugin" ? pluginId.trim() : null,
+              plugin_timeout_seconds:
+                forecaster === "plugin"
+                  ? timeoutVal
+                  : (cfg?.plugin_timeout_seconds ?? 1),
+            },
+            "时序预测配置已更新，时间桶与校准窗口已重置。",
+          );
+        }}
+      >
+        {localError && (
+          <div className="notice danger" role="alert">
+            {localError}
+          </div>
+        )}
+        <div className="field-grid two-col">
+          <label>
+            时间桶宽
+            <select
+              aria-label="预测时间桶宽"
+              disabled={controlsDisabled}
+              value={String(bucketSeconds)}
+              onChange={(e) =>
+                setBucketSeconds(Number(e.target.value) as 10 | 30 | 60)
+              }
+            >
+              <option value="10">10 秒 / 桶</option>
+              <option value="30">30 秒 / 桶</option>
+              <option value="60">60 秒 / 桶</option>
+            </select>
+          </label>
+          <label>
+            预测引擎
+            <select
+              aria-label="预测引擎"
+              disabled={controlsDisabled}
+              value={forecaster}
+              onChange={(e) =>
+                setForecaster(e.target.value as "kalman_holt_v1" | "plugin")
+              }
+            >
+              <option value="kalman_holt_v1">
+                内置 Joseph-Kalman + Damped Holt
+              </option>
+              <option value="plugin">服务端白名单隔离插件</option>
+            </select>
+          </label>
+        </div>
+        {forecaster === "plugin" && (
+          <div className="field-grid two-col">
+            <label>
+              隔离预测插件
+              <select
+                aria-label="预测插件标识"
+                disabled={controlsDisabled}
+                value={pluginId}
+                onChange={(e) => setPluginId(e.target.value)}
+              >
+                {plugins.map((p) => (
+                  <option key={p.plugin_id} value={p.plugin_id}>
+                    {p.name} ({p.plugin_id} · v{p.version})
+                  </option>
+                ))}
+                {!plugins.some((p) => p.plugin_id === pluginId) && pluginId && (
+                  <option value={pluginId}>{pluginId}</option>
+                )}
+              </select>
+            </label>
+            <label>
+              插件单步超时（秒，0.1–5）
+              <input
+                aria-label="预测插件超时"
+                type="number"
+                min={0.1}
+                max={5}
+                step={0.1}
+                disabled={controlsDisabled}
+                value={pluginTimeout}
+                onChange={(e) => setPluginTimeout(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+        <label>
+          预测步长（桶数，严格递增）
+          <input
+            aria-label="预测步长列表"
+            disabled={controlsDisabled}
+            value={horizonsText}
+            onChange={(e) => setHorizonsText(e.target.value)}
+            placeholder="1, 3, 6, 12, 30, 60"
+          />
+        </label>
+        <label className="checkbox-row">
+          <input
+            aria-label="启用残差偏差适配"
+            type="checkbox"
+            disabled={controlsDisabled}
+            checked={enableAdaptation}
+            onChange={(e) => setEnableAdaptation(e.target.checked)}
+          />
+          启用有界残差偏差适配（CUSUM / Page-Hinkley 变点加速跟踪）
+        </label>
+        <label className="checkbox-row">
+          <input
+            aria-label="启用滚动保形校准"
+            type="checkbox"
+            disabled={controlsDisabled}
+            checked={enableConformal}
+            onChange={(e) => setEnableConformal(e.target.checked)}
+          />
+          启用分步长滚动保形校准（输出 p10–p90 与 90% 预测区间）
+        </label>
+        <fieldset className="backtest-candidates">
+          <legend>启用预测指标序列</legend>
+          <div className="series-check-grid">
+            {FORECAST_SERIES_OPTIONS.map(([key, label]) => (
+              <label key={key} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  disabled={controlsDisabled}
+                  checked={selectedSeries.includes(key)}
+                  onChange={(e) =>
+                    setSelectedSeries((prev) =>
+                      e.target.checked
+                        ? [...prev, key]
+                        : prev.filter((item) => item !== key),
+                    )
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {running && (
+          <p className="muted small">
+            请先暂停实时监测，再保存时序预测配置；保存后将推进观测上下文并重新累计时间桶。
+          </p>
+        )}
+        <button type="submit" disabled={controlsDisabled}>
+          保存预测配置
+        </button>
+      </form>
+    </details>
   );
 }

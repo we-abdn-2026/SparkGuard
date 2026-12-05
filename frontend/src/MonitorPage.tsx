@@ -12,7 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Badge, ImageView, Metric, Panel, Trend } from "./components";
-import { ForecastChart, renderTtdBadge } from "./ForecastChart";
+import {
+  ForecastChart,
+  ForecastConfigForm,
+  renderTtdBadge,
+} from "./ForecastChart";
 import { InspectionEvidence } from "./InspectionResults";
 import type {
   Bundle,
@@ -61,6 +65,9 @@ export function MonitorPage({
     scope: string;
     data: ForecastingSnapshot;
   } | null>(null);
+  const [forecastError, setForecastError] = useState("");
+  const [forecastReload, setForecastReload] = useState(0);
+  const [forecastConfigOpen, setForecastConfigOpen] = useState(false);
   const [regimeList, setRegimeList] = useState<RegimeListResponse | null>(null);
   const [candidateKey, setCandidateKey] = useState("");
   const [switchNote, setSwitchNote] = useState("");
@@ -139,6 +146,7 @@ export function MonitorPage({
     )
       .then((res) => {
         if (controller.signal.aborted) return;
+        setForecastError("");
         if (
           res.context.session === s.session &&
           res.context.baseline_generation === s.baseline_generation &&
@@ -147,11 +155,11 @@ export function MonitorPage({
           setForecastState({ scope, data: res });
         }
       })
-      .catch(() => {
-        /* non-fatal on offline/lab */
+      .catch((e) => {
+        if (!controller.signal.aborted) setForecastError((e as Error).message);
       });
     return () => controller.abort();
-  }, [scope, s.frame_count, s.event_revision]);
+  }, [scope, s.frame_count, s.event_revision, forecastReload]);
   useEffect(() => {
     setLinks((previous) =>
       previous.key === frameKey ? previous : { key: frameKey, items: [] },
@@ -677,11 +685,41 @@ export function MonitorPage({
             }
           >
             {trendMode === "forecast" ? (
-              <ForecastChart
-                seriesData={activeForecastSeries}
-                bucketSeconds={forecast?.config.bucket_seconds ?? 10}
-                observingHistoryFrame={selectedFrame}
-              />
+              <>
+                {forecastError && (
+                  <div className="notice danger" role="alert">
+                    读取预测状态失败：{forecastError}
+                  </div>
+                )}
+                <ForecastChart
+                  seriesData={activeForecastSeries}
+                  bucketSeconds={forecast?.config.bucket_seconds ?? 10}
+                  observingHistoryFrame={selectedFrame}
+                />
+                {!observing && (
+                  <ForecastConfigForm
+                    snapshot={forecast}
+                    canConfigure={can("forecasting", "configure_forecasting")}
+                    running={s.running}
+                    busy={
+                      s.vision_runtime.pending ||
+                      streamPending ||
+                      s.vision_runtime.status === "loading"
+                    }
+                    open={forecastConfigOpen}
+                    onOpenChange={setForecastConfigOpen}
+                    onSave={async (body, message) => {
+                      const ok = await act(
+                        "/forecasting/configure",
+                        body,
+                        message,
+                      );
+                      if (ok) setForecastReload((v) => v + 1);
+                      return ok;
+                    }}
+                  />
+                )}
+              </>
             ) : (
               <Trend
                 history={trendHistory}
@@ -712,6 +750,24 @@ export function MonitorPage({
                     ? `人工推翻率 ${overrideProd.override_rate !== null ? `${(overrideProd.override_rate * 100).toFixed(1)}%` : "—"} · 覆盖 ${overrideProd.pair_coverage !== null ? `${(overrideProd.pair_coverage * 100).toFixed(1)}%` : "—"}（${overrideProd.paired_count}/${overrideProd.scope_count}）`
                     : "人工推翻率 —"}
                 </span>
+                {can("forecasting", "configure_forecasting") && (
+                  <button
+                    type="button"
+                    className="text-button forecast-config-trigger"
+                    onClick={() => {
+                      if (trendMode !== "forecast") {
+                        setTrendMode("forecast");
+                        setForecastConfigOpen(true);
+                      } else {
+                        setForecastConfigOpen((prev) => !prev);
+                      }
+                    }}
+                  >
+                    {trendMode === "forecast" && forecastConfigOpen
+                      ? "收起配置"
+                      : "配置预测"}
+                  </button>
+                )}
               </div>
             )}
           </Panel>

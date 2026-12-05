@@ -27,7 +27,11 @@ from src.forecasting.holt import DampedHolt
 from src.forecasting.identity import build_forecaster_identity
 from src.forecasting.kalman import LocalLinearKalman
 from src.forecasting.overrides import compute_override_stats
-from src.forecasting.plugins import SubprocessSeriesForecaster, get_registered_plugin
+from src.forecasting.plugins import (
+    REGISTERED_FORECAST_PLUGINS,
+    SubprocessSeriesForecaster,
+    get_registered_plugin,
+)
 from src.forecasting.thresholds import compute_time_to_threshold, resolve_metric_threshold
 from src.sqlite_store import connect
 
@@ -696,6 +700,8 @@ class ForecastRuntime:
                     bucket_seconds=self.config.bucket_seconds,
                     horizons=self.config.horizons,
                     timeout_seconds=self.config.plugin_timeout_seconds,
+                    enable_adaptation=self.config.enable_adaptation,
+                    enable_conformal=self.config.enable_conformal,
                 )
                 if explicit_reload and self._baseline is not None:
                     gen = plugin.prepare_context_change(ctx_copy, reload_worker=True)
@@ -720,6 +726,8 @@ class ForecastRuntime:
                     bucket_seconds=self.config.bucket_seconds,
                     horizons=self.config.horizons,
                     algorithm="kalman_holt_v1",
+                    enable_adaptation=self.config.enable_adaptation,
+                    enable_conformal=self.config.enable_conformal,
                 )
                 forecaster.reset(ctx_copy)
                 self._forecasters[name] = forecaster
@@ -851,6 +859,8 @@ class ForecastRuntime:
             algorithm=self.config.forecaster,
             bucket_seconds=self.config.bucket_seconds,
             horizons=self.config.horizons,
+            enable_adaptation=self.config.enable_adaptation,
+            enable_conformal=self.config.enable_conformal,
             plugin_descriptor=plugin_desc,
         )
 
@@ -1049,10 +1059,11 @@ class ForecastRuntime:
             "distribution_shift": self.shift_tracker.snapshot(),
             "registered_plugins": [
                 {
-                    "plugin_id": "kalman_holt_subprocess_v1",
-                    "name": "Kalman+Holt Isolated Worker",
-                    "version": "1.0.0",
+                    "plugin_id": spec.plugin_id,
+                    "name": spec.name,
+                    "version": spec.version,
                 }
+                for spec in REGISTERED_FORECAST_PLUGINS.values()
             ],
         }
 

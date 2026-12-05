@@ -3905,3 +3905,25 @@ ul {
 .forecast-report-table td {
   white-space: nowrap;
 }
+.forecast-config-disclosure > form,
+.stream-config-disclosure > form {
+  margin-top: 14px;
+}
+.forecast-config-disclosure > form > .notice,
+.stream-config-disclosure > form > .notice {
+  margin-bottom: 14px;
+}
+.series-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+.forecast-config-trigger {
+  padding: 2px 0;
+  line-height: 1.2;
+}
+@media (max-width: 740px) {
+  .series-check-grid {
+    grid-template-columns: 1fr;
+  }
+}
