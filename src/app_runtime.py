@@ -20,6 +20,7 @@ from src.api.profiles import claim_database, resolve_profile
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = 'spark-app-controller-v1'
 OPENER = build_opener(ProxyHandler({}))
+IS_WINDOWS = os.name == 'nt'
 
 
 def write_receipt(path, data):
@@ -30,7 +31,15 @@ def write_receipt(path, data):
             temporary = Path(handle.name)
             json.dump(data, handle, ensure_ascii=False, indent=2)
             handle.flush(); os.fsync(handle.fileno())
-        temporary.chmod(0o600); temporary.replace(path)
+        temporary.chmod(0o600)
+        for attempt in range(8):
+            try:
+                temporary.replace(path)
+                break
+            except PermissionError:
+                if not IS_WINDOWS or attempt == 7:
+                    raise
+                time.sleep(0.025)
     finally:
         if temporary: temporary.unlink(missing_ok=True)
 

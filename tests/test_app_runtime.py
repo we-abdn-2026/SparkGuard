@@ -23,6 +23,24 @@ def test_nonlocal_controller_is_rejected():
         controller_request({'format': 'spark-app-controller-v1', 'controller': 'http://example.org:8501'})
 
 
+def test_write_receipt_retries_transient_windows_permission_error(tmp_path, monkeypatch):
+    receipt = tmp_path / 'app.json'
+    original_replace = Path.replace
+    attempts = []
+
+    def flaky_replace(self, target):
+        attempts.append(target)
+        if len(attempts) < 3:
+            raise PermissionError(5, 'Access is denied')
+        return original_replace(self, target)
+
+    monkeypatch.setattr('src.app_runtime.IS_WINDOWS', True)
+    monkeypatch.setattr(Path, 'replace', flaky_replace)
+    write_receipt(receipt, {'status': 'stopped'})
+    assert len(attempts) == 3
+    assert json.loads(receipt.read_text(encoding='utf-8')) == {'status': 'stopped'}
+
+
 def test_unmanaged_port_is_never_stopped(tmp_path):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0)); listener.listen()
