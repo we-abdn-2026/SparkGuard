@@ -41,9 +41,17 @@ class VisionRuntime:
         self.sequence = 0
         self.error = ''
         self.last_ms = None
+        self.last_spatial = None
         context = mp.get_context('spawn')
         self.connection, child = context.Pipe()
-        self.process = context.Process(target=worker, args=(child, str(root)), name='spark-vision', daemon=True)
+        worker_kwargs = {'include_spatial': True} if worker is visual_worker else {}
+        self.process = context.Process(
+            target=worker,
+            args=(child, str(root)),
+            kwargs=worker_kwargs,
+            name='spark-vision',
+            daemon=True,
+        )
         try:
             self.process.start(); child.close()
             if not self.connection.poll(startup_seconds): raise RuntimeError('视觉模型加载超时')
@@ -69,6 +77,7 @@ class VisionRuntime:
         if pending is None: return None
         elapsed = time.monotonic() - pending['started']
         prediction = None
+        raw_spatial = None
         try:
             if self.error:
                 prediction = {'status': 'error', 'error': self.error}
@@ -81,6 +90,7 @@ class VisionRuntime:
                 if response.get('sequence') != pending['sequence']:
                     raise ValueError('视觉响应与当前帧身份不匹配')
                 prediction = response['prediction']
+                raw_spatial = response.get('spatial')
             elif not self.process.is_alive():
                 self.error = '视觉进程退出，请显式重载模型'
                 prediction = {'status': 'error', 'error': self.error}
@@ -99,6 +109,8 @@ class VisionRuntime:
             result = {'status': 'error', 'error': self.error, 'sample_id': str(pending['sequence']),
                       'image_sha256': pending['image_sha256'], 'detected': None, 'confidence': None,
                       'is_ng': None, 'defect_types': []}
+            raw_spatial = None
+        self.last_spatial = raw_spatial if result.get('status') == 'ok' else None
         self.last_ms = round(elapsed * 1000, 2)
         self.pending = None
         return DetectionRecord(time.time(), result.get('detected'), result.get('confidence'), result.get('is_ng'),
@@ -125,7 +137,12 @@ class VisionRuntime:
             self.process.join(timeout=.3)
             if self.process.is_alive(): self.process.kill(); self.process.join(timeout=.3)
 
+    def consume_spatial(self):
+        spatial, self.last_spatial = self.last_spatial, None
+        return spatial
+
     def close(self):
         self._terminate()
         self.connection.close()
         self.pending = None
+        self.last_spatial = None

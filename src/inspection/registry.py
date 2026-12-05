@@ -14,7 +14,7 @@ from typing import Callable, Iterable, Mapping, Protocol
 import cv2
 from pydantic import BaseModel
 
-from src.inspection import release_deployment, vision_model
+from src.inspection import patch_memory_visual, release_deployment, vision_model
 
 ORIGINAL_FILES = ('recipe.json', 'weights.pth', 'statistics.npz', 'reference.png')
 
@@ -73,6 +73,15 @@ VISUAL_METHODS = make_visual_registry((
         required_files=lambda recipe: ('recipe.json', *recipe['files']),
         check_asset=release_deployment.validated_deployment, load_model=release_deployment.FrozenVisionModel,
         catalog_files_from_stamps=True,
+    ),
+    VisualMethodSpec(
+        method=patch_memory_visual.PATCH_MEMORY_METHOD,
+        schema_version=3,
+        recipe_model=patch_memory_visual.PatchMemoryRecipe,
+        method_sha256=patch_memory_visual.patch_memory_method_digest,
+        required_files=patch_memory_visual.patch_memory_required_files,
+        check_asset=patch_memory_visual.validated_patch_memory_asset,
+        load_model=patch_memory_visual.DensePatchVisionModel,
     ),
 ))
 
@@ -143,18 +152,40 @@ def load_visual_asset(root, features=None, *, registry=VISUAL_METHODS) -> Visual
     return get_visual_method(recipe['method'], registry=registry).load_model(root, features)
 
 
-def visual_worker(connection, root):
+def visual_worker(connection, root, *, include_spatial=False):
     """Spawn-safe S5 entry, preserving the frozen worker wire/error contract."""
     try:
         model = load_visual_asset(root)
+        tap = None
+        if include_spatial:
+            from src.inspection.spatial_evidence import SpatialModelTap
+            tap = SpatialModelTap(model, root=root)
         connection.send({'ready': True, 'id': model.id, 'producer': model.producer, 'mode': model.recipe['mode']})
         while True:
             sequence, frame = connection.recv()
+            spatial = None
             try:
-                prediction = model.predict(frame)
+                if tap is not None:
+                    prediction, spatial = tap.predict_with_spatial(frame)
+                else:
+                    prediction = model.predict(frame)
             except (RuntimeError, ValueError, cv2.error, FloatingPointError) as exc:
                 prediction = {'status': 'error', 'error': f'视觉推理失败：{type(exc).__name__}: {exc}'[:2000]}
-            connection.send({'sequence': sequence, 'prediction': prediction})
+                if tap is not None:
+                    from src.inspection.spatial_evidence import unavailable_spatial_evidence
+                    spatial = {
+                        'spatial_evidence': unavailable_spatial_evidence(
+                            'worker_inference_error',
+                            source_kind='local_visual',
+                            provenance=str(model.producer.get('provenance') or 'upstream'),
+                        ),
+                        'mask_56': None,
+                        'heatmap_png': None,
+                    }
+            if include_spatial:
+                connection.send({'sequence': sequence, 'prediction': prediction, 'spatial': spatial})
+            else:
+                connection.send({'sequence': sequence, 'prediction': prediction})
     except (EOFError, BrokenPipeError):
         pass
     except Exception as exc:

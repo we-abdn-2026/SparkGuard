@@ -96,6 +96,7 @@ class Workstation:
             station_id=station_id,
             enabled=(self.profile != 'lab'),
         )
+        self.monitor.forecast_snapshot_provider = self._safe_forecast_for_snapshot
         self.forecast_backtests = (
             ForecastBacktestRunner(self.monitor.store.path, self.shared_assets)
             if self.profile == 'lab'
@@ -297,6 +298,7 @@ class Workstation:
             if self.line_control is not None:
                 self.line_control.interrupt('采集失败，连续触发计数已清除')
             self.monitor.alerts.interrupt()
+            self.monitor.spatial_tracker.reset_streak()
             try:
                 if self.monitor.capture_error != str(exc):
                     self.monitor.store.append(self.monitor.session, "capture_error", time.time(), {
@@ -329,6 +331,7 @@ class Workstation:
             self.line_control.interrupt('视觉推理失败，连续触发计数已清除')
             self.monitor.capture_error = str(exc)
             self.monitor.alerts.interrupt()
+            self.monitor.spatial_tracker.reset_streak()
             raise RuntimeError(str(exc)) from exc
 
     def finish_stream(self):
@@ -355,6 +358,7 @@ class Workstation:
                 self.line_control.interrupt('实时检测流留证失败，连续触发计数已清除')
             self.monitor.capture_error = str(exc)
             self.monitor.alerts.interrupt()
+            self.monitor.spatial_tracker.reset_streak()
             raise RuntimeError(str(exc)) from exc
 
     def is_stream_frame_pending(self) -> bool:
@@ -506,12 +510,62 @@ class Workstation:
             self._state_epoch += 1
         return self.forecasting.full_snapshot(lock=self.lock)
 
+    def _safe_forecast_for_snapshot(self) -> dict | None:
+        if not self.forecasting.enabled:
+            return None
+        raw = self.forecasting.snapshot_in_lock()
+        series_summary: dict[str, dict] = {}
+        for name, item in (raw.get('series') or {}).items():
+            env = item.get('envelope') or {}
+            ttd = env.get('time_to_threshold') or {}
+            slope = env.get('slope') or {}
+            cp = env.get('changepoint') or {}
+            series_summary[name] = {
+                'status': env.get('status'),
+                'reason': env.get('reason', ''),
+                'valid_bucket_count': env.get('valid_bucket_count', 0),
+                'slope_per_second': slope.get('per_second') if isinstance(slope, dict) else None,
+                'changepoint_detected': bool(cp.get('detected')) if isinstance(cp, dict) else False,
+                'cusum_score': cp.get('cusum_score') if isinstance(cp, dict) else None,
+                'time_to_threshold': {
+                    'status': ttd.get('status'),
+                    'T_low_seconds': ttd.get('T_low_seconds'),
+                    'T_mid_seconds': ttd.get('T_mid_seconds'),
+                    'T_high_seconds': ttd.get('T_high_seconds'),
+                    'forecast_horizon_seconds': ttd.get('forecast_horizon_seconds'),
+                },
+            }
+        shift_metrics: dict[str, dict] = {}
+        for name, sm in ((raw.get('distribution_shift') or {}).get('metrics') or {}).items():
+            shift_metrics[name] = {
+                'status': sm.get('status'),
+                'psi': sm.get('psi'),
+                'wasserstein': sm.get('wasserstein'),
+                'mmd2': sm.get('mmd2'),
+                'valid_current_count': sm.get('valid_current_count'),
+                'valid_reference_count': sm.get('valid_reference_count'),
+            }
+        return {
+            'schema_version': raw.get('schema_version'),
+            'status': raw.get('status'),
+            'bucket_seconds': (raw.get('config') or {}).get('bucket_seconds'),
+            'series': series_summary,
+            'distribution_shift': {
+                'status': (raw.get('distribution_shift') or {}).get('status'),
+                'metrics': shift_metrics,
+            },
+        }
+
     def on_context_changed(self):
         """Invalidate transient preview, live-stream and forecasting state after a context change."""
         self.clear_preview()
         self.vision_frame_captured = None
         self.stream_frame = None
         self.stream_frame_captured = None
+        self.monitor.spatial_tracker.reset()
+        self.monitor.last_heatmap_png = None
+        if self.monitor.vision is not None and hasattr(self.monitor.vision, 'consume_spatial'):
+            self.monitor.vision.consume_spatial()
         if self.live_stream is not None:
             self.live_stream.on_context_changed()
         if self.forecasting.enabled:
@@ -682,6 +736,7 @@ class Workstation:
                     raise
                 old_monitor = self.monitor
                 candidate.context_epoch = max(candidate.context_epoch, old_monitor.context_epoch + 1)
+                candidate.forecast_snapshot_provider = self._safe_forecast_for_snapshot
                 self.monitor = candidate
             else:
                 self.monitor.open_source(mode, device, path)

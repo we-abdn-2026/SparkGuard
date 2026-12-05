@@ -33,6 +33,12 @@ from wave5_contracts import (
     WAVE5_OPTIONAL_REQUEST_FIELDS,
     WAVE5_ROUTER_PATHS,
 )
+from wave6_contracts import (
+    WAVE6_ADDITIVE_ROUTES,
+    WAVE6_COMPONENT_SCHEMAS,
+    WAVE6_LAB_ADDITIVE_ROUTES,
+    WAVE6_ROUTER_PATHS,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -114,14 +120,16 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
                       for method in route.methods)
     assert len(grouped) == 81 and set(grouped.values()) == {1}
     assert grouped == Counter(pair for pair in API_ROUTES if pair[1] != '/api/access')
+    additive_router_paths = {**WAVE5_ROUTER_PATHS, **WAVE6_ROUTER_PATHS}
+    additive_routes = (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES)
     wave5_modules = {
         module.__name__.rsplit('.', 1)[-1]: module
         for module in route_catalog.DOMAIN_ROUTERS
-        if module.__name__.rsplit('.', 1)[-1] in WAVE5_ROUTER_PATHS
+        if module.__name__.rsplit('.', 1)[-1] in additive_router_paths
     }
-    assert set(wave5_modules) == set(WAVE5_ROUTER_PATHS)
+    assert set(wave5_modules) == set(additive_router_paths)
     for mod_name, module in wave5_modules.items():
-        assert {route.path for route in module.router.routes} == WAVE5_ROUTER_PATHS[mod_name]
+        assert {route.path for route in module.router.routes} == additive_router_paths[mod_name]
         for route in module.router.routes:
             mounted_w5 = [r for r in app.routes if getattr(r, 'methods', None) == route.methods and r.path == route.path]
             assert len(mounted_w5) == 1
@@ -134,7 +142,7 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
         for route in module.router.routes
         for method in route.methods
     )
-    assert grouped_wave5 == Counter(WAVE5_ADDITIVE_ROUTES)
+    assert grouped_wave5 == Counter(additive_routes)
     mounted = Counter((method, route.path) for route in app.routes for method in getattr(route, 'methods', ())
                       if route.path.startswith('/api/'))
     assert set(mounted.values()) == {1}
@@ -144,9 +152,9 @@ def test_domain_routers_mounted_once_before_frontend_without_shadowing(tmp_path,
     assert model_routes[-1] == '/api/model/{action}'
     assert llm.router.routes[-1].path == '/api/model/{action}'
     assert app.routes[-1].name == 'frontend'
-    # Check first-match resolution across the entire frozen + Wave 5 inventory, including
+    # Check first-match resolution across the entire frozen + additive inventory, including
     # static model actions ahead of /api/model/{action} and frontend's catch-all.
-    for method, template in list(API_ROUTES) + list(WAVE5_ADDITIVE_ROUTES):
+    for method, template in list(API_ROUTES) + list(additive_routes):
         path = re.sub(r'\{[^}]+\}', 'fixture', template)
         scope = {'type': 'http', 'method': method, 'path': path}
         first = next(route for route in app.routes if route.matches(scope)[0] == Match.FULL)
@@ -191,13 +199,13 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
             if path.startswith('/api/lab/')
             for method in methods
         }
-        assert {pair for pair in WAVE5_LAB_ADDITIVE_ROUTES} <= lab_ops
+        assert {pair for pair in (*WAVE5_LAB_ADDITIVE_ROUTES, *WAVE6_LAB_ADDITIVE_ROUTES)} <= lab_ops
         schema['paths'] = {path: value for path, value in schema['paths'].items()
                            if not path.startswith('/api/lab/')}
-        for method, path in WAVE5_ADDITIVE_ROUTES:
-            assert path in schema['paths'], f'missing Wave 5 OpenAPI path: {path}'
+        for method, path in (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES):
+            assert path in schema['paths'], f'missing additive OpenAPI path: {path}'
             lower = method.lower()
-            assert lower in schema['paths'][path], f'missing Wave 5 OpenAPI method: {method} {path}'
+            assert lower in schema['paths'][path], f'missing additive OpenAPI method: {method} {path}'
             schema['paths'][path].pop(lower)
             if not schema['paths'][path]:
                 schema['paths'].pop(path)
@@ -210,8 +218,8 @@ def test_openapi_equals_complete_pre_extraction_contract(tmp_path, remote_enable
                 assert field_name in props, f'missing Wave 5 optional field: {model_name}.{field_name}'
                 assert field_name not in required, f'optional field became required: {model_name}.{field_name}'
                 props.pop(field_name)
-        # Remove ONLY explicitly registered Lab and Wave 5 schemas; unreviewed schemas fail equality.
-        for schema_name in ('LabCaptureCommand', *WAVE5_COMPONENT_SCHEMAS):
+        # Remove ONLY explicitly registered Lab and additive schemas; unreviewed schemas fail equality.
+        for schema_name in ('LabCaptureCommand', *WAVE5_COMPONENT_SCHEMAS, *WAVE6_COMPONENT_SCHEMAS):
             assert schema_name in components, f'missing declared component schema: {schema_name}'
             components.pop(schema_name)
         return schema

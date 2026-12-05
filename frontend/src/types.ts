@@ -128,6 +128,7 @@ export interface Frame {
   window_count: number;
   vision_ms: number;
   rule_report: Report;
+  spatial_evidence?: SpatialEvidence;
 }
 export interface Baseline {
   quality_gate?: {
@@ -661,6 +662,100 @@ export interface EvidenceEvent<T> {
   created: number;
   payload: T;
 }
+export interface SpatialCluster {
+  rank: number;
+  grid_cell: string;
+  in_roi: boolean;
+  area_ratio: number;
+  peak_score: number;
+  centroid_norm: [number, number];
+  bbox_norm: [number, number, number, number];
+  elongation: number;
+  compactness: number;
+}
+export interface SpatialEvidence {
+  schema_version: string;
+  status: string;
+  reason?: string;
+  source_kind?: string;
+  provenance?: string;
+  background_p50?: number | null;
+  max_score?: number | null;
+  p995_score?: number | null;
+  peak_to_median_ratio?: number | null;
+  exceed_area_ratio?: number | null;
+  threshold_used?: number | null;
+  threshold_source?: string;
+  edge_halo_ratio?: number | null;
+  top_clusters?: SpatialCluster[];
+  layer_decomposition?: {
+    status?: string;
+    shallow_score: number | null;
+    deep_score: number | null;
+    shallow_to_deep_ratio: number | null;
+  };
+  cross_frame?: {
+    status: string;
+    consecutive_valid_frames: number;
+    active_mask_streak: number;
+    spatial_iou: number | null;
+    centroid_drift_norm: number | null;
+    persistence_clue: string;
+  };
+}
+export interface FaultCaseStatus {
+  status: "not_published" | "published" | "superseded_assessment";
+  qualified: boolean;
+  qualification_reason: string;
+  case_id: string | null;
+  created: number | null;
+  assessment_id: number | null;
+  matches_latest_assessment: boolean | null;
+  origin: "real" | "synthetic" | null;
+  origin_status: "ok" | "insufficient_origin";
+  origin_detail: string;
+  disposition_action: DispositionActionKind | null;
+  recovery_status: RecoveryStatus | null;
+  recovery_seconds: number | null;
+  published_by: string | null;
+}
+export interface SimilarFaultCase {
+  case_id: string;
+  similarity: number;
+  shared_dimensions: number;
+  origin: "real" | "synthetic";
+  session: string;
+  incident_id: number;
+  created: number;
+  drift_type: string;
+  product_verdict: ProductVerdict;
+  drift_verdict: DriftVerdict;
+  disposition_action: DispositionActionKind;
+  disposition_note: string;
+  confirmed_note: string;
+  recovery_status: RecoveryStatus;
+  recovery_seconds: number | null;
+  primary_grid_cell: string | null;
+}
+export const gridCellLabels: Record<string, string> = {
+  top_left: "左上",
+  top_center: "中上",
+  top_right: "右上",
+  middle_left: "左中",
+  center: "中央",
+  middle_right: "右中",
+  bottom_left: "左下",
+  bottom_center: "中下",
+  bottom_right: "右下",
+};
+export const persistenceClueLabels: Record<string, string> = {
+  fixed_position_candidate: "连续多帧同位重叠（候选固定污染／反光）",
+  moving_or_transient: "跨帧位置迁移（候选随件变化／随机异物）",
+  intermittent_or_partial: "跨帧间歇或局部部分重叠",
+  none: "连续帧无超阈值掩码",
+  insufficient_history: "跨帧历史尚不足",
+  unavailable: "跨帧统计不可用",
+};
 export interface IncidentPayload {
   detection?: Detection;
   inspection_source?: InspectionSource;
@@ -677,12 +772,15 @@ export interface IncidentPayload {
     warmup: boolean;
     baseline: { image_quality: Quality };
     current_metrics: { image_quality: Quality };
+    spatial_evidence?: SpatialEvidence;
   };
 }
 export interface Review {
   analysis: {
     drift_type: string;
     root_cause: string;
+    disambiguation_summary?: string;
+    referenced_case_ids?: string[];
     alternative_causes: string[];
     verification_steps: string[];
     evidence: string[];
@@ -690,6 +788,11 @@ export interface Review {
   };
   evidence_warnings: string[];
   raw_response: string;
+  similar_cases?: SimilarFaultCase[];
+  review_recipe?: {
+    id: string;
+    recipe_sha256: string;
+  };
 }
 export interface Bundle {
   updates: EvidenceEvent<{
@@ -710,6 +813,8 @@ export interface Bundle {
   errors: EvidenceEvent<{ error: string }>[];
   current_image_sha256?: string | null;
   hard_case?: HardCaseStatus;
+  fault_case?: FaultCaseStatus;
+  similar_cases?: SimilarFaultCase[];
 }
 export interface ClosedBucketPoint {
   bucket_index: number;

@@ -1,9 +1,11 @@
 import {
   ArrowUpRight,
+  BookOpenCheck,
   Check,
   Database,
   Download,
   FileCheck2,
+  Layers,
   Search,
   Sparkles,
 } from "lucide-react";
@@ -31,10 +33,12 @@ import {
   dispositionLabels,
   driftLabels,
   driftVerdictLabels,
+  gridCellLabels,
   inspectionStatuses,
   lifecycleLabels,
   metrics,
   outcomes,
+  persistenceClueLabels,
   productVerdictLabels,
   recoveryStatusLabels,
   sourceLabels,
@@ -114,6 +118,15 @@ export function ReviewPage({
   );
   const [context, setContext] = useSessionValue(draftKey + ":context", "");
   const [enrolling, setEnrolling] = useState(false);
+  const [publishingCase, setPublishingCase] = useState(false);
+  const [showHeatmap, setShowHeatmap] = useSessionValue(
+    "review:showHeatmap",
+    true,
+  );
+  const [showClusters, setShowClusters] = useSessionValue(
+    "review:showClusters",
+    true,
+  );
   const [error, setError] = useState("");
   const [sessionError, setSessionError] = useState("");
   const [queueError, setQueueError] = useState("");
@@ -232,6 +245,14 @@ export function ReviewPage({
     latestAssessmentEvent = bundle?.assessments.at(-1),
     assessment = latestAssessmentEvent?.payload,
     hardCase = bundle?.hard_case,
+    faultCase = bundle?.fault_case,
+    similarCases = bundle?.similar_cases ?? review?.similar_cases ?? [],
+    spatialEvidence = payload?.snapshot.spatial_evidence,
+    hasHeatmap = Boolean(payload?.images.heatmap),
+    topClusters =
+      spatialEvidence?.status === "ok"
+        ? (spatialEvidence.top_clusters ?? [])
+        : [],
     currentImageSha256 = bundle?.current_image_sha256 ?? null;
   const savedProduct: ProductVerdict =
     assessment?.product_verdict ?? "not_assessed";
@@ -470,10 +491,42 @@ export function ReviewPage({
                 <div>
                   <ImageCompare
                     identity={`${session}:${selected}`}
+                    extraTools={
+                      hasHeatmap || topClusters.length > 0 ? (
+                        <>
+                          {hasHeatmap && (
+                            <button
+                              type="button"
+                              aria-pressed={showHeatmap}
+                              className={showHeatmap ? "active" : ""}
+                              onClick={() => setShowHeatmap(!showHeatmap)}
+                            >
+                              <Layers size={13} />
+                              热力图叠加
+                            </button>
+                          )}
+                          {topClusters.length > 0 && (
+                            <button
+                              type="button"
+                              aria-pressed={showClusters}
+                              className={showClusters ? "active" : ""}
+                              onClick={() => setShowClusters(!showClusters)}
+                            >
+                              簇框标注 ({topClusters.length})
+                            </button>
+                          )}
+                        </>
+                      ) : undefined
+                    }
                     images={[
                       {
                         label: "事件图像",
                         src: `data:image/png;base64,${payload.images.current}`,
+                        overlaySrc:
+                          hasHeatmap && showHeatmap
+                            ? `data:image/png;base64,${payload.images.heatmap}`
+                            : null,
+                        clusters: showClusters ? topClusters : undefined,
                       },
                       {
                         label: `基线 B${payload.baseline_generation}`,
@@ -549,6 +602,98 @@ export function ReviewPage({
                       availability={payload.detection_availability}
                     />
                   )}
+                  {spatialEvidence?.status === "ok" && (
+                    <div className="spatial-evidence-box">
+                      <div className="spatial-evidence-head">
+                        <strong>空间语义证据</strong>
+                        <span className="muted small">
+                          保分旁路提取 · 不改动检测分数与判定阈值
+                        </span>
+                      </div>
+                      <div className="spatial-metrics-grid">
+                        {spatialEvidence.peak_to_median_ratio != null && (
+                          <div>
+                            <span>峰均能量比</span>
+                            <strong>
+                              {spatialEvidence.peak_to_median_ratio.toFixed(2)}×
+                            </strong>
+                          </div>
+                        )}
+                        {spatialEvidence.exceed_area_ratio != null && (
+                          <div>
+                            <span>超阈值面积</span>
+                            <strong>
+                              {(
+                                spatialEvidence.exceed_area_ratio * 100
+                              ).toFixed(2)}
+                              %
+                            </strong>
+                          </div>
+                        )}
+                        {spatialEvidence.edge_halo_ratio != null && (
+                          <div>
+                            <span>边缘重影占比</span>
+                            <strong>
+                              {(spatialEvidence.edge_halo_ratio * 100).toFixed(
+                                1,
+                              )}
+                              %
+                            </strong>
+                          </div>
+                        )}
+                        {spatialEvidence.cross_frame && (
+                          <div>
+                            <span>跨帧空间 IoU</span>
+                            <strong>
+                              {spatialEvidence.cross_frame.spatial_iou != null
+                                ? spatialEvidence.cross_frame.spatial_iou.toFixed(
+                                    2,
+                                  )
+                                : "—"}
+                            </strong>
+                          </div>
+                        )}
+                        {spatialEvidence.layer_decomposition
+                          ?.shallow_to_deep_ratio != null && (
+                          <div>
+                            <span>浅深层能量比</span>
+                            <strong>
+                              {spatialEvidence.layer_decomposition.shallow_to_deep_ratio.toFixed(
+                                2,
+                              )}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                      {spatialEvidence.cross_frame && (
+                        <p className="muted small">
+                          跨帧线索：
+                          {persistenceClueLabels[
+                            spatialEvidence.cross_frame.persistence_clue
+                          ] ?? spatialEvidence.cross_frame.persistence_clue}
+                          {spatialEvidence.cross_frame.active_mask_streak > 0 &&
+                            `（连续超阈值 ${spatialEvidence.cross_frame.active_mask_streak} 帧）`}
+                        </p>
+                      )}
+                      {topClusters.length > 0 && (
+                        <div className="spatial-cluster-tags">
+                          {topClusters.map((cluster) => (
+                            <span
+                              key={cluster.rank}
+                              className="spatial-cluster-tag"
+                            >
+                              #{cluster.rank}{" "}
+                              {gridCellLabels[cluster.grid_cell] ??
+                                cluster.grid_cell}{" "}
+                              · {(cluster.area_ratio * 100).toFixed(2)}% · 细长{" "}
+                              {cluster.elongation.toFixed(1)}
+                              {cluster.in_roi ? "" : " · ROI外"}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </Panel>
               </div>
               <div className="review-bottom">
@@ -564,6 +709,19 @@ export function ReviewPage({
                         模型假设：{driftLabels[review.analysis.drift_type]}
                       </Badge>
                       <p>{review.analysis.root_cause}</p>
+                      {review.analysis.disambiguation_summary && (
+                        <div className="disambiguation-callout">
+                          <strong>多源消歧结论：</strong>
+                          {review.analysis.disambiguation_summary}
+                          {!!review.analysis.referenced_case_ids?.length && (
+                            <span className="muted small">
+                              {" "}
+                              （引用案例：
+                              {review.analysis.referenced_case_ids.join(", ")}）
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {review.evidence_warnings.map((w, i) => (
                         <div className="notice" key={i}>
                           {w}
@@ -607,6 +765,62 @@ export function ReviewPage({
                       </span>
                     </div>
                   )}
+                  <div className="cbr-section">
+                    <div className="cbr-section-head">
+                      <h3>本机相似历史故障案例（CBR）</h3>
+                      <span className="muted small">
+                        {similarCases.length > 0
+                          ? `匹配 ${similarCases.length} 条同源已验证案例`
+                          : "真实与合成案例严格隔离检索"}
+                      </span>
+                    </div>
+                    {similarCases.length > 0 ? (
+                      <div className="cbr-case-list">
+                        {similarCases.map((item) => (
+                          <div key={item.case_id} className="cbr-case-card">
+                            <div className="cbr-case-top">
+                              <strong>{item.case_id}</strong>
+                              <div className="cbr-case-badges">
+                                <Badge
+                                  tone={
+                                    item.origin === "real" ? "green" : "orange"
+                                  }
+                                >
+                                  {item.origin === "real"
+                                    ? "真实采集"
+                                    : "合成对照"}
+                                </Badge>
+                                <span className="cbr-sim-pill">
+                                  相似度 {(item.similarity * 100).toFixed(0)}%
+                                </span>
+                              </div>
+                            </div>
+                            <p className="small">
+                              {driftLabels[item.drift_type] ?? item.drift_type}{" "}
+                              · 有效处置：
+                              <strong>
+                                {dispositionLabels[item.disposition_action] ??
+                                  item.disposition_action}
+                              </strong>
+                              {item.recovery_seconds != null &&
+                                ` · 恢复耗时 ${item.recovery_seconds.toFixed(0)}s`}
+                              {item.primary_grid_cell &&
+                                ` · 方位 ${gridCellLabels[item.primary_grid_cell] ?? item.primary_grid_cell}`}
+                            </p>
+                            {(item.disposition_note || item.confirmed_note) && (
+                              <p className="muted small">
+                                {item.disposition_note || item.confirmed_note}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted small">
+                        当前来源域暂无满足相似度阈值的已验证历史故障案例。
+                      </p>
+                    )}
+                  </div>
                   {profile !== "lab" && (
                     <>
                       <label>
@@ -1011,6 +1225,92 @@ export function ReviewPage({
                               : "加入难例池"}
                         </button>
                       </div>
+                      {faultCase && faultCase.status !== "not_published" && (
+                        <div
+                          className={`notice ${faultCase.matches_latest_assessment === false ? "warn" : ""}`}
+                        >
+                          <strong>
+                            已入本机故障记忆库：{faultCase.case_id}
+                          </strong>
+                          {faultCase.disposition_action && (
+                            <>
+                              {" · "}处置：
+                              {dispositionLabels[
+                                faultCase.disposition_action
+                              ] ?? faultCase.disposition_action}
+                            </>
+                          )}
+                          {faultCase.recovery_seconds != null && (
+                            <>
+                              {" · "}恢复耗时{" "}
+                              {faultCase.recovery_seconds.toFixed(0)}s
+                            </>
+                          )}
+                          {faultCase.matches_latest_assessment === false &&
+                            faultCase.assessment_id !== null && (
+                              <>
+                                {" · "}绑定早期评估 #{faultCase.assessment_id}
+                              </>
+                            )}
+                        </div>
+                      )}
+                      <div className="hard-case-bar">
+                        <div className="muted small">
+                          {faultCase?.status === "published" &&
+                          faultCase.matches_latest_assessment
+                            ? `当前评估 #${faultCase.assessment_id} 已沉淀为故障案例 ${faultCase.case_id}`
+                            : faultCase?.qualification_reason ||
+                              (latestAssessmentEvent
+                                ? `满足确认变化、有效处置与已恢复验证，可按评估 #${latestAssessmentEvent.id} 沉淀至本机 CBR 故障库`
+                                : "确认变化、记录有效处置并验证恢复后可沉淀为本机 CBR 故障案例")}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={
+                            !can("fault_cases", "create_fault_case") ||
+                            publishingCase ||
+                            !latestAssessmentEvent ||
+                            !faultCase?.qualified ||
+                            (faultCase.status === "published" &&
+                              faultCase.matches_latest_assessment === true)
+                          }
+                          onClick={async () => {
+                            if (!latestAssessmentEvent) return;
+                            const target = `${session}:${selected}`;
+                            setPublishingCase(true);
+                            setError("");
+                            try {
+                              await api(base + "/fault-case", "POST", {
+                                assessment_id: latestAssessmentEvent.id,
+                              });
+                              const updated = await api<Bundle>(base);
+                              if (activeEvent.current === target)
+                                setBundle(updated);
+                            } catch (e) {
+                              setError((e as Error).message);
+                            } finally {
+                              setPublishingCase(false);
+                            }
+                          }}
+                        >
+                          <BookOpenCheck size={15} />
+                          {faultCase?.status === "published" &&
+                          faultCase.matches_latest_assessment
+                            ? "已沉淀故障案例"
+                            : "沉淀为故障案例"}
+                        </button>
+                      </div>
+                      {assessment?.outcome === "false_alarm" &&
+                        savedProduct === "ok" &&
+                        currentImageSha256 && (
+                          <p className="muted small">
+                            良性误报事件 #{selected}（评估 #
+                            {latestAssessmentEvent?.id}
+                            ）已具备无损原图摘要，管理员可在「采集与维护 →
+                            实时视觉检测」中执行 DensePatchMemory
+                            免重训误报消除并生成新候选版本。
+                          </p>
+                        )}
                     </>
                   )}
                   <details>

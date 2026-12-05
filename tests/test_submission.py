@@ -73,6 +73,11 @@ COMPATIBILITY_RESOURCES = {
     'src/forecasting/reports.py', 'src/api/routers/forecasting.py', 'src/api/routers/forecast_backtests.py',
     'frontend/src/ForecastChart.tsx', 'frontend/src/ForecastBacktestPanel.tsx',
     'tests/test_forecasting.py', 'tests/test_forecast_backtests.py',
+    'src/inspection/spatial_evidence.py', 'src/inspection/patch_memory_visual.py',
+    'src/fault_cases.py', 'src/llm/review_v2.py',
+    'src/api/routers/fault_cases.py', 'src/api/routers/vision_adaptation.py',
+    'tests/wave6_contracts.py', 'tests/test_spatial_evidence.py',
+    'tests/test_review_v2_and_cbr.py', 'tests/test_patch_memory_and_adaptation.py',
     'frontend/src/AccessContext.tsx', 'frontend/src/ApiScope.tsx', 'scripts/test_profile_ui.py', 'scripts/ui_browser.py',
 }
 

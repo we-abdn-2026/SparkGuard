@@ -13,7 +13,7 @@ import sqlite3
 from src.query_projections import PROJECTION_TABLE_COLUMNS, migrate_query_projections
 
 TIMEOUT_SECONDS = 10
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 REGIME_TABLE_COLUMNS = {
     'regimes': ('id', 'created', 'created_by'),
@@ -28,6 +28,27 @@ FORECAST_TABLE_COLUMNS = {
     'forecast_backtest_jobs': (
         'id', 'created', 'updated', 'status',
         'spec_json', 'report_id', 'error',
+    ),
+}
+
+FAULT_CASE_TABLE_COLUMNS = {
+    'fault_cases': (
+        'case_id',
+        'created',
+        'session',
+        'incident_id',
+        'assessment_id',
+        'active',
+        'origin',
+        'drift_type',
+        'outcome',
+        'product_verdict',
+        'drift_verdict',
+        'disposition_action',
+        'recovery_status',
+        'fingerprint_json',
+        'summary_json',
+        'published_by',
     ),
 }
 
@@ -153,12 +174,48 @@ def _forecast_backtest_jobs(db):
     )
 
 
+def _fault_cases(db):
+    db.execute(
+        'CREATE TABLE IF NOT EXISTS fault_cases ('
+        'case_id TEXT PRIMARY KEY, '
+        'created REAL NOT NULL, '
+        'session TEXT NOT NULL, '
+        'incident_id INTEGER NOT NULL, '
+        'assessment_id INTEGER NOT NULL, '
+        'active INTEGER NOT NULL DEFAULT 1, '
+        'origin TEXT NOT NULL, '
+        'drift_type TEXT NOT NULL, '
+        'outcome TEXT NOT NULL, '
+        'product_verdict TEXT NOT NULL, '
+        'drift_verdict TEXT NOT NULL, '
+        'disposition_action TEXT NOT NULL, '
+        'recovery_status TEXT NOT NULL, '
+        'fingerprint_json TEXT NOT NULL, '
+        'summary_json TEXT NOT NULL, '
+        'published_by TEXT NOT NULL, '
+        'UNIQUE(session, incident_id, assessment_id))'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS fault_cases_created '
+        'ON fault_cases(created DESC, case_id)'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS fault_cases_origin '
+        'ON fault_cases(origin, created DESC, case_id)'
+    )
+    db.execute(
+        'CREATE INDEX IF NOT EXISTS fault_cases_incident '
+        'ON fault_cases(session, incident_id, created DESC)'
+    )
+
+
 MIGRATIONS = (
     _base_schema,
     _command_history,
     migrate_query_projections,
     _regimes_and_preferences,
     _forecast_backtest_jobs,
+    _fault_cases,
 )
 TABLE_COLUMNS = {
     'events': ('id', 'session', 'kind', 'created', 'payload'),
@@ -168,6 +225,7 @@ TABLE_COLUMNS = {
     **PROJECTION_TABLE_COLUMNS,
     **REGIME_TABLE_COLUMNS,
     **FORECAST_TABLE_COLUMNS,
+    **FAULT_CASE_TABLE_COLUMNS,
 }
 
 
@@ -180,6 +238,8 @@ def _validate_schema(db, version):
         if table in REGIME_TABLE_COLUMNS and version < 4:
             continue
         if table in FORECAST_TABLE_COLUMNS and version < 5:
+            continue
+        if table in FAULT_CASE_TABLE_COLUMNS and version < 6:
             continue
         actual = tuple(row[1] for row in db.execute(f'PRAGMA table_info({table})'))
         if actual != columns:

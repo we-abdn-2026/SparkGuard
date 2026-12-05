@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.datasets import DatasetStore, digest
 from src.evaluation import compare_replays, evaluate_replay
+from src.fault_cases import inspect_incident_fault_case, retrieve_similar_fault_cases
 from src.hard_cases import inspect_incident_hard_case
 from src.human_facts import IncidentNotFoundError, project_assessment
 from src.inspection.results import ResultStore
@@ -127,6 +128,11 @@ class HistoryQueries:
             for item in related["incident_assessment"]
         ]
         latest_assessment_id = assessments[-1]["id"] if assessments else None
+        latest_assessment_payload = (
+            related["incident_assessment"][-1]["payload"]
+            if related["incident_assessment"]
+            else None
+        )
         current_sha256, hard_case = inspect_incident_hard_case(
             store=store,
             shared_assets=self.context.shared_assets,
@@ -136,6 +142,30 @@ class HistoryQueries:
             latest_assessment_id=latest_assessment_id,
         )
         lifecycle = self.lifecycle_events(session, event_id)
+        lifecycle_for_incident = [
+            item for item in lifecycle if item["payload"]["incident_id"] == event_id
+        ]
+        fault_case = inspect_incident_fault_case(
+            store=store,
+            session=session,
+            incident_id=event_id,
+            hydrated_incident_payload=event["payload"],
+            latest_assessment_id=latest_assessment_id,
+            latest_assessment_payload=latest_assessment_payload,
+            lifecycle_events=lifecycle_for_incident,
+        )
+        snapshot = event["payload"].get("snapshot")
+        similar_cases = (
+            retrieve_similar_fault_cases(
+                store,
+                snapshot,
+                session=session,
+                incident_id=event_id,
+                incident_payload=event["payload"],
+            )
+            if isinstance(snapshot, dict)
+            else []
+        )
         return {
             "event": event,
             "assessments": assessments,
@@ -143,9 +173,11 @@ class HistoryQueries:
             "errors": related["model_error"],
             "updates": related["incident_updated"],
             "lifecycle": self.incident_lifecycle(session, event, lifecycle),
-            "lifecycle_events": [item for item in lifecycle if item["payload"]["incident_id"] == event_id],
+            "lifecycle_events": lifecycle_for_incident,
             "current_image_sha256": current_sha256,
             "hard_case": hard_case,
+            "fault_case": fault_case,
+            "similar_cases": similar_cases,
         }
 
     def replay_history(self) -> list[dict[str, Any]]:

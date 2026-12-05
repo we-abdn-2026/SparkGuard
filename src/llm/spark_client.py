@@ -81,11 +81,12 @@ class SparkXClient:
         if not self._initialized and not self.initialize():
             raise RuntimeError(f"Official model unavailable: {self.last_error}")
         start = time.perf_counter()
+        response_schema = kwargs.get("response_schema") or ANALYSIS_SCHEMA
         try:
             data = self._request("POST", "/api/chat", json={
                 "model": self.model_name,
                 "messages": [{"role": "user", "content": prompt}],
-                "stream": False, "think": thinking, "format": ANALYSIS_SCHEMA,
+                "stream": False, "think": thinking, "format": response_schema,
                 "keep_alive": f"{self.policy['keep_alive_minutes']}m",
                 "options": {"num_predict": max_tokens, "num_ctx": 4096,
                             "temperature": temperature, "top_p": 0.95, "seed": 42},

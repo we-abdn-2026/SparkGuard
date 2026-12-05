@@ -967,6 +967,7 @@ def test_api_configure_adaptation_and_conformal_flags_and_plugin_forwarding(tmp_
                 horizons=[1],
                 enable_adaptation=False,
                 enable_conformal=False,
+                plugin_timeout_seconds=3.0,
             )
         )
         rt.reset_context(

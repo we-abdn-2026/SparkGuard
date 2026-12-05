@@ -31,6 +31,8 @@ KNOWN_EVENT_KINDS = frozenset({
     'regime_activated',
     'forecast_observation',
     'forecast_error',
+    'fault_case_published',
+    'vision_memory_adapted',
 })
 
 DRIFT_SEARCH_LABELS = {

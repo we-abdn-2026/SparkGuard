@@ -4,17 +4,22 @@ Note: underlying frozen detectors and consistency windows remain stateful per Mo
 this module separates calculation orchestration from SQLite persistence and review scheduling.
 """
 
+from copy import deepcopy
 from dataclasses import dataclass
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 import cv2
 import numpy as np
 
 from src.frame_evidence import record_baseline_rejection
 from src.inspection.simulator import DriftScenario, create_simulator
+from src.inspection.spatial_evidence import (
+    extract_residual_proxy_spatial,
+    unavailable_spatial_evidence,
+)
 from src.monitoring import DetectionRecord
 from src.monitoring.measurement import (
     baseline_sample,
@@ -45,6 +50,8 @@ class FrameObservation:
     record: DetectionRecord
     measured: dict[str, Any]
     latest: dict[str, Any]
+    spatial_mask_56: np.ndarray | None = None
+    heatmap_png_source: bytes | Callable[[], bytes | None] | None = None
 
 
 def prepare_baseline(
@@ -183,6 +190,46 @@ def measure_observation(
 
     record = monitor.detection(frame) if detection_record is None else detection_record
     measured = measure_frame(monitor.detector, frame, record)
+
+    src_kind = str(monitor.inspection_source.get("kind") or "reference_residual_demo")
+    src_prov = str(monitor.inspection_source.get("provenance") or "synthetic_fixture")
+    spatial_mask_56: np.ndarray | None = None
+    heatmap_png_source: bytes | Callable[[], bytes | None] | None = None
+    if record.status != "ok":
+        spatial_evidence = unavailable_spatial_evidence(
+            f"detection_{record.status}",
+            source_kind=src_kind,
+            provenance=src_prov,
+        )
+    elif monitor.vision is not None and hasattr(monitor.vision, "consume_spatial"):
+        worker_spatial = monitor.vision.consume_spatial()
+        if isinstance(worker_spatial, dict) and isinstance(worker_spatial.get("spatial_evidence"), dict):
+            spatial_evidence = deepcopy(worker_spatial["spatial_evidence"])
+            spatial_mask_56 = worker_spatial.get("mask_56")
+            heatmap_png_source = worker_spatial.get("heatmap_png")
+        else:
+            spatial_evidence = unavailable_spatial_evidence(
+                "visual_worker_spatial_unavailable",
+                source_kind="local_visual",
+                provenance=src_prov,
+            )
+    elif src_kind == "reference_residual_demo":
+        registration = (
+            measured.get("rule_report", {})
+            .get("metrics", {})
+            .get("image_drift", {})
+            .get("registration")
+        )
+        spatial_evidence, spatial_mask_56, heatmap_png_source = extract_residual_proxy_spatial(
+            frame, monitor.baseline_frame, registration
+        )
+    else:
+        spatial_evidence = unavailable_spatial_evidence(
+            "no_spatial_map_from_external_source",
+            source_kind=src_kind,
+            provenance=src_prov,
+        )
+
     latest = {
         "frame": monitor.frame_count + 1,
         "created": time.time(),
@@ -193,13 +240,21 @@ def measure_observation(
         "intensity": None if sample and injected else intensity if injected else 0,
         "baseline_generation": monitor.baseline_generation,
         **measured,
+        "spatial_evidence": spatial_evidence,
         "inspection_source": monitor.inspection_source,
         "vision_ms": round((time.perf_counter() - start) * 1000, 2),
     }
     if sample is not None:
         # Metadata and labels are retained separately from the model snapshot.
         latest["sample"] = sample
-    return FrameObservation(frame=frame, record=record, measured=measured, latest=latest)
+    return FrameObservation(
+        frame=frame,
+        record=record,
+        measured=measured,
+        latest=latest,
+        spatial_mask_56=spatial_mask_56,
+        heatmap_png_source=heatmap_png_source,
+    )
 
 
 def build_model_snapshot(monitor: "Monitor") -> dict[str, Any]:
@@ -248,4 +303,9 @@ def build_model_snapshot(monitor: "Monitor") -> dict[str, Any]:
         if monitor.inspection_source["kind"] in ("external_results", "local_visual")
         else "Reference-residual demo detector; no product defect ground truth or environmental sensors."
     )
+    forecast_provider = getattr(monitor, "forecast_snapshot_provider", None)
+    if callable(forecast_provider):
+        fc_data = forecast_provider()
+        if isinstance(fc_data, dict):
+            safe["forecasting"] = fc_data
     return json.loads(json.dumps(safe, allow_nan=False))

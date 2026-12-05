@@ -23,6 +23,11 @@ from wave5_contracts import (
     WAVE5_LAB_ADDITIVE_ROUTES,
     WAVE5_PROFILE_ROUTES,
 )
+from wave6_contracts import (
+    WAVE6_ADDITIVE_ROUTES,
+    WAVE6_LAB_ADDITIVE_ROUTES,
+    WAVE6_PROFILE_ROUTES,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -69,17 +74,19 @@ def test_same_port_routes_and_lab_have_no_live_mutations(tmp_path):
     app = create_app(tmp_path/'production.db', False)
     root = {(m, p) for m, p in routes(app) if not p.startswith('/api/lab/')}
     lab = {(m, p) for m, p in routes(app) if p.startswith('/api/lab/')}
-    expected_lab_paths = LAB_PATHS | {p for _, p in WAVE5_LAB_ADDITIVE_ROUTES}
-    assert len(root) == 82 + len(WAVE5_ADDITIVE_ROUTES)
-    assert len(lab) == 33 + len(WAVE5_LAB_ADDITIVE_ROUTES)
+    all_additive = (*WAVE5_ADDITIVE_ROUTES, *WAVE6_ADDITIVE_ROUTES)
+    all_lab_additive = (*WAVE5_LAB_ADDITIVE_ROUTES, *WAVE6_LAB_ADDITIVE_ROUTES)
+    expected_lab_paths = LAB_PATHS | {p for _, p in all_lab_additive}
+    assert len(root) == 82 + len(all_additive)
+    assert len(lab) == 33 + len(all_lab_additive)
     assert {p for _, p in lab} == expected_lab_paths
-    assert root & set(WAVE5_ADDITIVE_ROUTES) == WAVE5_PROFILE_ROUTES['workstation']
+    assert root & set(all_additive) == (WAVE5_PROFILE_ROUTES['workstation'] | WAVE6_PROFILE_ROUTES['workstation'])
     edge_app = create_app(tmp_path/'edge.db', False, profile='edge')
     edge_root = {(m, p) for m, p in routes(edge_app) if not p.startswith('/api/lab/')}
-    assert edge_root & set(WAVE5_ADDITIVE_ROUTES) == WAVE5_PROFILE_ROUTES['edge']
+    assert edge_root & set(all_additive) == (WAVE5_PROFILE_ROUTES['edge'] | WAVE6_PROFILE_ROUTES['edge'])
     lab_only_app = create_app(tmp_path/'standalone-lab'/'lab.db', False, profile='lab')
     lab_only_root = {(m, p) for m, p in routes(lab_only_app) if not p.startswith('/api/lab/')}
-    assert lab_only_root & set(WAVE5_ADDITIVE_ROUTES) == WAVE5_PROFILE_ROUTES['lab']
+    assert lab_only_root & set(all_additive) == (WAVE5_PROFILE_ROUTES['lab'] | WAVE6_PROFILE_ROUTES['lab'])
     assert set(app.openapi()['paths']) == {p for _, p in routes(app)}
     with TestClient(app) as client:
         for path in ('source', 'scenario', 'baseline', 'acquisition/preview', 'acquisition/batches',

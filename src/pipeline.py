@@ -16,6 +16,7 @@ from src.config import load_settings
 from src.frame_evidence import commit_baseline, commit_observation, incident_payload, persist_incident
 from src.frame_processing import build_model_snapshot, measure_observation, prepare_baseline
 from src.inspection.camera import Camera, CameraConfig, DummyCamera, VideoFileCamera
+from src.inspection.spatial_evidence import SpatialIoUTracker
 from src.llm import SparkXClient
 from src.monitoring import DetectionRecord
 from src.monitoring.alert_tracker import AlertTracker
@@ -100,6 +101,9 @@ class Monitor:
         self.inspection_source = {"kind": "reference_residual_demo", "provenance": "synthetic_fixture"}
         self.vision = None
         self.live_stream_reference_resolver = None
+        self.spatial_tracker = SpatialIoUTracker()
+        self.last_heatmap_png: Any = None
+        self.forecast_snapshot_provider: Any = None
 
     def open_source(
         self,
@@ -170,6 +174,10 @@ class Monitor:
         self.history.clear()
         self.reference_gray = None
         self.detector = detector_for(self.settings)
+        self.spatial_tracker.reset()
+        self.last_heatmap_png = None
+        if self.vision is not None and hasattr(self.vision, "consume_spatial"):
+            self.vision.consume_spatial()
 
     def read(self) -> np.ndarray:
         if not self.camera:

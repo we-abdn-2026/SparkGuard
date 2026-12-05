@@ -264,6 +264,9 @@ def commit_replay(station: "Workstation", token: TransitionToken, prepared: Prep
         prepared.candidate.context_epoch = max(
             prepared.candidate.context_epoch, old_monitor.context_epoch + 1
         )
+        prepared.candidate.forecast_snapshot_provider = getattr(
+            station, "_safe_forecast_for_snapshot", None
+        )
         station.monitor = prepared.candidate
         station.scenario = "none"
         station.replay = prepared.replay

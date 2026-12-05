@@ -1,5 +1,6 @@
 """Asynchronous LLM review execution, lifecycle polling and operator assessments."""
 
+from collections import OrderedDict
 from copy import deepcopy
 import hashlib
 import json
@@ -9,6 +10,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable
 import uuid
 
+from src.fault_cases import retrieve_similar_fault_cases
 from src.human_facts import (
     DispositionAction,
     DriftVerdict,
@@ -16,12 +18,27 @@ from src.human_facts import (
     RecoveryObservation,
     build_assessment_payload,
 )
-from src.llm import ResponseParser
-from src.llm.evidence_guard import evidence_warnings
-from src.llm.prompt_builder import build_review_prompt
+from src.llm import review_v2
+from src.llm.recipes import get_production_review_recipe
 
 if TYPE_CHECKING:
     from src.pipeline import Monitor
+
+
+_CBR_CACHE_LOCK = threading.Lock()
+_CBR_CONTEXT_CACHE: OrderedDict[int, list[dict[str, Any]]] = OrderedDict()
+
+
+def _stash_similar_cases(snapshot: dict[str, Any], similar_cases: list[dict[str, Any]]) -> None:
+    with _CBR_CACHE_LOCK:
+        _CBR_CONTEXT_CACHE[id(snapshot)] = deepcopy(similar_cases)
+        while len(_CBR_CONTEXT_CACHE) > 32:
+            _CBR_CONTEXT_CACHE.popitem(last=False)
+
+
+def _pop_similar_cases(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    with _CBR_CACHE_LOCK:
+        return _CBR_CONTEXT_CACHE.pop(id(snapshot), [])
 
 
 def execute_review_snapshot(
@@ -37,7 +54,10 @@ def execute_review_snapshot(
     lock: threading.Lock,
     failure_cls: type[RuntimeError],
 ) -> dict[str, Any]:
-    prompt = build_review_prompt(snapshot, context)
+    similar_cases = _pop_similar_cases(snapshot)
+    recipe = get_production_review_recipe()
+    recipe_identity = recipe.identity()
+    prompt = review_v2.build_review_prompt(snapshot, context, similar_cases=similar_cases)
     with lock:
         client = client_cls(model, base_url=endpoint, policy=policy)
         prompt_digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
@@ -47,8 +67,9 @@ def execute_review_snapshot(
                 max_tokens=2048 if thinking else 1024,
                 temperature=0.2,
                 thinking=thinking,
+                response_schema=recipe.analysis_schema(),
             )
-            result = ResponseParser.parse_drift_analysis(raw)
+            result = recipe.parse_analysis(raw)
         except (ValueError, RuntimeError) as exc:
             raise failure_cls(
                 str(exc),
@@ -62,6 +83,8 @@ def execute_review_snapshot(
                     "policy": deepcopy(client.policy),
                     "prompt": prompt,
                     "prompt_sha256": prompt_digest,
+                    "review_recipe": recipe_identity,
+                    "similar_cases": similar_cases,
                     "created": time.time(),
                 },
             ) from exc
@@ -75,9 +98,13 @@ def execute_review_snapshot(
             "policy": deepcopy(client.policy),
             "created": time.time(),
             "provenance": "local_official_model",
-            "evidence_warnings": evidence_warnings(snapshot, result),
+            "evidence_warnings": review_v2.evidence_warnings(
+                snapshot, result, similar_cases=similar_cases
+            ),
             "prompt": prompt,
             "prompt_sha256": prompt_digest,
+            "review_recipe": recipe_identity,
+            "similar_cases": similar_cases,
             "review_id": uuid.uuid4().hex,
         }
 
@@ -99,13 +126,23 @@ def submit_review(
     monitor.poll_review()
     if monitor.pending is not None:
         raise RuntimeError("A review is already pending")
+    incident_payload: dict[str, Any] | None = None
     if incident_id is None:
         snapshot = monitor.snapshot()
     else:
         incident = monitor.store.event(monitor.session, incident_id)
         if incident["kind"] != "incident":
             raise ValueError("Model review must reference an incident")
-        snapshot = incident["payload"]["snapshot"]
+        incident_payload = incident["payload"]
+        snapshot = incident_payload["snapshot"]
+    similar_cases = retrieve_similar_fault_cases(
+        monitor.store,
+        snapshot,
+        session=monitor.session,
+        incident_id=incident_id,
+        incident_payload=incident_payload,
+    )
+    _stash_similar_cases(snapshot, similar_cases)
     monitor.review = None
     monitor.review_error = ""
     monitor.review_failure = None
@@ -185,12 +222,28 @@ def record_incident_assessment(
         disposition_action=disposition_action,
         recovery_observation=recovery_observation,
     )
-    return monitor.store.append(
-        session,
-        "incident_assessment",
-        time.time(),
-        payload,
-    )
+    now = time.time()
+    with monitor.store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            assessment_id = monitor.store.append(
+                session,
+                "incident_assessment",
+                now,
+                payload,
+                connection=db,
+            )
+            # Durably mark any previously published fault_cases on this incident inactive
+            # so session archiving (`archive_sessions`) can never resurrect a retracted case.
+            db.execute(
+                "UPDATE fault_cases SET active = 0 WHERE session = ? AND incident_id = ? AND assessment_id != ?",
+                (session, incident_id, assessment_id),
+            )
+            db.commit()
+            return assessment_id
+        except BaseException:
+            db.rollback()
+            raise
 
 
 def record_human_review(monitor: "Monitor", outcome: str, note: str) -> None:

@@ -43,6 +43,14 @@ def incident_payload(
         "previous": encode_png_bytes(monitor.previous_frame),
         "baseline": encode_png_bytes(monitor.baseline_frame),
     }
+    heatmap_source = getattr(monitor, "last_heatmap_png", None)
+    heatmap_bytes = (
+        heatmap_source()
+        if callable(heatmap_source)
+        else heatmap_source
+        if isinstance(heatmap_source, (bytes, bytearray))
+        else None
+    )
     if externalize:
         images: dict[str, Any] = {}
         with monitor.store.attachments.lifecycle.shared():
@@ -53,11 +61,17 @@ def incident_payload(
                     if raw is not None
                     else None
                 )
+            if heatmap_bytes is not None:
+                images["heatmap"] = monitor.store.attachments.put_png_bytes(
+                    bytes(heatmap_bytes)
+                ).to_payload()
     else:
         images = {
             slot: base64.b64encode(raw).decode("ascii") if raw is not None else None
             for slot, raw in encoded_frames.items()
         }
+        if heatmap_bytes is not None:
+            images["heatmap"] = base64.b64encode(bytes(heatmap_bytes)).decode("ascii")
     payload = {
         "trigger": trigger,
         "frame": monitor.latest["frame"],
@@ -69,6 +83,7 @@ def incident_payload(
         "snapshot": monitor.snapshot(),
         "rule_report": monitor.latest["rule_report"],
         "detection": monitor.latest["detection"],
+        "spatial_evidence": deepcopy(monitor.latest.get("spatial_evidence")),
         "inspection_source": monitor.inspection_source,
         "detection_availability": monitor.latest["detection_availability"],
         "images": images,
@@ -154,6 +169,7 @@ def commit_observation(monitor: "Monitor", observation: "FrameObservation") -> d
     """Commit incident lifecycle transition and frame observation in one SQLite transaction."""
     previous = (monitor.frame_count, monitor.previous_frame, monitor.last_frame, monitor.latest)
     previous_alerts = deepcopy(monitor.alerts)
+    previous_heatmap = monitor.last_heatmap_png
     record = observation.record
     measured = observation.measured
 
@@ -161,6 +177,24 @@ def commit_observation(monitor: "Monitor", observation: "FrameObservation") -> d
     monitor.previous_frame = monitor.last_frame
     monitor.last_frame = observation.frame
     monitor.latest = observation.latest
+    monitor.last_heatmap_png = observation.heatmap_png_source
+
+    spatial_ev = monitor.latest.get("spatial_evidence")
+    primary_centroid: tuple[float, float] | None = None
+    if isinstance(spatial_ev, dict):
+        top_clusters = spatial_ev.get("top_clusters") or []
+        if top_clusters and isinstance(top_clusters[0].get("centroid_norm"), list):
+            c_raw = top_clusters[0]["centroid_norm"]
+            if len(c_raw) == 2:
+                primary_centroid = (float(c_raw[0]), float(c_raw[1]))
+        cross_frame = monitor.spatial_tracker.observe(
+            observation.spatial_mask_56,
+            valid=(record.status == "ok" and spatial_ev.get("status") == "ok"),
+            primary_centroid_norm=primary_centroid,
+        )
+        spatial_ev["cross_frame"] = cross_frame
+    else:
+        monitor.spatial_tracker.reset_streak()
 
     transition = monitor.alerts.observe(
         monitor.frame_count,
@@ -211,6 +245,7 @@ def commit_observation(monitor: "Monitor", observation: "FrameObservation") -> d
                         "snapshot": monitor.snapshot(),
                         "rule_report": monitor.latest["rule_report"],
                         "detection": monitor.latest["detection"],
+                        "spatial_evidence": deepcopy(monitor.latest.get("spatial_evidence")),
                     },
                     connection=db,
                 )
@@ -224,9 +259,11 @@ def commit_observation(monitor: "Monitor", observation: "FrameObservation") -> d
     except (RuntimeError, ValueError, cv2.error, sqlite3.Error, OSError) as exc:
         monitor.frame_count, monitor.previous_frame, monitor.last_frame, monitor.latest = previous
         monitor.alerts = previous_alerts
+        monitor.last_heatmap_png = previous_heatmap
         monitor.alerts.interrupt()
         # A failed observation breaks continuity; do not reuse its window as complete evidence.
         monitor.detector.consistency_tracker.records.clear()
+        monitor.spatial_tracker.reset()
         raise RuntimeError(f"测量证据保存失败，监测已暂停：{exc}") from exc
 
     monitor.history.append(monitor.latest)

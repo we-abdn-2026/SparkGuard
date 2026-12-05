@@ -15,8 +15,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { Baseline, Frame, Quality } from "./types";
-import { metricDetails, metrics, stamp } from "./types";
+import type { Baseline, Frame, Quality, SpatialCluster } from "./types";
+import { gridCellLabels, metricDetails, metrics, stamp } from "./types";
 
 export function Badge({
   children,
@@ -81,12 +81,16 @@ export function Panel({
 }
 export function ImageView({
   src: inputSource,
+  overlaySrc: inputOverlay,
+  clusters,
   label,
   meta,
   compact = false,
   transform,
 }: {
   src?: string | null;
+  overlaySrc?: string | null;
+  clusters?: SpatialCluster[];
   label: string;
   meta?: string;
   compact?: boolean;
@@ -95,6 +99,7 @@ export function ImageView({
   const { apiUrl } = useApi();
 
   const src = inputSource ? apiUrl(inputSource) : inputSource;
+  const overlaySrc = inputOverlay ? apiUrl(inputOverlay) : inputOverlay;
   const [open, setOpen] = useState(false);
   const [failedSource, setFailedSource] = useState<string | null>(null);
   const [dimensions, setDimensions] = useState<{
@@ -120,6 +125,12 @@ export function ImageView({
     setOpen(false);
     trigger.current?.focus();
   };
+  const transformStyle = transform
+    ? {
+        transform: `scale(${transform.zoom})`,
+        transformOrigin: `${transform.x}% ${transform.y}%`,
+      }
+    : undefined;
   return (
     <>
       <div className={`image-view ${compact ? "compact" : ""}`}>
@@ -143,15 +154,60 @@ export function ImageView({
                   height: e.currentTarget.naturalHeight,
                 })
               }
-              style={
-                transform
-                  ? {
-                      transform: `scale(${transform.zoom})`,
-                      transformOrigin: `${transform.x}% ${transform.y}%`,
-                    }
-                  : undefined
-              }
+              style={transformStyle}
             />
+            {overlaySrc && (
+              <div
+                className="image-overlay-heatmap"
+                aria-hidden="true"
+                style={{
+                  ...transformStyle,
+                  backgroundImage: `url("${overlaySrc}")`,
+                }}
+              />
+            )}
+            {clusters && clusters.length > 0 && (
+              <div
+                className="image-cluster-layer"
+                aria-hidden="true"
+                style={transformStyle}
+              >
+                {clusters.map((cluster) => {
+                  const [bx, by, bw, bh] = cluster.bbox_norm;
+                  const leftPct = Math.max(0, Math.min(98, bx * 100));
+                  const topPct = Math.max(0, Math.min(98, by * 100));
+                  const widthPct = Math.max(
+                    2.5,
+                    Math.min(100 - leftPct, bw * 100),
+                  );
+                  const heightPct = Math.max(
+                    2.5,
+                    Math.min(100 - topPct, bh * 100),
+                  );
+                  const pinRight = leftPct > 68;
+                  const pinInsideTop = topPct < 8;
+                  return (
+                    <div
+                      key={cluster.rank}
+                      className="image-cluster-box"
+                      style={{
+                        left: `${leftPct}%`,
+                        top: `${topPct}%`,
+                        width: `${widthPct}%`,
+                        height: `${heightPct}%`,
+                      }}
+                    >
+                      <span
+                        className={`${pinRight ? "pin-right" : ""} ${pinInsideTop ? "pin-inside" : ""}`.trim()}
+                      >
+                        #{cluster.rank}{" "}
+                        {gridCellLabels[cluster.grid_cell] ?? cluster.grid_cell}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {dimensions && (
               <span className="image-dimensions">
                 {dimensions.width} × {dimensions.height}
@@ -175,7 +231,22 @@ export function ImageView({
               const canvas = document.createElement("canvas");
               canvas.width = loaded.naturalWidth;
               canvas.height = loaded.naturalHeight;
-              canvas.getContext("2d")?.drawImage(loaded, 0, 0);
+              const ctx = canvas.getContext("2d");
+              ctx?.drawImage(loaded, 0, 0);
+              if (overlaySrc) {
+                const ov = new Image();
+                ov.onload = () => {
+                  ctx?.drawImage(ov, 0, 0, canvas.width, canvas.height);
+                  setModalSource(canvas.toDataURL("image/png"));
+                  setOpen(true);
+                };
+                ov.onerror = () => {
+                  setModalSource(canvas.toDataURL("image/png"));
+                  setOpen(true);
+                };
+                ov.src = overlaySrc;
+                return;
+              }
               setModalSource(canvas.toDataURL("image/png"));
               setOpen(true);
             }}
