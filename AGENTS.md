@@ -13,7 +13,7 @@
 
 ## 任务入口
 
-- 产品与运行说明：`README.md`、`SUMMARY.md`。
+- 产品与运行说明：`README.md`。
 - Git 跟踪范围、基线缺失项与验证边界：`docs/repository.md`。
 - 模拟产线控制：`src/line_control.py`、`frontend/src/LineControlPanel.tsx`、`docs/line-control.md`；默认关闭，连续有效帧触发，停线锁定、人工复位；命令先留证再执行，未知反馈不称成功，重启不重发或重新启用。只注册模拟适配器，实际设备须另有协议与反馈契约。模拟故障独立线程等待、不持采集锁，关闭保存未知；命令历史按索引游标分页，人工确认不改写原反馈或发送新命令。
 - 远程账号与审计：`src/remote_identity.py`、`src/remote_access.py`、`frontend/src/RemoteAdminPanel.tsx`；个人角色由后端逐请求授权，账号变更撤销会话，服务密钥与浏览器账号隔离；先写审计再执行，不保存请求正文，HTTP 接受不冒充异步终态，未知结果不自动重发。
@@ -44,7 +44,6 @@
 - 空间语义、有界取证与工位故障记忆（CBR）：`src/inspection/spatial_evidence.py`、`src/fault_cases.py`、`src/llm/review_v2.py`、`src/llm/rca_tools.py`、`src/api/routers/fault_cases.py`、`src/api/routers/rca_tools.py`；空间证据与外置 `heatmap` PNG 旁路保分提取（不改动原检测分数／阈值与 `src/monitoring/*.py` 测量身份，跨帧 `spatial_iou` 仅作候选观测线索并在换上下文或失败帧重置）；生产复核使用 `spark-spatial-cbr-v2` 联合空间／时序预测／CBR 消歧且不改动 v1 冻结提示词；本地 Agentic RCA 仅执行白名单只读取证且未接入外部多模态时显式返回 `unavailable`；仅经确认变化、有效处置与已恢复核验的事件可入 `fault_cases`，检索严格隔离真实采集与合成样本。
 - 班次交接简报与合规审计包：`src/shift_briefing.py`、`src/compliance_audit.py`、`src/api/routers/shift_briefing.py`、`src/api/routers/compliance_audit.py`；按基线代次、漂移类型与来源域聚类班次异常周期（不跨基线重建或工况切换合并），保留事件 ID 与 `briefing_sha256`；合规审计 ZIP 无损校验冻结图像、事件账本、人工签名、模型与记忆库派生谱系及模拟停线链，生成端与 `verify_compliance_audit_package()` 双重核验 SHA-256 清单。
 - 复核效果：`src/review_study.py`、`scripts/compare_review_methods.py`、`scripts/run_review_experiment.py`、`frontend/src/ReviewStudyPanel.tsx`、`docs/review-evaluation.md`；生产提示词白名单复用、数值核对不代替模型回答，历史配方按封存版本验证；独立 Qwen 研究模型固定身份并使用独立服务，不进入日常模型候选；留出实验声明已观察根且单次消费，人工未评不得补成安全，软件类别对照不称现场验收。
-- 提交打包：`scripts/build_submission.py`、`scripts/verify_package.py`、`tests/test_submission.py`。
 
 ## 验证
 
@@ -52,6 +51,5 @@
 - 模型、浏览器与摄像头验证按 `docs/verification.md` 和 `docs/deployment.md` 执行，并说明实际硬件与范围。
 - React 构建产物由 FastAPI 同源托管，每个边缘单 worker；默认本机入口仅 loopback，远程入口必须显式认证并核对工位身份。标签页共享工作站，切页和关闭浏览器不会暂停采集。默认合成演示不依赖模型；历史测试记录不能算作当前验证。
 - 前端改动须逐页／逐分区查看实际桌面与窄屏截图，检查文字与操作区内边距、换行、对齐及状态；功能通过和无横向溢出不能替代视觉检查。隔离回归入口 `scripts/test_workstation_ui.py`，截图与布局检查 `scripts/test_delivery_ui.py`。
-- PPT 专用截图：`scripts/capture_presentation_ui.py`、`docs/presentation.md`、`artifacts/presentation-ui/`；仅跟踪 8 张精选图和来源清单，逐张审阅桌面与窄屏临时检查图。合成输入与可选真实文本复核分别标识；不改写 PPT，不接摄像头或真实 PLC，不启停已有模型服务。
-- 生成脚本会覆盖证据、PPT ；运行前检查目标，提交前审阅这些差异。
+- 生成脚本会覆盖证据输出；运行前检查目标，提交前审阅这些差异。
 - 实际参考外部代码时记录仓库、固定版本、文件、使用方式及许可，不以项目名称推定实现或授权。

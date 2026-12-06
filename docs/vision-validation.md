@@ -108,7 +108,7 @@ python scripts/test_visual_live_ui.py --url http://127.0.0.1:8503 --model /path/
 新 `registry.visual_worker` 是可用于 spawn 的统一入口，消息顺序、逐帧错误、启动失败和关闭契约与旧 worker 相同。`scripts/check_visual_deployment.py` 显式使用新 worker 检查直接推理／独立进程等价性。**生产 `runtime.py`、`service.py`、`pipeline.py` 和旧 `deployment_assets.py` 在 Slice 4 保持原字节、原默认执行路径**，该历史边界已由 Slice 5 显式演进：测量身份解耦后，生产 `VisionRuntime` 默认使用 `registry.visual_worker`，六个封存方法实现文件及原摘要仍不变（见[测量身份版本](evaluation.md#测量身份版本wave-1--slice-5)）；固定成像条件研究和旧配方导出仍显式使用各自固定实现。注册新方法不表示已接入生产运行时或通过效果验收。
 
 ```sh
-.venv/bin/python -m pytest tests/test_visual_registry.py tests/test_compatibility_baseline.py tests/test_submission.py -q
+.venv/bin/python -m pytest tests/test_visual_registry.py tests/test_compatibility_baseline.py -q
 ```
 
 专项测试使用受控像素／小统计及特征替身，核对新旧入口与 worker 消息、旧目录／回收区、篡改及依赖拒绝、未来方法注册隔离。源码 ZIP 在临时目录验证新增文件的收集与原字节，不覆盖历史 PPT 或源码包。

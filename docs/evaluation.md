@@ -87,7 +87,7 @@ GET /api/evaluation/compare?left={sessionA}&right={sessionB}
 单会话报告包括来源、配置指纹、测量结果摘要、全部计划样本、分组统计及重复检查；对比报告包含两侧报告和共同样本差异。内容摘要排除自身 `report_sha256` 字段。v1 报告使用冻结的历史评估实现与原 `evaluation_source_sha256`；v2 报告另列测量身份与身份校验错误，以当前版本分派／统计实现的 `evaluation_source_sha256` 标识评估代码。原始回放、数据集和结果包应一并保留以便追溯。
 
 ```sh
-python -m pytest tests/test_evaluation.py tests/test_measurement_identity.py tests/test_compatibility_baseline.py tests/test_submission.py -q
+python -m pytest tests/test_evaluation.py tests/test_measurement_identity.py tests/test_compatibility_baseline.py -q
 python scripts/test_evaluation_ui.py --url http://127.0.0.1:8501 --channel chrome
 ```
 

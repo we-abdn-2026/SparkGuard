@@ -1,5 +1,6 @@
 {
   "name": "spark-guard-workbench",
+  "description": "Edge-first industrial vision observability, spatial-semantic LLM root-cause review, and fleet operations workbench.",
   "private": true,
   "version": "0.3.0",
   "license": "Apache-2.0",
