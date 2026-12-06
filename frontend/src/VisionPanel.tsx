@@ -1,11 +1,18 @@
 import { RotateCcw, ScanEye, ShieldCheck } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useAccess } from "./AccessContext";
 import { useApi } from "./ApiScope";
 import { Badge, Panel } from "./components";
 import type { Act } from "./MonitorPage";
 import { PathInput } from "./PathInput";
+import { InlineSkeleton } from "./Skeleton";
 import type { Bundle, Incident, State } from "./types";
+
+const GeometricRoiEditor = lazy(() =>
+  import("./GeometricRoiEditor").then((m) => ({
+    default: m.GeometricRoiEditor,
+  })),
+);
 
 interface AdaptationInfo {
   parent_model_id: string;
@@ -924,6 +931,17 @@ export function VisionPanel({ state: s, act }: { state: State; act: Act }) {
           {error || catalog.error || s.vision_management_error || runtime.error}
         </p>
       )}
+      <details className="roi-editor-drawer">
+        <summary>v4 几何 ROI 裁剪绘制工具（矩形 / 多边形）</summary>
+        <Suspense
+          fallback={<InlineSkeleton rows={4} label="正在加载 ROI 绘制画布…" />}
+        >
+          <GeometricRoiEditor
+            frameCount={s.frame_count}
+            hasBaseline={Boolean(s.baseline)}
+          />
+        </Suspense>
+      </details>
       {catalog.selections.length > 0 && (
         <details>
           <summary>最近保存的视觉配置</summary>

@@ -254,6 +254,7 @@ def main():
                 expect(page.get_by_role('link',name='返回集中总览',exact=True)).to_have_attribute('href','/#stations')
                 page.goto(url+'/stations/a/#monitor')
                 expect(page.get_by_role('heading',name='监测工作台',exact=True)).to_be_visible()
+                page.get_by_role('tab',name='模拟产线控制',exact=True).click()
                 line = page.locator('section').filter(has=page.get_by_role('heading',name='模拟产线控制',exact=True))
                 line.locator('summary').filter(has_text='自动停线规则').click()
                 line.get_by_label('启用模拟自动停线',exact=True).check()
@@ -263,7 +264,9 @@ def main():
                 assert page.request.post(url+'/stations/a/api/scenario',data={'scenario':'focus_change','intensity':.8}).ok
                 for index in range(3):
                     page.get_by_role('button',name='采样一帧',exact=True).click()
+                    page.get_by_role('tab',name='实时观测与趋势',exact=True).click()
                     expect(page.get_by_test_id('frame-count')).to_have_text(str(before['frame_count']+index+2))
+                    page.get_by_role('tab',name='模拟产线控制',exact=True).click()
                 expect(line.get_by_text('模拟已停线',exact=True)).to_be_visible()
                 assert page.request.get(url+'/stations/b/api/state').json()['line_control']['state']=='running'
                 for width,label in ((1440,'desktop'),(390,'mobile')):
@@ -396,7 +399,9 @@ def main():
                 expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_disabled()
                 page.get_by_label('趋势显示窗口',exact=True).select_option('30')
                 expect(page.get_by_role('button',name='开始监测',exact=True)).to_be_disabled()
+                page.get_by_role('tab',name='模拟产线控制',exact=True).click()
                 expect(page.get_by_role('button',name='测试模拟停线',exact=True)).to_be_disabled()
+                page.get_by_role('tab',name='实时观测与趋势',exact=True).click()
                 page.get_by_role('button',name='放大当前画面',exact=True).click()
                 expect(page.get_by_role('dialog')).to_be_visible()
                 page.keyboard.press('Escape')
@@ -443,7 +448,9 @@ def main():
                 assert page.request.get(url+'/stations/b/api/local/paths').status==403
                 page.goto(url+'/stations/b/#monitor')
                 expect(page.get_by_role('button',name='采样一帧',exact=True)).to_be_enabled()
+                page.get_by_role('tab',name='模拟产线控制',exact=True).click()
                 expect(page.get_by_role('button',name='测试模拟停线',exact=True)).to_be_enabled()
+                page.get_by_role('tab',name='实时观测与趋势',exact=True).click()
                 page.goto(url+'/stations/b/#settings/guide')
                 page.get_by_role('button',name='前往准备数据与取景',exact=True).click()
                 expect(page.get_by_role('button',name='采集预览帧',exact=True)).to_be_enabled()

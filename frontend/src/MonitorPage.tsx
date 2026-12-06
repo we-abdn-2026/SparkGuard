@@ -30,6 +30,7 @@ import { driftLabels, metricDetails, metrics, scenarios, stamp } from "./types";
 
 import { AlertEvidence } from "./AlertEvidence";
 import { ImageCompare } from "./ImageCompare";
+import { SectionTabs } from "./SectionTabs";
 import { useSessionValue } from "./useSessionValue";
 
 import { useAccess } from "./AccessContext";
@@ -59,6 +60,10 @@ export function MonitorPage({
   const [view, setView] = useSessionValue("monitor:view", "compare");
   const [trendMode, setTrendMode] = useSessionValue("monitor:trend", "frames");
   const [windowSize, setWindowSize] = useSessionValue("monitor:window", "100");
+  const [monitorTab, setMonitorTab] = useSessionValue<"live" | "control">(
+    "monitor:tab",
+    "live",
+  );
   const contextEpoch = s.context?.context_epoch ?? 0;
   const scope = `${s.session}:${s.baseline_generation}:${contextEpoch}`;
   const [forecastState, setForecastState] = useState<{
@@ -217,6 +222,7 @@ export function MonitorPage({
   }, [evidenceKey, evidenceRetry]);
   const latest = s.latest;
   const observing = selectedFrame !== null;
+  const activeMonitorTab = observing || !s.line_control ? "live" : monitorTab;
   const displayed = observing ? selected : latest;
   const report = displayed?.rule_report;
   const quality = report?.metrics.image_quality;
@@ -351,522 +357,574 @@ export function MonitorPage({
               : "无软件扰动"}
         </span>
       </div>
-      <div
-        className={`monitor-focus ${observing ? "is-history" : ""}`}
-        aria-label="当前查看范围"
-      >
-        <div>
-          <span
-            className={`status-dot ${observing ? "" : s.running ? "live" : ""}`}
-          />
-          <strong>
-            {observing ? `历史测量 · 帧 ${selectedFrame}` : "当前采样"}
-          </strong>
-          <span>{displayed ? stamp(displayed.created) : "等待采样"}</span>
-        </div>
-        {observing ? (
-          <button onClick={() => selectFrame(null)}>返回当前采样</button>
-        ) : null}
-      </div>
-      {regimeList &&
-        regimeList.items.some((i) => i.latest_version) &&
-        !s.replay && (
-          <div className="regime-strip">
+      {s.line_control &&
+        s.line_control.state !== "running" &&
+        activeMonitorTab !== "control" && (
+          <div className="notice warn monitor-line-alert" role="status">
             <span>
-              当前工况：
+              模拟产线当前状态：
               <strong>
-                {s.context?.active_regime
-                  ? `${s.context.active_regime.recipe_code} · ${s.context.active_regime.name}（${s.context.active_regime.version_id.slice(0, 8)}）`
-                  : "未激活固定工况"}
+                {s.line_control.state === "stopped"
+                  ? "模拟已停线（锁定待人工复位）"
+                  : s.line_control.state === "pending"
+                    ? "控制命令待反馈"
+                    : "执行结果待人工确认"}
               </strong>
             </span>
-            <div className="regime-strip-controls">
-              <select
-                aria-label="候选工况版本"
-                disabled={!can("regimes", "activate_regime") || s.running}
-                value={candidateKey}
-                onChange={(e) => setCandidateKey(e.target.value)}
-              >
-                {regimeList.items
-                  .filter((item) => item.latest_version)
-                  .map((item) => {
-                    const ver = item.latest_version!;
-                    return (
-                      <option
-                        key={ver.version_id}
-                        value={`${item.regime_id}:${ver.version_id}`}
-                        disabled={!ver.activatable}
-                      >
-                        {ver.recipe_code} · {ver.name}（
-                        {ver.version_id.slice(0, 8)}
-                        {ver.activatable ? "" : " · 不可用"}）
-                      </option>
-                    );
-                  })}
-              </select>
-              <input
-                aria-label="工况切换说明"
-                disabled={!can("regimes", "activate_regime") || s.running}
-                maxLength={200}
-                value={switchNote}
-                onChange={(e) => setSwitchNote(e.target.value)}
-                placeholder="换线说明（必填）"
-              />
-              <button
-                type="button"
-                disabled={
-                  !can("regimes", "activate_regime") ||
-                  s.running ||
-                  !candidateKey ||
-                  !switchNote.trim() ||
-                  !s.context
-                }
-                onClick={async () => {
-                  if (!candidateKey || !s.context) return;
-                  const [regId, verId] = candidateKey.split(":");
-                  if (
-                    await act(
-                      `/regimes/${regId}/activate`,
-                      {
-                        version_id: verId,
-                        expected_context: {
-                          session: s.context.session,
-                          baseline_generation: s.context.baseline_generation,
-                          context_epoch: s.context.context_epoch,
-                        },
-                        note: switchNote.trim(),
-                      },
-                      "已切换生产工况，监测保持暂停。",
-                    )
-                  ) {
-                    setSwitchNote("");
-                  }
-                }}
-              >
-                切换工况
-              </button>
-            </div>
+            <button type="button" onClick={() => setMonitorTab("control")}>
+              前往模拟产线控制
+            </button>
           </div>
         )}
-      <div className="metrics-grid">
-        {Object.entries(metrics).map(([key, label]) => (
-          <Metric
-            key={key}
-            title={label}
-            unit={metricDetails[key]?.unit}
-            description={metricDetails[key]?.description}
-            value={quality ? quality[key].toFixed(1) : "—"}
-            change={
-              quality && s.baseline
-                ? (quality[key] - s.baseline.image_quality[key]) /
-                  Math.max(s.baseline.image_quality[key], 1)
-                : undefined
-            }
-            active={metric === key}
-            onClick={() => setMetric(key)}
-          />
-        ))}
-      </div>
-      <div className="monitor-grid">
-        <div className="monitor-main">
-          <Panel
-            title={observing ? `留存图像 · 帧 ${selectedFrame}` : "视觉观测"}
-            action={
-              !observing && (
-                <div className="segmented">
-                  <button
-                    className={view === "compare" ? "active" : ""}
-                    aria-pressed={view === "compare"}
-                    onClick={() => setView("compare")}
-                  >
-                    基线对照
-                  </button>
-                  <button
-                    className={view === "current" ? "active" : ""}
-                    aria-pressed={view === "current"}
-                    onClick={() => setView("current")}
-                  >
-                    当前画面
-                  </button>
-                </div>
-              )
-            }
-          >
-            {observing ? (
-              <>
-                <div className="frame-inspector">
-                  <div className="actions">
-                    {linked.map((event) => (
-                      <button
-                        key={event.id}
-                        aria-pressed={linkedId === event.id}
-                        onClick={() => setEventId(event.id)}
-                      >
-                        事件 #{event.id}
-                        {event.frame === selectedFrame
-                          ? " · 本帧留存"
-                          : ` · 初始帧 ${event.frame}`}
-                      </button>
-                    ))}
-                    {linkLoading && (
-                      <span role="status">正在查询关联事件…</span>
-                    )}
-                    {linkError && (
-                      <span role="alert" className="text-error">
-                        关联查询失败：{linkError}
-                        <button
-                          onClick={() => setLinkRetry((value) => value + 1)}
-                        >
-                          重试关联查询
-                        </button>
-                      </span>
-                    )}
-                    {!linked.length && !linkLoading && !linkError && (
-                      <span className="muted">
-                        此帧未留存图像。历史测量仍可查看。
-                      </span>
-                    )}
-                    {linkedId && (
-                      <button
-                        className="primary"
-                        onClick={() => openReview(linkedId)}
-                      >
-                        进入事件复核 <ArrowRight size={14} />
-                      </button>
-                    )}
-                  </div>
-                  {linkedId &&
-                    !bundle &&
-                    !(evidence.key === evidenceKey && evidence.error) && (
-                      <p role="status">正在读取留存图像…</p>
-                    )}
-                  {evidence.key === evidenceKey && evidence.error && (
-                    <div role="alert" className="notice danger">
-                      读取事件证据失败：{evidence.error}
-                      <button
-                        onClick={() => setEvidenceRetry((value) => value + 1)}
-                      >
-                        重试事件证据
-                      </button>
-                    </div>
-                  )}
-                  {bundle && !frozen && (
-                    <p className="notice">
-                      此帧关联到事件 #{linkedId} 的后续测量；事件图像冻结于帧{" "}
-                      {bundle.event.payload.frame}
-                      ，不能代表当前选中帧。可进入复核查看初始证据。
-                    </p>
-                  )}
-                </div>
-                {frozen && (
-                  <ImageCompare
-                    identity={evidenceKey}
-                    images={[
-                      {
-                        label: "选中帧留存",
-                        meta: `事件 #${linkedId} · 帧 ${selectedFrame}`,
-                        src: frozen.images.current
-                          ? `data:image/png;base64,${frozen.images.current}`
-                          : null,
-                      },
-                      {
-                        label: "留存基线",
-                        meta: `B${frozen.baseline_generation}`,
-                        src: frozen.images.baseline
-                          ? `data:image/png;base64,${frozen.images.baseline}`
-                          : null,
-                      },
-                    ]}
-                  />
-                )}
-              </>
-            ) : view === "compare" ? (
-              <ImageCompare
-                identity={`${s.session}:${s.baseline_generation}`}
-                images={[
-                  {
-                    label: "当前画面",
-                    src: ready ? `/api/images/current?v=${imageVersion}` : null,
-                  },
-                  {
-                    label: "基线参考",
-                    meta: `B${s.baseline_generation}`,
-                    src: ready
-                      ? `/api/images/baseline?v=${s.session}-${s.baseline_generation}`
-                      : null,
-                  },
-                ]}
-              />
-            ) : (
-              <div className="image-grid single">
-                <ImageView
-                  label="当前画面"
-                  meta={
-                    latest
-                      ? latest.sample
-                        ? `${latest.sample.id} · ${latest.sample.batch}`
-                        : `FRAME ${String(latest.frame).padStart(4, "0")}`
-                      : "等待采样"
-                  }
-                  src={ready ? `/api/images/current?v=${imageVersion}` : null}
-                />
-              </div>
-            )}
-            <div className="image-footer">
-              <span>
-                <ScanLine size={13} />
-                原始色彩 <i />
-                {observing
-                  ? `留存事件 #${linkedId ?? "—"}`
-                  : latest
-                    ? stamp(latest.created)
-                    : "—"}
-              </span>
-              <button
-                className="text-button"
-                disabled={
-                  !can("monitoring", "bookmark") || !latest || observing
-                }
-                onClick={() =>
-                  act(
-                    "/capture",
-                    { action: "bookmark" },
-                    "已保存当前帧，可进入事件复核。",
-                  )
-                }
-              >
-                <BookmarkPlus size={14} />
-                标记待复核
-              </button>
-            </div>
-          </Panel>
-          <Panel
-            title={
-              trendMode === "forecast"
-                ? `${metrics[metric]}时序预测`
-                : `${metrics[metric]}趋势`
-            }
-            action={
-              <div className="trend-panel-actions">
-                <div className="segmented">
-                  <button
-                    className={trendMode === "frames" ? "active" : ""}
-                    aria-pressed={trendMode === "frames"}
-                    onClick={() => setTrendMode("frames")}
-                  >
-                    帧序列
-                  </button>
-                  <button
-                    className={trendMode === "forecast" ? "active" : ""}
-                    aria-pressed={trendMode === "forecast"}
-                    onClick={() => setTrendMode("forecast")}
-                  >
-                    时序预测
-                  </button>
-                </div>
-                {trendMode === "frames" && (
-                  <label className="compact-control">
-                    显示窗口
-                    <select
-                      aria-label="趋势显示窗口"
-                      value={windowSize}
-                      onChange={(e) => {
-                        setWindowSize(e.target.value);
-                        selectFrame(null);
-                      }}
-                    >
-                      <option value="30">最近 30 帧</option>
-                      <option value="100">最近 100 帧</option>
-                      <option value="300">最近 300 帧</option>
-                    </select>
-                  </label>
-                )}
-              </div>
-            }
-          >
-            {trendMode === "forecast" ? (
-              <>
-                {forecastError && (
-                  <div className="notice danger" role="alert">
-                    读取预测状态失败：{forecastError}
-                  </div>
-                )}
-                <ForecastChart
-                  seriesData={activeForecastSeries}
-                  bucketSeconds={forecast?.config.bucket_seconds ?? 10}
-                  observingHistoryFrame={selectedFrame}
-                />
-                {!observing && (
-                  <ForecastConfigForm
-                    snapshot={forecast}
-                    canConfigure={can("forecasting", "configure_forecasting")}
-                    running={s.running}
-                    busy={
-                      s.vision_runtime.pending ||
-                      streamPending ||
-                      s.vision_runtime.status === "loading"
-                    }
-                    open={forecastConfigOpen}
-                    onOpenChange={setForecastConfigOpen}
-                    onSave={async (body, message) => {
-                      const ok = await act(
-                        "/forecasting/configure",
-                        body,
-                        message,
-                      );
-                      if (ok) setForecastReload((v) => v + 1);
-                      return ok;
-                    }}
-                  />
-                )}
-              </>
-            ) : (
-              <Trend
-                history={trendHistory}
-                baseline={s.baseline}
-                metric={metric}
-                selectFrame={selectFrame}
-                selectedFrame={selectedFrame}
-              />
-            )}
-            {!observing && forecast && (
-              <div
-                className="forecast-health-strip"
-                aria-label="预测与偏移健康摘要"
-              >
-                <span>
-                  {renderTtdBadge(
-                    activeForecastSeries?.envelope.time_to_threshold,
-                  )}
-                </span>
-                <span>
-                  {activeShift?.status === "ok" ||
-                  activeShift?.status === "degraded_baseline"
-                    ? `PSI ${activeShift.psi !== null ? activeShift.psi.toFixed(3) : "—"} · MMD² ${activeShift.mmd2 !== null ? activeShift.mmd2.toFixed(4) : "—"}（样本 ${activeShift.valid_current_count}/${activeShift.valid_reference_count}）`
-                    : `偏移待满窗（参考 ${activeShift?.valid_reference_count ?? 0}/30 · 当前 ${activeShift?.valid_current_count ?? 0}/30）`}
-                </span>
-                <span>
-                  {overrideProd
-                    ? `人工推翻率 ${overrideProd.override_rate !== null ? `${(overrideProd.override_rate * 100).toFixed(1)}%` : "—"} · 覆盖 ${overrideProd.pair_coverage !== null ? `${(overrideProd.pair_coverage * 100).toFixed(1)}%` : "—"}（${overrideProd.paired_count}/${overrideProd.scope_count}）`
-                    : "人工推翻率 —"}
-                </span>
-                {can("forecasting", "configure_forecasting") && (
-                  <button
-                    type="button"
-                    className="text-button forecast-config-trigger"
-                    onClick={() => {
-                      if (trendMode !== "forecast") {
-                        setTrendMode("forecast");
-                        setForecastConfigOpen(true);
-                      } else {
-                        setForecastConfigOpen((prev) => !prev);
-                      }
-                    }}
-                  >
-                    {trendMode === "forecast" && forecastConfigOpen
-                      ? "收起配置"
-                      : "配置预测"}
-                  </button>
-                )}
-              </div>
-            )}
-          </Panel>
-          {!observing && <LineControlPanel state={s} act={act} />}
-        </div>
-        <aside className="evidence-rail">
-          <Panel
-            title={observing ? "选中帧观测" : "观测结论"}
-            action={<Activity size={17} />}
-          >
-            <div
-              className={`observation-status ${report?.drift_detected || displayed?.detection_availability?.unavailable ? "warning" : ""}`}
-            >
-              <span className="status-dot" />
-              {report ? driftLabels[report.drift_type] : "等待测量"}
-            </div>
-
-            <div className="rule-evidence">
-              {report?.evidence.map((text, i) => (
-                <div key={i}>
-                  <span>{String(i + 1).padStart(2, "0")}</span>
-                  {text}
-                </div>
-              ))}
-            </div>
-            {displayed?.warmup && (
-              <div className="notice">
-                {displayed.detection_availability?.unavailable
-                  ? "检测结果不完整 · 一致性证据不足"
-                  : `窗口预热 ${displayed.window_count}/10 帧 · 一致性证据不足`}
-              </div>
-            )}
-            <dl className="fact-list">
-              <div>
-                <dt>视觉处理</dt>
-                <dd>
-                  {displayed?.vision_ms.toFixed(1) ?? "—"} <small>ms</small>
-                </dd>
-              </div>
-              <div>
-                <dt>{observing ? "选中帧" : "已采样帧"}</dt>
-                <dd data-testid="frame-count">
-                  {observing ? selectedFrame : s.frame_count}
-                </dd>
-              </div>
-              <div>
-                <dt>配准响应</dt>
-                <dd>
-                  {report?.metrics.image_drift.registration?.response?.toFixed(
-                    3,
-                  ) ?? "—"}
-                </dd>
-              </div>
-            </dl>
-          </Panel>
-          <Panel title={observing ? "选中帧质检" : "质检结果"}>
-            <InspectionEvidence
-              source={displayed?.inspection_source ?? s.inspection_source}
-              detection={displayed?.detection}
-              availability={displayed?.detection_availability}
+      {!observing && s.line_control && (
+        <SectionTabs
+          id="monitor"
+          label="监测工作台分区"
+          items={[
+            { id: "live", title: "实时观测与趋势" },
+            { id: "control", title: "模拟产线控制" },
+          ]}
+          value={activeMonitorTab}
+          onChange={(val) => setMonitorTab(val as "live" | "control")}
+        />
+      )}
+      <section
+        role={!observing && s.line_control ? "tabpanel" : undefined}
+        id="monitor-panel-live"
+        aria-labelledby={
+          !observing && s.line_control ? "monitor-tab-live" : undefined
+        }
+        hidden={activeMonitorTab !== "live"}
+      >
+        <div
+          className={`monitor-focus ${observing ? "is-history" : ""}`}
+          aria-label="当前查看范围"
+        >
+          <div>
+            <span
+              className={`status-dot ${observing ? "" : s.running ? "live" : ""}`}
             />
-          </Panel>
-          {!observing && <AlertEvidence alert={s.alert} ready={ready} />}
-          <Panel
-            title="最近事件"
-            action={<Badge tone={pending ? "orange" : ""}>{pending}</Badge>}
-          >
-            <div className="mini-events">
-              {incidents.slice(0, 3).map((event) => (
-                <button key={event.id} onClick={() => openReview(event.id)}>
-                  <span
-                    className={`event-dot ${event.assessment ? "done" : ""}`}
-                  />
-                  <span>
-                    <strong>{driftLabels[event.drift_type]}</strong>
-                    <small>
-                      {stamp(event.created)} · 帧 {event.frame} ·{" "}
-                      {event.assessment ? "已有人工记录" : "待复核"}
-                    </small>
-                  </span>
-                  <ArrowRight size={15} />
+            <strong>
+              {observing ? `历史测量 · 帧 ${selectedFrame}` : "当前采样"}
+            </strong>
+            <span>{displayed ? stamp(displayed.created) : "等待采样"}</span>
+          </div>
+          {observing ? (
+            <button onClick={() => selectFrame(null)}>返回当前采样</button>
+          ) : null}
+        </div>
+        {regimeList &&
+          regimeList.items.some((i) => i.latest_version) &&
+          !s.replay && (
+            <div className="regime-strip">
+              <span>
+                当前工况：
+                <strong>
+                  {s.context?.active_regime
+                    ? `${s.context.active_regime.recipe_code} · ${s.context.active_regime.name}（${s.context.active_regime.version_id.slice(0, 8)}）`
+                    : "未激活固定工况"}
+                </strong>
+              </span>
+              <div className="regime-strip-controls">
+                <select
+                  aria-label="候选工况版本"
+                  disabled={!can("regimes", "activate_regime") || s.running}
+                  value={candidateKey}
+                  onChange={(e) => setCandidateKey(e.target.value)}
+                >
+                  {regimeList.items
+                    .filter((item) => item.latest_version)
+                    .map((item) => {
+                      const ver = item.latest_version!;
+                      return (
+                        <option
+                          key={ver.version_id}
+                          value={`${item.regime_id}:${ver.version_id}`}
+                          disabled={!ver.activatable}
+                        >
+                          {ver.recipe_code} · {ver.name}（
+                          {ver.version_id.slice(0, 8)}
+                          {ver.activatable ? "" : " · 不可用"}）
+                        </option>
+                      );
+                    })}
+                </select>
+                <input
+                  aria-label="工况切换说明"
+                  disabled={!can("regimes", "activate_regime") || s.running}
+                  maxLength={200}
+                  value={switchNote}
+                  onChange={(e) => setSwitchNote(e.target.value)}
+                  placeholder="换线说明（必填）"
+                />
+                <button
+                  type="button"
+                  disabled={
+                    !can("regimes", "activate_regime") ||
+                    s.running ||
+                    !candidateKey ||
+                    !switchNote.trim() ||
+                    !s.context
+                  }
+                  onClick={async () => {
+                    if (!candidateKey || !s.context) return;
+                    const [regId, verId] = candidateKey.split(":");
+                    if (
+                      await act(
+                        `/regimes/${regId}/activate`,
+                        {
+                          version_id: verId,
+                          expected_context: {
+                            session: s.context.session,
+                            baseline_generation: s.context.baseline_generation,
+                            context_epoch: s.context.context_epoch,
+                          },
+                          note: switchNote.trim(),
+                        },
+                        "已切换生产工况，监测保持暂停。",
+                      )
+                    ) {
+                      setSwitchNote("");
+                    }
+                  }}
+                >
+                  切换工况
                 </button>
-              ))}
-              {!incidents.length && (
-                <div className="empty-inline">
-                  <ShieldCheck size={28} />
-                  <span>暂无事件</span>
+              </div>
+            </div>
+          )}
+        <div className="metrics-grid">
+          {Object.entries(metrics).map(([key, label]) => (
+            <Metric
+              key={key}
+              title={label}
+              unit={metricDetails[key]?.unit}
+              description={metricDetails[key]?.description}
+              value={quality ? quality[key].toFixed(1) : "—"}
+              change={
+                quality && s.baseline
+                  ? (quality[key] - s.baseline.image_quality[key]) /
+                    Math.max(s.baseline.image_quality[key], 1)
+                  : undefined
+              }
+              active={metric === key}
+              onClick={() => setMetric(key)}
+            />
+          ))}
+        </div>
+        <div className="monitor-grid">
+          <div className="monitor-main">
+            <Panel
+              title={observing ? `留存图像 · 帧 ${selectedFrame}` : "视觉观测"}
+              action={
+                !observing && (
+                  <div className="segmented">
+                    <button
+                      className={view === "compare" ? "active" : ""}
+                      aria-pressed={view === "compare"}
+                      onClick={() => setView("compare")}
+                    >
+                      基线对照
+                    </button>
+                    <button
+                      className={view === "current" ? "active" : ""}
+                      aria-pressed={view === "current"}
+                      onClick={() => setView("current")}
+                    >
+                      当前画面
+                    </button>
+                  </div>
+                )
+              }
+            >
+              {observing ? (
+                <>
+                  <div className="frame-inspector">
+                    <div className="actions">
+                      {linked.map((event) => (
+                        <button
+                          key={event.id}
+                          aria-pressed={linkedId === event.id}
+                          onClick={() => setEventId(event.id)}
+                        >
+                          事件 #{event.id}
+                          {event.frame === selectedFrame
+                            ? " · 本帧留存"
+                            : ` · 初始帧 ${event.frame}`}
+                        </button>
+                      ))}
+                      {linkLoading && (
+                        <span role="status">正在查询关联事件…</span>
+                      )}
+                      {linkError && (
+                        <span role="alert" className="text-error">
+                          关联查询失败：{linkError}
+                          <button
+                            onClick={() => setLinkRetry((value) => value + 1)}
+                          >
+                            重试关联查询
+                          </button>
+                        </span>
+                      )}
+                      {!linked.length && !linkLoading && !linkError && (
+                        <span className="muted">
+                          此帧未留存图像。历史测量仍可查看。
+                        </span>
+                      )}
+                      {linkedId && (
+                        <button
+                          className="primary"
+                          onClick={() => openReview(linkedId)}
+                        >
+                          进入事件复核 <ArrowRight size={14} />
+                        </button>
+                      )}
+                    </div>
+                    {linkedId &&
+                      !bundle &&
+                      !(evidence.key === evidenceKey && evidence.error) && (
+                        <p role="status">正在读取留存图像…</p>
+                      )}
+                    {evidence.key === evidenceKey && evidence.error && (
+                      <div role="alert" className="notice danger">
+                        读取事件证据失败：{evidence.error}
+                        <button
+                          onClick={() => setEvidenceRetry((value) => value + 1)}
+                        >
+                          重试事件证据
+                        </button>
+                      </div>
+                    )}
+                    {bundle && !frozen && (
+                      <p className="notice">
+                        此帧关联到事件 #{linkedId} 的后续测量；事件图像冻结于帧{" "}
+                        {bundle.event.payload.frame}
+                        ，不能代表当前选中帧。可进入复核查看初始证据。
+                      </p>
+                    )}
+                  </div>
+                  {frozen && (
+                    <ImageCompare
+                      identity={evidenceKey}
+                      images={[
+                        {
+                          label: "选中帧留存",
+                          meta: `事件 #${linkedId} · 帧 ${selectedFrame}`,
+                          src: frozen.images.current
+                            ? `data:image/png;base64,${frozen.images.current}`
+                            : null,
+                        },
+                        {
+                          label: "留存基线",
+                          meta: `B${frozen.baseline_generation}`,
+                          src: frozen.images.baseline
+                            ? `data:image/png;base64,${frozen.images.baseline}`
+                            : null,
+                        },
+                      ]}
+                    />
+                  )}
+                </>
+              ) : view === "compare" ? (
+                <ImageCompare
+                  identity={`${s.session}:${s.baseline_generation}`}
+                  images={[
+                    {
+                      label: "当前画面",
+                      src: ready
+                        ? `/api/images/current?v=${imageVersion}`
+                        : null,
+                    },
+                    {
+                      label: "基线参考",
+                      meta: `B${s.baseline_generation}`,
+                      src: ready
+                        ? `/api/images/baseline?v=${s.session}-${s.baseline_generation}`
+                        : null,
+                    },
+                  ]}
+                />
+              ) : (
+                <div className="image-grid single">
+                  <ImageView
+                    label="当前画面"
+                    meta={
+                      latest
+                        ? latest.sample
+                          ? `${latest.sample.id} · ${latest.sample.batch}`
+                          : `FRAME ${String(latest.frame).padStart(4, "0")}`
+                        : "等待采样"
+                    }
+                    src={ready ? `/api/images/current?v=${imageVersion}` : null}
+                  />
                 </div>
               )}
-            </div>
-            <button
-              className="text-button full-width"
-              onClick={() => openReview()}
+              <div className="image-footer">
+                <span>
+                  <ScanLine size={13} />
+                  原始色彩 <i />
+                  {observing
+                    ? `留存事件 #${linkedId ?? "—"}`
+                    : latest
+                      ? stamp(latest.created)
+                      : "—"}
+                </span>
+                <button
+                  className="text-button"
+                  disabled={
+                    !can("monitoring", "bookmark") || !latest || observing
+                  }
+                  onClick={() =>
+                    act(
+                      "/capture",
+                      { action: "bookmark" },
+                      "已保存当前帧，可进入事件复核。",
+                    )
+                  }
+                >
+                  <BookmarkPlus size={14} />
+                  标记待复核
+                </button>
+              </div>
+            </Panel>
+            <Panel
+              title={
+                trendMode === "forecast"
+                  ? `${metrics[metric]}时序预测`
+                  : `${metrics[metric]}趋势`
+              }
+              action={
+                <div className="trend-panel-actions">
+                  <div className="segmented">
+                    <button
+                      className={trendMode === "frames" ? "active" : ""}
+                      aria-pressed={trendMode === "frames"}
+                      onClick={() => setTrendMode("frames")}
+                    >
+                      帧序列
+                    </button>
+                    <button
+                      className={trendMode === "forecast" ? "active" : ""}
+                      aria-pressed={trendMode === "forecast"}
+                      onClick={() => setTrendMode("forecast")}
+                    >
+                      时序预测
+                    </button>
+                  </div>
+                  {trendMode === "frames" && (
+                    <label className="compact-control">
+                      显示窗口
+                      <select
+                        aria-label="趋势显示窗口"
+                        value={windowSize}
+                        onChange={(e) => {
+                          setWindowSize(e.target.value);
+                          selectFrame(null);
+                        }}
+                      >
+                        <option value="30">最近 30 帧</option>
+                        <option value="100">最近 100 帧</option>
+                        <option value="300">最近 300 帧</option>
+                      </select>
+                    </label>
+                  )}
+                </div>
+              }
             >
-              打开事件复核 <ArrowRight size={14} />
-            </button>
-          </Panel>
-        </aside>
-      </div>
+              {trendMode === "forecast" ? (
+                <>
+                  {forecastError && (
+                    <div className="notice danger" role="alert">
+                      读取预测状态失败：{forecastError}
+                    </div>
+                  )}
+                  <ForecastChart
+                    seriesData={activeForecastSeries}
+                    bucketSeconds={forecast?.config.bucket_seconds ?? 10}
+                    observingHistoryFrame={selectedFrame}
+                  />
+                  {!observing && (
+                    <ForecastConfigForm
+                      snapshot={forecast}
+                      canConfigure={can("forecasting", "configure_forecasting")}
+                      running={s.running}
+                      busy={
+                        s.vision_runtime.pending ||
+                        streamPending ||
+                        s.vision_runtime.status === "loading"
+                      }
+                      open={forecastConfigOpen}
+                      onOpenChange={setForecastConfigOpen}
+                      onSave={async (body, message) => {
+                        const ok = await act(
+                          "/forecasting/configure",
+                          body,
+                          message,
+                        );
+                        if (ok) setForecastReload((v) => v + 1);
+                        return ok;
+                      }}
+                    />
+                  )}
+                </>
+              ) : (
+                <Trend
+                  history={trendHistory}
+                  baseline={s.baseline}
+                  metric={metric}
+                  selectFrame={selectFrame}
+                  selectedFrame={selectedFrame}
+                />
+              )}
+              {!observing && forecast && (
+                <div
+                  className="forecast-health-strip"
+                  aria-label="预测与偏移健康摘要"
+                >
+                  <span>
+                    {renderTtdBadge(
+                      activeForecastSeries?.envelope.time_to_threshold,
+                    )}
+                  </span>
+                  <span>
+                    {activeShift?.status === "ok" ||
+                    activeShift?.status === "degraded_baseline"
+                      ? `PSI ${activeShift.psi !== null ? activeShift.psi.toFixed(3) : "—"} · MMD² ${activeShift.mmd2 !== null ? activeShift.mmd2.toFixed(4) : "—"}（样本 ${activeShift.valid_current_count}/${activeShift.valid_reference_count}）`
+                      : `偏移待满窗（参考 ${activeShift?.valid_reference_count ?? 0}/30 · 当前 ${activeShift?.valid_current_count ?? 0}/30）`}
+                  </span>
+                  <span>
+                    {overrideProd
+                      ? `人工推翻率 ${overrideProd.override_rate !== null ? `${(overrideProd.override_rate * 100).toFixed(1)}%` : "—"} · 覆盖 ${overrideProd.pair_coverage !== null ? `${(overrideProd.pair_coverage * 100).toFixed(1)}%` : "—"}（${overrideProd.paired_count}/${overrideProd.scope_count}）`
+                      : "人工推翻率 —"}
+                  </span>
+                  {can("forecasting", "configure_forecasting") && (
+                    <button
+                      type="button"
+                      className="text-button forecast-config-trigger"
+                      onClick={() => {
+                        if (trendMode !== "forecast") {
+                          setTrendMode("forecast");
+                          setForecastConfigOpen(true);
+                        } else {
+                          setForecastConfigOpen((prev) => !prev);
+                        }
+                      }}
+                    >
+                      {trendMode === "forecast" && forecastConfigOpen
+                        ? "收起配置"
+                        : "配置预测"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </Panel>
+          </div>
+          <aside className="evidence-rail">
+            <Panel
+              title={observing ? "选中帧观测" : "观测结论"}
+              action={<Activity size={17} />}
+            >
+              <div
+                className={`observation-status ${report?.drift_detected || displayed?.detection_availability?.unavailable ? "warning" : ""}`}
+              >
+                <span className="status-dot" />
+                {report ? driftLabels[report.drift_type] : "等待测量"}
+              </div>
+
+              <div className="rule-evidence">
+                {report?.evidence.map((text, i) => (
+                  <div key={i}>
+                    <span>{String(i + 1).padStart(2, "0")}</span>
+                    {text}
+                  </div>
+                ))}
+              </div>
+              {displayed?.warmup && (
+                <div className="notice">
+                  {displayed.detection_availability?.unavailable
+                    ? "检测结果不完整 · 一致性证据不足"
+                    : `窗口预热 ${displayed.window_count}/10 帧 · 一致性证据不足`}
+                </div>
+              )}
+              <dl className="fact-list">
+                <div>
+                  <dt>视觉处理</dt>
+                  <dd>
+                    {displayed?.vision_ms.toFixed(1) ?? "—"} <small>ms</small>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{observing ? "选中帧" : "已采样帧"}</dt>
+                  <dd data-testid="frame-count">
+                    {observing ? selectedFrame : s.frame_count}
+                  </dd>
+                </div>
+                <div>
+                  <dt>配准响应</dt>
+                  <dd>
+                    {report?.metrics.image_drift.registration?.response?.toFixed(
+                      3,
+                    ) ?? "—"}
+                  </dd>
+                </div>
+              </dl>
+            </Panel>
+            <Panel title={observing ? "选中帧质检" : "质检结果"}>
+              <InspectionEvidence
+                source={displayed?.inspection_source ?? s.inspection_source}
+                detection={displayed?.detection}
+                availability={displayed?.detection_availability}
+              />
+            </Panel>
+            {!observing && <AlertEvidence alert={s.alert} ready={ready} />}
+            <Panel
+              title="最近事件"
+              action={<Badge tone={pending ? "orange" : ""}>{pending}</Badge>}
+            >
+              <div className="mini-events">
+                {incidents.slice(0, 3).map((event) => (
+                  <button key={event.id} onClick={() => openReview(event.id)}>
+                    <span
+                      className={`event-dot ${event.assessment ? "done" : ""}`}
+                    />
+                    <span>
+                      <strong>{driftLabels[event.drift_type]}</strong>
+                      <small>
+                        {stamp(event.created)} · 帧 {event.frame} ·{" "}
+                        {event.assessment ? "已有人工记录" : "待复核"}
+                      </small>
+                    </span>
+                    <ArrowRight size={15} />
+                  </button>
+                ))}
+                {!incidents.length && (
+                  <div className="empty-inline">
+                    <ShieldCheck size={28} />
+                    <span>暂无事件</span>
+                  </div>
+                )}
+              </div>
+              <button
+                className="text-button full-width"
+                onClick={() => openReview()}
+              >
+                打开事件复核 <ArrowRight size={14} />
+              </button>
+            </Panel>
+          </aside>
+        </div>
+      </section>
+      {!observing && s.line_control && (
+        <section
+          role="tabpanel"
+          id="monitor-panel-control"
+          aria-labelledby="monitor-tab-control"
+          hidden={activeMonitorTab !== "control"}
+          className="monitor-control-view"
+        >
+          <LineControlPanel state={s} act={act} />
+        </section>
+      )}
     </>
   );
 }

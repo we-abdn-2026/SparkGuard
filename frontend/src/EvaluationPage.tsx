@@ -1,10 +1,16 @@
 import { BarChart3, Download, GitCompareArrows, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { download } from "./api";
 import { useApi } from "./ApiScope";
 import { Badge, ImageView, Panel } from "./components";
-import { ForecastBacktestPanel } from "./ForecastBacktestPanel";
 import { SectionTabs } from "./SectionTabs";
+import { PageSkeleton } from "./Skeleton";
+
+const ForecastBacktestPanel = lazy(() =>
+  import("./ForecastBacktestPanel").then((m) => ({
+    default: m.ForecastBacktestPanel,
+  })),
+);
 import type {
   ComparisonReport,
   EvaluationReport,
@@ -205,7 +211,11 @@ export function EvaluationPage({
         onChange={selectTab}
       />
       {activeTab === "forecasting" ? (
-        <ForecastBacktestPanel />
+        <Suspense
+          fallback={<PageSkeleton variant="table" label="正在加载时序回测…" />}
+        >
+          <ForecastBacktestPanel />
+        </Suspense>
       ) : (
         <>
           <Panel title="评估会话" action={<BarChart3 size={19} />}>

@@ -93,7 +93,9 @@ def main() -> None:
 
         navigate('事件复核')
         expect(page.get_by_role('heading', name='测量事实', exact=True)).to_be_visible()
+        page.get_by_role('tab', name='智能归因与取证', exact=False).click()
         expect(page.get_by_role('button', name='请求模型复核', exact=True)).to_be_disabled()
+        page.get_by_role('tab', name='人工裁决与入库', exact=True).click()
         page.get_by_label('复核记录', exact=True).fill('浏览器验收：合成样本，尚无真实工位证据。')
         page.get_by_role('button', name='记录人工复核', exact=True).click()
         expect(page.get_by_text('已记录：证据不足', exact=True)).to_be_visible(timeout=10000)
@@ -115,6 +117,7 @@ def main() -> None:
 
         navigate('基线与漂移')
         screenshot('baseline.png')
+        page.get_by_role('tab', name='基线标定与版本', exact=True).click()
         page.get_by_text('清空当前基线', exact=True).click()
         page.get_by_role('button', name='重置基线', exact=True).click()
         expect(page.get_by_text('未建立基线。请先确认取景与工况，再采集正常参考样本。', exact=True)).to_be_visible()
@@ -122,6 +125,7 @@ def main() -> None:
         expect(page.get_by_role('button', name='开始监测', exact=True)).to_be_disabled()
         expect(page.get_by_role('button', name='采样一帧', exact=True)).to_be_disabled()
         navigate('基线与漂移')
+        page.get_by_role('tab', name='基线标定与版本', exact=True).click()
         page.get_by_label('确认当前取景适合作为参考基线', exact=True).check()
         page.get_by_role('button', name='建立新基线', exact=True).click()
         expect(page.get_by_role('status').filter(has_text='新基线已建立')).to_be_visible()
@@ -146,6 +150,7 @@ def main() -> None:
             page.get_by_role('button', name='核验连接', exact=True).click()
             expect(page.get_by_text('服务可用', exact=True)).to_be_visible(timeout=15000)
             navigate('事件复核')
+            page.get_by_role('tab', name='智能归因与取证', exact=False).click()
             page.get_by_role('button', name='请求模型复核', exact=True).click()
             page.get_by_text('竞争解释与验证', exact=True).wait_for(timeout=180000)
             screenshot('model-review.png')
@@ -196,6 +201,7 @@ def main() -> None:
                                   'payload': {'error': '测试夹具：此前推理失败'}}]
             page.route('**/api/sessions/*/incidents/*', lambda route: route.fulfill(json=fixture))
             navigate('事件复核')
+            page.get_by_role('tab', name='智能归因与取证', exact=False).click()
             expect(page.get_by_text('测试夹具：保留模型与测量冲突', exact=True)).to_be_visible(timeout=10000)
             expect(page.get_by_text('测试夹具：此前推理失败', exact=True)).to_be_visible()
             expect(page.get_by_text('模型假设：未触发规则', exact=True)).to_be_visible()
