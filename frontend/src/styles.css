@@ -4189,3 +4189,531 @@ details > .model-actions {
 .shift-briefing-card > p {
   margin: 0;
 }
+
+/* Breathing Skeleton Loaders */
+@keyframes skeleton-breathe {
+  0%,
+  100% {
+    opacity: 0.48;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+.skeleton-page {
+  display: grid;
+  gap: 18px;
+}
+.skeleton-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.skeleton-block {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--panel-well) 0%,
+    var(--hover) 50%,
+    var(--panel-well) 100%
+  );
+  animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+.skeleton-title {
+  width: 210px;
+  height: 28px;
+}
+.skeleton-pill {
+  width: 112px;
+  height: 26px;
+  border-radius: 999px;
+}
+.skeleton-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.skeleton-split {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 16px;
+}
+.skeleton-review {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+}
+.skeleton-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.skeleton-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.skeleton-tall {
+  min-height: 280px;
+}
+.skeleton-kpi {
+  width: 62%;
+  height: 28px;
+}
+.skeleton-canvas {
+  width: 100%;
+  height: 200px;
+}
+.skeleton-chart {
+  width: 100%;
+  height: 120px;
+}
+.skeleton-line {
+  height: 13px;
+}
+.skeleton-line.full {
+  width: 100%;
+}
+.skeleton-line.medium {
+  width: 68%;
+}
+.skeleton-line.short {
+  width: 42%;
+}
+.skeleton-line.tiny {
+  width: 28%;
+}
+.skeleton-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.skeleton-input {
+  width: 180px;
+  height: 36px;
+}
+.skeleton-list-row,
+.skeleton-table-row {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.skeleton-table-row {
+  grid-template-columns: 2fr 1fr 1fr;
+}
+.skeleton-inline {
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+}
+@media (max-width: 960px) {
+  .skeleton-split,
+  .skeleton-review {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Interactive v4 Geometric ROI Editor */
+.roi-editor-drawer {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-well);
+}
+.roi-editor {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+}
+.roi-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.roi-canvas-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d1013;
+}
+.roi-canvas-img,
+.roi-canvas-svg,
+.roi-canvas-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.roi-canvas-img {
+  object-fit: fill;
+  user-select: none;
+  pointer-events: none;
+}
+.roi-canvas-svg {
+  cursor: crosshair;
+  touch-action: none;
+}
+.roi-canvas-placeholder {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
+.roi-meta-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.roi-rect-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.roi-rect-inputs label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.roi-export-box {
+  display: grid;
+  gap: 10px;
+}
+.roi-json {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-x: auto;
+  max-height: 160px;
+}
+@media (max-width: 640px) {
+  .roi-rect-inputs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.panel > details.roi-editor-drawer {
+  margin: 14px 18px;
+}
+
+/* ============================================================================
+   Workbench Layout Refactoring & Card De-Nesting System
+   ============================================================================ */
+
+/* 1. ReviewPage: Viewport-Balanced 3-Zone Workbench */
+.review-layout {
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+.event-list-panel {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-height: min(740px, calc(100vh - 180px));
+}
+.event-list {
+  flex: 1 1 auto;
+  max-height: 680px;
+}
+.event-list-panel > .list-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+.review-header-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+  margin-bottom: 16px;
+}
+.review-header-strip > .detail-heading {
+  margin: 0;
+  padding: 12px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+  gap: 16px;
+}
+.detail-title-group {
+  display: grid;
+  gap: 3px;
+}
+.lifecycle-compact-panel {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.lifecycle-compact-panel > .panel-heading {
+  padding: 10px 18px;
+}
+.lifecycle-compact-panel > .episode-timeline {
+  margin: 8px 18px 10px;
+  max-height: 64px;
+  overflow-y: auto;
+}
+.lifecycle-compact-panel > .episode-timeline p {
+  margin: 0 0 4px;
+}
+.lifecycle-compact-panel > .episode-timeline p:last-child {
+  margin-bottom: 0;
+}
+.review-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(350px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.review-canvas-col {
+  min-width: 0;
+  position: sticky;
+  top: 18px;
+}
+.review-image-panel {
+  margin-bottom: 16px;
+}
+.review-workflow-col {
+  min-width: 0;
+}
+.review-workflow-col > .section-tabs {
+  margin-bottom: 14px;
+}
+.review-workflow-col .panel {
+  margin-bottom: 0;
+}
+
+/* 2. MonitorPage: Sub-View Tabs & Balanced Rail */
+.monitor-grid {
+  grid-template-columns: minmax(0, 1fr) 284px;
+  align-items: start;
+}
+.monitor-line-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.monitor-control-view {
+  margin-top: 4px;
+}
+
+/* 3. BaselinePage: Unified Summary Bar & Symmetric Sub-Views */
+.baseline-empty-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.baseline-summary-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 18px;
+}
+.baseline-summary-bar > .summary-row {
+  margin-bottom: 0;
+}
+.baseline-status-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}
+.baseline-status-card .baseline-alert-status {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.baseline-status-card .baseline-vision-link {
+  margin: 0;
+}
+.baseline-layout.baseline-drift-view {
+  display: block;
+}
+.baseline-top-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.baseline-side-stack {
+  min-width: 0;
+}
+.baseline-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+/* 4. SettingsPage: Full-Width Status Strip & Dual Vision Columns */
+.vision-workspace {
+  display: grid;
+  gap: 18px;
+}
+.vision-status-strip {
+  margin-bottom: 0;
+}
+.vision-status-strip-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 14px 18px;
+}
+.vision-status-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  margin: 0;
+}
+.vision-status-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--font-xs);
+}
+.vision-status-facts dt {
+  color: var(--muted);
+}
+.vision-status-facts dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.vision-dual-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.vision-col {
+  min-width: 0;
+}
+.maintenance-layout {
+  grid-template-columns: minmax(0, 1.22fr) minmax(320px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+/* 5. FleetModelPanel: Tabbed Split Workbench */
+.fleet-split-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-top: 16px;
+}
+.fleet-left-stack {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.fleet-left-stack > .panel,
+.fleet-split-grid > .panel {
+  margin-bottom: 0;
+}
+
+/* 6. De-Nesting Flatten System (Eliminate Nested Card-in-Card Borders) */
+.panel > .spatial-evidence-box,
+.panel > .cbr-section,
+.panel > .rca-tools-section,
+.panel > .hard-case-bar {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 14px 0 0;
+  margin: 14px 18px;
+}
+.spatial-metrics-grid > div {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 0;
+}
+.cbr-case-card {
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 0;
+}
+.cbr-case-card:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 1180px) {
+  .review-workbench {
+    grid-template-columns: 1fr;
+  }
+  .review-canvas-col {
+    position: static;
+  }
+}
+@media (max-width: 1080px) {
+  .monitor-grid,
+  .review-layout,
+  .baseline-top-pair,
+  .baseline-summary-bar,
+  .baseline-two-col,
+  .vision-dual-grid,
+  .maintenance-layout,
+  .fleet-split-grid {
+    grid-template-columns: 1fr;
+  }
+  .event-list-panel {
+    min-height: 0;
+  }
+}
+@media (max-width: 860px) {
+  .review-header-strip {
+    grid-template-columns: 1fr;
+  }
+}

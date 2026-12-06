@@ -1,16 +1,28 @@
 import { ArrowRight, LogOut, RefreshCw, Server } from "lucide-react";
-import { useEffect, useState } from "react";
-import App from "./App";
-import { FleetGuide } from "./FleetGuide";
-import { FleetInbox } from "./FleetInbox";
-import { FleetModelPanel } from "./FleetModelPanel";
-import { FleetPage, control, type Station } from "./FleetPage";
-import { RemoteAdminPanel } from "./RemoteAdminPanel";
-import { api, stationScope } from "./api";
-import "./styles.css";
-
+import { Suspense, lazy, useEffect, useState } from "react";
 import { AccessProvider, type Access as AccessMetadata } from "./AccessContext";
 import { PathAccessContext, type PathCapabilities } from "./PathAccessContext";
+import { PageSkeleton } from "./Skeleton";
+import { api, stationScope } from "./api";
+import { control, type Station } from "./fleetApi";
+import "./styles.css";
+
+const App = lazy(() => import("./App"));
+const FleetGuide = lazy(() =>
+  import("./FleetGuide").then((m) => ({ default: m.FleetGuide })),
+);
+const FleetInbox = lazy(() =>
+  import("./FleetInbox").then((m) => ({ default: m.FleetInbox })),
+);
+const FleetModelPanel = lazy(() =>
+  import("./FleetModelPanel").then((m) => ({ default: m.FleetModelPanel })),
+);
+const FleetPage = lazy(() =>
+  import("./FleetPage").then((m) => ({ default: m.FleetPage })),
+);
+const RemoteAdminPanel = lazy(() =>
+  import("./RemoteAdminPanel").then((m) => ({ default: m.RemoteAdminPanel })),
+);
 
 type Access = AccessMetadata & {
   paths?: PathCapabilities;
@@ -115,17 +127,25 @@ export default function WorkspaceEntry() {
       );
     const content = (
       <AccessProvider value={access}>
-        <App
-          stationName={selected?.name}
-          role={access.user?.role ?? "admin"}
-          accountLogin={!!access.account_login}
-          remoteMode={access.mode !== "local"}
-          fleetMode={access.mode === "fleet"}
-          logout={async () => {
-            await control("access/logout", {});
-            location.assign("/");
-          }}
-        />
+        <Suspense
+          fallback={
+            <main className="fleet-shell">
+              <PageSkeleton variant="monitor" label="正在加载工作台…" />
+            </main>
+          }
+        >
+          <App
+            stationName={selected?.name}
+            role={access.user?.role ?? "admin"}
+            accountLogin={!!access.account_login}
+            remoteMode={access.mode !== "local"}
+            fleetMode={access.mode === "fleet"}
+            logout={async () => {
+              await control("access/logout", {});
+              location.assign("/");
+            }}
+          />
+        </Suspense>
       </AccessProvider>
     );
     return (
@@ -179,7 +199,9 @@ export default function WorkspaceEntry() {
           </button>
         </div>
       )}
-      {!access && !error && <p role="status">正在检查工作空间…</p>}
+      {!access && !error && (
+        <PageSkeleton variant="cards" label="正在检查工作空间…" />
+      )}
       {access && !access.authenticated && (
         <section className="panel remote-login">
           <div className="panel-heading">
@@ -301,33 +323,39 @@ export default function WorkspaceEntry() {
               }
             </div>
           }
-          {activeTab === "inbox" ? (
-            <FleetInbox
-              stations={stations}
-              stale={!!error}
-              canManage={!access.user || access.user.role === "admin"}
-              open={selectTab}
-            />
-          ) : activeTab === "guide" ? (
-            <FleetGuide
-              stations={stations}
-              stale={!!error}
-              accountLogin={!!access.account_login}
-              open={selectTab}
-            />
-          ) : activeTab === "models" &&
-            (!access.user || access.user.role === "admin") ? (
-            <FleetModelPanel stations={stations} />
-          ) : activeTab === "accounts" && access.user?.role === "admin" ? (
-            <RemoteAdminPanel />
-          ) : (
-            <FleetPage
-              stations={stations}
-              stale={!!error}
-              refresh={refresh}
-              canManage={!access.user || access.user.role === "admin"}
-            />
-          )}
+          <Suspense
+            fallback={
+              <PageSkeleton variant="cards" label="正在加载集中运维模块…" />
+            }
+          >
+            {activeTab === "inbox" ? (
+              <FleetInbox
+                stations={stations}
+                stale={!!error}
+                canManage={!access.user || access.user.role === "admin"}
+                open={selectTab}
+              />
+            ) : activeTab === "guide" ? (
+              <FleetGuide
+                stations={stations}
+                stale={!!error}
+                accountLogin={!!access.account_login}
+                open={selectTab}
+              />
+            ) : activeTab === "models" &&
+              (!access.user || access.user.role === "admin") ? (
+              <FleetModelPanel stations={stations} />
+            ) : activeTab === "accounts" && access.user?.role === "admin" ? (
+              <RemoteAdminPanel />
+            ) : (
+              <FleetPage
+                stations={stations}
+                stale={!!error}
+                refresh={refresh}
+                canManage={!access.user || access.user.role === "admin"}
+              />
+            )}
+          </Suspense>
         </>
       )}
     </main>

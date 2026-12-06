@@ -244,27 +244,10 @@ export function SettingsPage({
         hidden={activeSection !== "vision"}
       >
         {profile !== "lab" && (
-          <div className="vision-layout">
-            <div>
-              <VisionPanel state={s} act={act} />
-              {s.inspection_stream && (
-                <LiveStreamPanel
-                  stream={s.inspection_stream}
-                  running={s.running}
-                  replay={!!s.replay}
-                  busy={
-                    s.vision_runtime.pending ||
-                    s.vision_runtime.status === "loading" ||
-                    s.inspection_stream.status === "processing"
-                  }
-                  can={can}
-                  act={act}
-                />
-              )}
-            </div>
-            <aside className="vision-context">
-              <Panel title="视觉接入与基线">
-                <dl className="fact-list">
+          <div className="vision-workspace">
+            <Panel title="视觉接入与基线" className="vision-status-strip">
+              <div className="vision-status-strip-body">
+                <dl className="vision-status-facts">
                   <div>
                     <dt>当前检测源类型</dt>
                     <dd>
@@ -287,12 +270,32 @@ export function SettingsPage({
                     </dd>
                   </div>
                 </dl>
-
                 <button onClick={() => navigate("baseline")}>
                   前往基线与漂移
                 </button>
-              </Panel>
-            </aside>
+              </div>
+            </Panel>
+            <div className="vision-dual-grid">
+              <div className="vision-col">
+                <VisionPanel state={s} act={act} />
+              </div>
+              {s.inspection_stream && (
+                <div className="vision-col">
+                  <LiveStreamPanel
+                    stream={s.inspection_stream}
+                    running={s.running}
+                    replay={!!s.replay}
+                    busy={
+                      s.vision_runtime.pending ||
+                      s.vision_runtime.status === "loading" ||
+                      s.inspection_stream.status === "processing"
+                    }
+                    can={can}
+                    act={act}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -307,7 +310,6 @@ export function SettingsPage({
           <div className="maintenance-layout">
             <div>
               <MaintenancePanel session={s.session} />
-              <DiagnosticsPanel />
               {showRemoteAdmin && <RemoteAdminPanel />}
             </div>
             <aside className="maintenance-context">
@@ -327,6 +329,7 @@ export function SettingsPage({
                   </a>
                 </div>
               </Panel>
+              <DiagnosticsPanel />
               <Panel title="本地模型" action={<Cpu size={19} />}>
                 <a className="button" href="#models">
                   <Cpu size={15} />

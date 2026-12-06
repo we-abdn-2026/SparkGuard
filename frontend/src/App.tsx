@@ -15,20 +15,54 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { AccessProvider, useAccess } from "./AccessContext";
 import { ApiScope, useApi } from "./ApiScope";
-import { BaselinePage } from "./BaselinePage";
-import { CompositionPanel } from "./CompositionPanel";
-import { DatasetPanel } from "./DatasetPanel";
-import { EvaluationPage } from "./EvaluationPage";
-import { ModelPage } from "./ModelPage";
-import { MonitorPage } from "./MonitorPage";
-import { ReviewPage } from "./ReviewPage";
-import { ReviewStudyPanel } from "./ReviewStudyPanel";
-import { SettingsPage } from "./SettingsPage";
+import { PageSkeleton, type SkeletonVariant } from "./Skeleton";
 import "./styles.css";
 import type { Incident, State } from "./types";
+
+const BaselinePage = lazy(() =>
+  import("./BaselinePage").then((m) => ({ default: m.BaselinePage })),
+);
+const CompositionPanel = lazy(() =>
+  import("./CompositionPanel").then((m) => ({ default: m.CompositionPanel })),
+);
+const DatasetPanel = lazy(() =>
+  import("./DatasetPanel").then((m) => ({ default: m.DatasetPanel })),
+);
+const EvaluationPage = lazy(() =>
+  import("./EvaluationPage").then((m) => ({ default: m.EvaluationPage })),
+);
+const ModelPage = lazy(() =>
+  import("./ModelPage").then((m) => ({ default: m.ModelPage })),
+);
+const MonitorPage = lazy(() =>
+  import("./MonitorPage").then((m) => ({ default: m.MonitorPage })),
+);
+const ReviewPage = lazy(() =>
+  import("./ReviewPage").then((m) => ({ default: m.ReviewPage })),
+);
+const ReviewStudyPanel = lazy(() =>
+  import("./ReviewStudyPanel").then((m) => ({ default: m.ReviewStudyPanel })),
+);
+const SettingsPage = lazy(() =>
+  import("./SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+
+const pageSkeletonVariant = (page: string): SkeletonVariant => {
+  if (page === "monitor") return "monitor";
+  if (page === "review" || page === "lab/review") return "review";
+  if (page === "models" || page === "settings") return "cards";
+  return "table";
+};
 
 const productionPages = [
   { id: "monitor", name: "监测工作台", icon: LayoutDashboard },
@@ -438,12 +472,19 @@ function Workspace({
               </div>
             )}
             {!state ? (
-              <div className="empty-state" role="status">
-                <Activity size={38} />
-                <p>正在连接…</p>
-              </div>
+              <PageSkeleton
+                variant={pageSkeletonVariant(page)}
+                label="正在连接工作站…"
+              />
             ) : (
-              <>
+              <Suspense
+                fallback={
+                  <PageSkeleton
+                    variant={pageSkeletonVariant(page)}
+                    label={`正在加载${title ?? "页面"}…`}
+                  />
+                }
+              >
                 {["lab/datasets", "lab/composition", "lab/study"].includes(
                   page,
                 ) && (
@@ -507,7 +548,7 @@ function Workspace({
                     }
                   />
                 )}
-              </>
+              </Suspense>
             )}
           </main>
         </div>
