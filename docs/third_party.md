@@ -13,7 +13,6 @@ Spark Guard 项目代码采用 [Apache License 2.0](../LICENSE)。第三方组�
 | FastAPI / Uvicorn | 本地 API、后台服务与静态托管 | FastAPI 为 MIT；Uvicorn 为 BSD-3-Clause，见安装发行版许可 |
 | SQLite / Python | 本地证据持久化与应用 | 各自上游许可证 |
 | NumPy / SciPy | 数值计算 | 各自上游许可证 |
-| python-pptx | 可编辑提交材料 | 各自上游许可证 |
 | Playwright / Edge | 自动化浏览器验证 | 各自上游许可与使用条款 |
 
 本项目没有训练新的基础模型，也不把上游框架算法宣称为原创。候选创新是面向质检现场的证据组织、竞争原因复核和人工验证闭环；真实用户增益尚需实验验证。

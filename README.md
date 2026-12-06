@@ -1,57 +1,128 @@
+<div align="center">
+
 # Spark Guard
 
-**工业视觉质检的端侧监测与人工复核工作台。**
+**Edge-First Industrial Vision Observability, Spatial-Semantic Root-Cause Copilot & Fleet Operations Workbench**
 
-面向视觉调试、设备维护与质量工程人员，持续观测成像质量、画面位置和检测结果的变化，通过本地 Spark-X2.5 组织原因假设与核验步骤，形成从异常观测到人工记录、证据留存的完整流程。
+面向工业视觉质检产线的端侧可观测性（Vision AIOps）、空间语义复核与多工位归因平台
 
-当前为工程原型，支持独立边缘工位与集中远程入口，默认合成演示无需摄像头或模型。系统提供旁路观测、人工复核与软件模拟停线，尚未接入实际 PLC，不自动放行或剔除；公开数据与软件扰动不代表现场效果验收。
+[![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg)](requirements.txt)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20SQLite-009688.svg)](src/api/app.py)
+[![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript-61DAFB.svg)](frontend/package.json)
+[![Edge](https://img.shields.io/badge/Deployment-Local--First%20%2F%20Air--Gapped-FF8A3D.svg)](docs/quickstart.md)
 
-![监测工作台：合成图像上的软件失焦与模拟停线](artifacts/delivery-ui/monitor.png)
+[快速开始](#快速开始) · [核心能力](#核心能力) · [系统架构](#系统架构) · [工作区与多工位](#单端口双工作区与多工位) · [安全与验证边界](#工程原则与边界) · [文档导航](#文档导航)
 
-[安装与启动](docs/quickstart.md) · [操作手册](docs/workflow.md) · [监测界面](#监测界面) · [开发计划](ROADMAP.md)
+</div>
 
-## 功能
+---
 
-| 模块 | 能力 |
-| --- | --- |
-| 采集与样本 | 摄像头、视频及固定图像回放；取景预检、批次留存、独立标注与不可变数据集发布 |
-| 基线与监测 | 清晰度、亮度、对比度、曝光、噪声代理与位置变化；基线质量门、异常周期去重与连续恢复 |
-| 检测接入 | 参考残差演示、上游结果文件接入、可选 PaDiM 独立进程推理；缺失、失败及超时明确留存 |
-| 本地模型 | 官方 Spark 1.7B／4B 准备、校验、启停、自检、切换与回滚；视觉配方版本维护及诊断 |
-| 事件复核 | 冻结图像与测量事实、异步模型假设、操作员记录及人工核验；保留错误、冲突和证据不足 |
-| 模拟停线 | 连续有效帧规则、命令历史及延迟／拒绝／超时／断连模拟；停线锁定、人工确认与复位 |
-| 多工位与远程 | 持久工位登记、异常总览、个人角色与审计、受管远程服务、逐工位模型维护及视觉配方分发 |
-| 证据维护 | 跨会话查询、分页筛选、完整 JSON 导出、归档、备份与新目录恢复 |
+![Spark Guard 监测工作台：合成图像软件失焦与模拟停线演示](artifacts/delivery-ui/monitor.png)
 
-## 架构
+> 默认内置合成 PCB 演示源，无需摄像头或模型权重即可启动完整监测、复核与回测链路。另提供[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)与[界面采集清单](artifacts/delivery-ui/report.json)。
+
+---
+
+## 为什么做 Spark Guard？
+
+工业视觉产线长期存在一块高价值空白带：**商业 AOI 设备是黑盒，镜头积灰、光源衰减、工装微漂移和换料波动往往在酿成批量误报／漏检后才被发现；而云端 MLOps 又无法直接部署在弱网或离线工控机上。**
+
+Spark Guard 不替代主检 AOI，而是作为旁路端侧底座卡在「上游质检流」与「质量工程团队」之间：
+
+- **上游质检的独立健康黑匣子（Vision AIOps）** — 在无实时真值标签的产线现场，通过恒定内存流式时序预测、分布偏移（PSI / Wasserstein / RBF-MMD²）与人工推翻率，在跌破硬阈值之前提前预警慢性退化。
+- **打通视觉到语言模型的“信息断崖”** — 不把整张图硬塞进高算力多模态大模型，而是通过确定性毫秒级**空间语义编码器**提取热力图拓扑、浅深层解耦与跨帧 `spatial_iou`，配合本机**故障案例记忆库（CBR）**与白名单只读取证工具，让纯文本端侧小模型（Spark-X2.5 1.7B / 4B）输出可核验的竞争根因假设。
+- **人工复核驱动的自愈与审计闭环** — 从四维结构化人工判定出发，一键沉淀难例池、写入故障记忆库、对已确认误报发起免重训不可变记忆库修补（带影响预览与一键回滚），并生成班次交接简报与 SHA-256 合规审计证据包。
+
+---
+
+## 核心能力
+
+### 1. 端侧可观测性与流式时序预测（Vision AIOps）
+- **多维成像与检测监测**：实时跟踪清晰度、亮度、对比度、曝光、噪声、相位相关位移与上游检测分数；支持基线质量门、异常周期去重与连续恢复。
+- **恒定内存端侧流式时序预测（`src/forecasting/`）**：固定时间分桶（自动处理停机 `gap`）+ Joseph-Kalman 与阻尼 Holt 组合递推 + CUSUM / Page-Hinkley 变点检测 + 有界 MAD 裁剪残差适配 + 分步长有限样本保形校准（80% `p10–p90` 与 90% 置信带）+ **风险感知越限倒计时（TTD）**，并预留独立子进程时序插件接口。
+- **无真值健康 KPI 与多工况切换**：实时计算固定基线分位边界下的 PSI / Wasserstein / RBF-MMD² 分布偏移与按来源分 cohort 的人工推翻率；支持多料号／多工况不可变参考包与四阶段安全切换（自动重置滑窗、预测器与停线计数）。
+- **有界实时上游检测流**：支持 `inspection-live-stream-v1` 协议按帧号／像素摘要对齐上游质检结果，具备容量上限、TTL、乱序匹配、冲突／歧义拒绝与不可用保留。
+
+### 2. 端侧视觉检测、空间语义证据与免重训消误报
+- **多代视觉检测配方注册表**：支持原始 PaDiM（v1）、封存部署适配（v2）、稠密局部记忆库 `dense-patch-memory-v1`（v3）与分层协方差收缩／多边形 ROI 原生裁剪 `stratified-shrinkage-padim-v1`（v4），全部独立子进程隔离、单帧在途与超时保护。
+- **保分版空间特征语义提取**：在不改变原检测分数与阈值的前提下，提取背景中位数、峰均比、Top-K 连通域方位与细长度、轮廓边缘重影比（`edge_halo_ratio`）、浅深层语义解耦及跨帧 `spatial_iou`，同步外置保存轻量热力图 PNG 供复核页叠加。
+- **免重训在线误报消除**：管理员可针对人工确认 `false_alarm + ok` 的冻结原图发起受控记忆库修补，经影响预览后生成带 `parent_model_id` 的全新不可变视觉资产版本，支持一键回滚，严禁原地改写父版本。
+
+### 3. 本地 Spark 深度复核、工位故障记忆（CBR）与有界取证
+- **本地模型全生命周期管理**：统一管理官方 **Spark-X2.5-1.7B / 4B Q4_K_M**（Ollama 本机推理，4096 上下文）的断点续传校验、受管启停、真实推理验证切换门、有界策略与日志轮转。
+- **空间 × 时序 × 历史经验联合消歧（`spark-spatial-cbr-v2`）**：将确定性规则指标、空间语义、时序趋势／TTD、本机 `fault_cases` 相似历史故障案例与操作员现场记录送入 Spark，并由 `evidence_guard` 逐项核查引用数值真实性。
+- **白名单只读取证（Agentic RCA）**：支持有界本地只读取证（近期指标趋势、同源 CBR 案例、基线／工况／模型／控制变更上下文、邻近工位只读摘要及可插拔多模态裁剪接口），绝不越权执行写操作。
+
+### 4. 多工位运维、模拟停线与企业级合规交付
+- **模拟产线控制（先留证后执行）**：默认关闭，基于连续有效帧触发，停线锁定且须人工复位；支持延迟／拒绝／超时／断连故障演练，命令历史游标分页与人工状态确认。
+- **Fleet 集中网关与横向归因**：个人账号 RBAC 与不可篡改操作审计、跨工位异常待办、视觉配方校验分发、**跨工位横向差分诊断**（区分单机硬件漂移 vs 整线来料／环境变异），以及带健康／推翻率门禁与异常熔断的**金丝雀分批发布编排**。
+- **存储工程与合规审计包**：SQLite WAL + 版本化 Schema 迁移 + 可重建查询投影 + SHA-256 内容寻址外置图像附件 + 离线复制迁移工具；一键导出**班次质量与维护交接简报（`briefing_sha256`）**与带双重 SHA-256 核验的**合规质量审计证据 ZIP**。
+
+---
+
+## 系统架构
 
 ```mermaid
-flowchart LR
-    A[采集与固定回放] --> B[视觉指标与检测结果]
-    B --> C[基线对比与事件留存]
-    C --> H[显式规则与模拟停线]
-    H --> F
-    C --> D[本地 Spark 文本复核]
-    C --> E[人工核验]
-    D --> E
-    E --> F[(SQLite 与图像证据)]
-    F --> G[历史查询与导出]
+flowchart TB
+    IN["工业相机 / 视频流 / 外部 AOI 实时流 / 离线数据集"] --> EDGE
+
+    subgraph EDGE["单端口边缘工位（默认 8501 · FastAPI + React 同源托管）"]
+        direction TB
+        subgraph PROD["产线监测工作区（/api/* · 独立锁与生产库）"]
+            P1["视觉探针与空间语义编码<br/>(OpenCV / PaDiM v1-v4 / DensePatchMemory)"]
+            P2["流式时序预测与健康可观测<br/>(Kalman+Holt / 保形带 / TTD / PSI-MMD / 多工况)"]
+            P3["本地 Spark v2 复核副驾驶<br/>(空间+时序+CBR 记忆库+只读 RCA+EvidenceGuard)"]
+            P4["四维人工复核 / 免重训消误报 / 模拟停线"]
+            P1 --> P2
+            P1 --> P3
+            P2 --> P3
+            P3 --> P4
+        end
+
+        subgraph LAB["研发实验台工作区（/api/lab/* · 管理员专属 · 独立库与线程）"]
+            L1["跨批次防泄漏编排 & 固定清单回放"]
+            L2["离线评估 A/B 对比 & 时序滚动回测"]
+            L3["复核盲评研究 & 人工配对评分"]
+        end
+
+        ASSETS[("共享内容寻址资产层<br/>Datasets / Acquisition / Hard-Cases")]
+        PROD -. "难例入池 / 采集发布" .-> ASSETS
+        ASSETS -. "编排 / 回放 / 回测" .-> LAB
+    end
+
+    PROD --> AUDIT["班次交接简报 & SHA-256 合规审计证据包"]
+    PROD --> FLEET["Fleet 集中运维网关<br/>(多工位总览 / 横向差分归因 / 金丝雀发布 / RBAC 审计)"]
 ```
 
-前端采用 React、TypeScript、Vite 与 Recharts，由 FastAPI 同源托管。采集和模型任务运行于后端设备，关闭浏览器不会停止采集。每个边缘工作台采用单 worker，独立持有采集、模型与证据；集中入口通过认证代理访问多个工位。默认本机入口仅监听 loopback，远程部署须显式配置密钥和服务来源。
+---
 
-视觉链路使用 OpenCV，可选 ResNet18／PaDiM。Spark 通过 Ollama 在本机推理，仅接收结构化文本指标与操作员记录，不直接读取图像。默认 **Spark-X2.5-1.7B Q4_K_M**，可选 **4B Q4_K_M**；官方文件固定版本并核验 SHA-256，推理上下文为 **4096 tokens**。
+## 单端口双工作区与多工位
+
+| 形态 | 访问入口 | 存储与隔离 | 面向角色与职责 |
+| --- | --- | --- | --- |
+| **产线监测（Production）** | `http://127.0.0.1:8501`（`/api/*`） | `data/db/drift_monitor.db`、独立锁、实时采集与模型健康线程 | 产线操作员、质量复核员、视觉调试工程师：监测、复核、工况、模型、维护（5 项产线导航） |
+| **研发实验台（Lab）** | 同端口 `8501` 顶栏切换（`/api/lab/*`） | `data/lab/lab.db`、独立锁与回放线程、不打开相机或模型恢复 | 管理员／算法与质量工程师：样本回放、防泄漏编排、离线评估、时序滚动回测、盲评研究（6 项研发导航） |
+| **多工位集中网关（Fleet）** | 独立认证服务（如 `http://127.0.0.1:8505`） | 独立 `fleet.sqlite` 登记与账号审计库，逐请求校验工位身份 | 车间主管、运维管理员：工位总览、集中待办、横向差分诊断、模型维护与金丝雀发布 |
+
+---
 
 ## 快速开始
 
-需要 **Python 3.12** 与 **Node.js 22.12+**。在项目根目录执行：
+### 环境要求
+
+- **Python 3.12**
+- **Node.js 22.12+**（仅首次构建前端需要，构建后由 FastAPI 同源托管）
+- *(可选)* PyTorch（仅本地视觉模型推理需要，见 `requirements-vision.txt`）与 Ollama（仅本地 Spark 复核需要）
+
+### 1. 一键准备依赖与构建前端
 
 ```sh
 python scripts/prepare_workstation.py --check
 python scripts/prepare_workstation.py
 ```
 
-准备完成后，使用项目虚拟环境启动后台服务：
+### 2. 启动受管后台工作台
 
 ```sh
 # macOS / Linux
@@ -61,46 +132,66 @@ python scripts/prepare_workstation.py
 .venv\Scripts\python.exe scripts/workstation.py start
 ```
 
-浏览器打开 **http://127.0.0.1:8501**，从“采集与维护 → 操作引导”开始。默认进入合成演示，可直接完成基线、监测、人工记录与导出；模型复核为可选步骤。
+打开 **http://127.0.0.1:8501**：
+- 默认进入合成 PCB 演示，可立即体验实时监测、基线质量门、时序预测、四维人工复核、难例入池与模拟停线；
+- 本机管理员可在顶栏一键切换至 **「研发实验台」** 进行样本编排、固定回放评估与时序滚动回测；
+- 同一入口支持 `status`、`restart` 与 `stop`（端口占用时明确失败，不接管未知进程）。
 
-同一入口支持 `status`、`restart` 和 `stop`，端口占用时明确失败，不接管未知服务。离线准备、独立演示目录与前台调试见[安装说明](docs/quickstart.md)。
+> 离线环境准备、前台开发调试（`python run.py`）与自定义隔离数据库参数见[安装与日常启动](docs/quickstart.md)。
 
-## 监测界面
+### 3. 本机快速体验多工位 Fleet
 
-README 首图展示独立工位上的软件失焦与模拟停线；[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)及[采集来源清单](artifacts/delivery-ui/report.json)供查看。截图使用合成样本，仅用于界面说明，不作为检测或真实停线效果证据。
+无需第二台机器或容器，在本机一键拉起双工位 + 集中运维入口：
 
-## 本地运行边界
+```sh
+.venv/bin/python scripts/fleet_demo.py prepare
+.venv/bin/python scripts/fleet_demo.py start
+```
 
-部署状态、系统架构和资源来自运行 Python 后端的电脑；模型配置、实时连接状态与最近自检分别显示。用户可在“本地模型”页下载准备、启动并验证官方模型，管理运行策略与视觉版本。工作台仅启停自己创建的服务，外部服务只读连接。
+使用个人管理员账号访问 **http://127.0.0.1:8505**，详情见[多工位与远程部署](docs/remote-workstations.md#本机双工位演示)。
 
-平台适配覆盖 macOS、Windows 与 Linux；真实模型工程检查目前主要来自 Apple M4／24 GiB，跨平台功能 CI 不代表其他设备的模型部署已实测。检测与复核效果、长期稳定性、断网推理和功耗等证据范围见[验证记录](docs/verification.md)。
+---
 
-## 文档索引
+## 工程原则与边界
+
+Spark Guard 坚持**“显式事实、不造假、不越权”**的工业级工程底线：
+
+1. **旁路观测与模拟控制边界**：当前仅注册软件模拟产线适配器，未接入实际 PLC，不自动放行或剔除产品。
+2. **模型与预测严禁触发控制**：Spark 语言模型只提供原因假设与核验建议；时序预测与 TTD 越限倒计时仅用于预警与复核上下文，物理隔离于控制链路，绝不触发停线命令。
+3. **保留失败、冲突与证据不足**：推理失败、超时、上游缺失、样本预热不足或证据冲突均显式留存，绝不回退为默认正常结果或补造指标。
+4. **严格区分来源域与验证边界**：合成扰动、公开图像数据集（VisA / MVTec AD 2 / AeBAD）与真实工位采集严格标识并隔离分母，不以公开数据或软件退化实验替代现场效果验收。
+
+---
+
+## 开发与验证
+
+```sh
+# 后端单元测试与兼容基线回归
+.venv/bin/python -m pytest tests -q
+
+# 前端生产构建与格式检查
+npm run build --prefix frontend
+npm run format:check --prefix frontend
+
+# 独立隔离浏览器回归（需本机 Chrome，不触碰日常数据库与模型服务）
+.venv/bin/python scripts/test_delivery_ui.py --output artifacts/ui-check
+```
+
+---
+
+## 文档导航
 
 | 主题 | 文档 |
 | --- | --- |
-| 安装与使用 | [安装、后台启停与离线准备](docs/quickstart.md) · [操作手册](docs/workflow.md) · [监测界面](#监测界面) |
-| 采集与数据 | [预检与留存](docs/acquisition.md) · [固定回放](docs/datasets.md) · [跨批次编排](docs/composition.md) |
-| 监测与检测 | [基线与告警](docs/reliability.md) · [上游质检结果](docs/inspection-results.md) · [PaDiM 检测](docs/visual-detector.md) · [视觉接入](docs/vision-validation.md) |
-| 部署与维护 | [多工位与远程部署](docs/remote-workstations.md) · [模拟产线控制](docs/line-control.md) · [本地模型部署](docs/deployment.md) · [证据、空间及资产维护](docs/operations.md) |
-| 研发与证据 | [公开数据](docs/public-data.md) · [视觉研发协议](docs/vision-acceptance.md) · [回放评估](docs/evaluation.md) · [复核研究](docs/review-evaluation.md) · [长测范围](docs/soak.md) · [验证记录](docs/verification.md) |
-| 项目说明 | [开发计划](ROADMAP.md) · [界面设计与参考来源](docs/ui-design.md) · [仓库约定](docs/repository.md) · [第三方组件](docs/third_party.md) |
-| 展示素材 | [PPT 截图与简洁图注](docs/presentation.md) |
+| **上手与运维** | [安装、后台启停与离线准备](docs/quickstart.md) · [操作手册](docs/workflow.md) · [证据、备份与迁移维护](docs/operations.md) |
+| **采集与数据** | [取景预检与留存](docs/acquisition.md) · [固定样本回放](docs/datasets.md) · [跨批次防泄漏编排](docs/composition.md) |
+| **视觉与监测** | [基线与告警机制](docs/reliability.md) · [上游质检结果接入](docs/inspection-results.md) · [PaDiM 视觉检测](docs/visual-detector.md) · [视觉版本契约](docs/vision-validation.md) |
+| **模型与多工位** | [本地 Spark 模型部署](docs/deployment.md) · [模拟产线控制](docs/line-control.md) · [多工位与远程部署](docs/remote-workstations.md) |
+| **研发与架构** | [V2 架构演进与重构蓝图](docs/optimization.md) · [开发计划](ROADMAP.md) · [公开数据实验](docs/public-data.md) · [视觉研发验收](docs/vision-acceptance.md) · [回放评估](docs/evaluation.md) · [复核研究](docs/review-evaluation.md) |
+| **工程治理** | [验证记录](docs/verification.md) · [长测范围](docs/soak.md) · [界面设计说明](docs/ui-design.md) · [仓库约定](docs/repository.md) · [第三方组件与许可](docs/third_party.md) |
 
-## 开发检查
-
-```sh
-python -m pytest tests -q
-npm run build --prefix frontend
-npm run format:check --prefix frontend
-```
-
-上述 Python 命令在项目虚拟环境中执行。独立合成浏览器检查使用 `python scripts/test_delivery_ui.py --output artifacts/ui-workstation`，需要已构建前端与本机 Chrome；脚本创建独立数据库和随机端口，不调用模型或摄像头。
-
-## 本机多工位演示
-
-无需第二台设备或容器，可通过 `python scripts/fleet_demo.py prepare` 准备独立双工位工作空间，再执行 `python scripts/fleet_demo.py start`。使用个人管理员账号访问 `http://127.0.0.1:8505`，按页面“部署与操作引导”完成连接、监测与留证。日常工作台和模型服务保持独立，详细参数与停止方式见[多工位部署](docs/remote-workstations.md#本机双工位演示)。
+---
 
 ## 许可证
 
-Spark Guard 项目代码采用 [Apache License 2.0](LICENSE)。第三方组件、模型权重和数据遵循各自许可，不受本项目代码许可证替代；来源与许可范围见[第三方说明](docs/third_party.md)。
+Spark Guard 项目源码采用 [Apache License 2.0](LICENSE)。上游模型权重、公开数据集与第三方依赖分别遵循各自原始许可，详情见[第三方说明](docs/third_party.md)。

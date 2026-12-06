@@ -8,7 +8,6 @@ import shutil
 import pytest
 
 from compatibility_fixtures import OLD_REPLAY, OLD_REPLAY_REPORT, V2_MEASUREMENT_IDENTITY
-from scripts import build_submission
 from scripts.create_demo_dataset import create_demo
 from scripts.create_demo_results import create_results
 from src import evaluation_v1
@@ -193,8 +192,8 @@ def test_repeated_v2_replay_stable_and_comparable_after_restart(tmp_path, extern
         station.close()
 
 
-def test_source_package_contains_execution_sources_and_frozen_evaluator():
-    selected = {p.relative_to(ROOT).as_posix() for p in build_submission.submission_files()}
-    assert set(V2_MEASUREMENT_IDENTITY['source_files']) | {
+def test_repository_contains_execution_sources_and_frozen_evaluator():
+    required = set(V2_MEASUREMENT_IDENTITY['source_files']) | {
         'src/evaluation_v1.py', 'tests/test_measurement_identity.py',
-    } <= selected
+    }
+    assert all((ROOT / name).is_file() for name in required)
