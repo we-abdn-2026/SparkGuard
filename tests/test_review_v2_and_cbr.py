@@ -383,3 +383,93 @@ def test_fault_case_remote_rbac_viewer_blocked_operator_allowed(tmp_path):
             ).status_code
             == 200
         )
+
+
+def test_review_v2_issue37_required_schema_compact_prompt_and_spatial_optical_guard():
+    # 1. Frozen v1 prompt identity stays untouched.
+    assert prompt_builder.prompt_recipe_sha256() == IDENTITIES["current_prompt"]
+
+    # 2. ANALYSIS_SCHEMA_V2 strictly requires disambiguation_summary and referenced_case_ids.
+    assert "disambiguation_summary" in review_v2.ANALYSIS_SCHEMA_V2["required"]
+    assert "referenced_case_ids" in review_v2.ANALYSIS_SCHEMA_V2["required"]
+
+    valid_answer = {
+        "confidence_score": 70,
+        "drift_detected": True,
+        "drift_type": "optical",
+        "root_cause": "跨帧固定热点持续重叠，优先排查镜头局部污渍。",
+        "disambiguation_summary": "依据 spatial_iou=0.84 且连续 4 帧固定位置排除随机产品缺陷。",
+        "referenced_case_ids": [],
+        "evidence": ["spatial_iou=0.84", "active_mask_streak=4"],
+        "recommendations": ["停机检查并清洁镜头前保护镜片"],
+        "urgency": "medium",
+        "alternative_causes": ["工装固定位置反光"],
+        "verification_steps": ["清洁镜片后复拍确认热点是否消失"],
+        "requires_human_review": True,
+    }
+    parsed = review_v2.ResponseParserV2.parse_drift_analysis(json.dumps(valid_answer, ensure_ascii=False))
+    assert parsed["referenced_case_ids"] == []
+
+    for missing_key in ("disambiguation_summary", "referenced_case_ids"):
+        broken = {k: v for k, v in valid_answer.items() if k != missing_key}
+        with pytest.raises(ValueError, match="Invalid model answer"):
+            review_v2.ResponseParserV2.parse_drift_analysis(json.dumps(broken, ensure_ascii=False))
+
+    # 3. Spatial persistence (spatial_iou >= 0.72 and streak >= 3) suppresses v1 optical false-positive warning.
+    base_snapshot = {
+        "frame": 42,
+        "warmup": False,
+        "window_count": 30,
+        "current_metrics": {
+            "image_quality": {"sharpness": 115.0, "brightness": 122.0, "contrast": 42.0, "noise_level": 4.0},
+            "relative_changes": {"sharpness_change": -0.05, "brightness_change": 0.01, "contrast_change": 0.0, "noise_change": 0.1},
+            "registration": {"shift_x": 0.4, "shift_y": -0.3, "response": 0.96},
+            "consistency": {"ng_rate": 0.35, "confidence_mean": None},
+        },
+        "baseline": {
+            "image_quality": {"sharpness": 121.0, "brightness": 121.0, "contrast": 42.0, "noise_level": 3.6},
+            "consistency": {"ng_rate": 0.02, "confidence_mean": None},
+        },
+        "detection": {"status": "ok"},
+        "detection_availability": {"unavailable": 0},
+        "inspection_source": {"kind": "local_visual", "score_semantics": "anomaly_score"},
+        "spatial_evidence": {
+            "status": "ok",
+            "source_kind": "padim",
+            "background_p50": 5.2,
+            "peak_to_median_ratio": 4.8,
+            "exceed_area_ratio": 0.025,
+            "edge_halo_ratio": 0.12,
+            "top_clusters": [{"grid_cell": "top_left", "in_roi": True, "area_ratio": 0.025, "peak_score": 25.0, "elongation": 1.2}],
+            "layer_decomposition": {"shallow_score": None, "deep_score": None, "shallow_to_deep_ratio": None},
+            "cross_frame": {"spatial_iou": 0.84, "centroid_drift_norm": 0.01, "active_mask_streak": 4, "persistence_clue": "fixed_location_high_overlap"},
+        },
+        "forecasting": {"status": "warming_up", "series": {}, "distribution_shift": {"status": "warming_up", "metrics": {}}},
+    }
+    warnings_supported = review_v2.evidence_warnings(base_snapshot, valid_answer)
+    assert not any("单一光学解释缺少观测支持" in w for w in warnings_supported)
+
+    # Without sustained spatial overlap, v1 optical warning still fires.
+    weak_spatial_snapshot = {
+        **base_snapshot,
+        "spatial_evidence": {
+            **base_snapshot["spatial_evidence"],
+            "cross_frame": {"spatial_iou": 0.20, "centroid_drift_norm": 0.35, "active_mask_streak": 1, "persistence_clue": "shifting"},
+        },
+    }
+    warnings_unsupported = review_v2.evidence_warnings(weak_spatial_snapshot, valid_answer)
+    assert any("单一光学解释缺少观测支持" in w for w in warnings_unsupported)
+
+    # 4. Compact prompt trims null/inactive fields and marks detection.status != 'ok' as unavailable.
+    prompt_text = review_v2.build_review_prompt(base_snapshot, "巡检无异常")
+    compact_payload = review_v2.review_input_measurements(base_snapshot)
+    assert len(prompt_text) < 1800
+    assert "特征解耦" not in compact_payload["空间语义证据"]  # All-None layer_decomposition pruned
+    assert "相似历史故障案例" not in compact_payload  # Empty cases pruned
+
+    unavail_snapshot = {**base_snapshot, "detection": {"status": "unavailable"}, "detection_availability": {"unavailable": 0}}
+    checks = review_v2.review_input_measurements(unavail_snapshot)["数值核对"]
+    assert checks["检测不可用"] is True
+    assert checks["NG可用"] is False
+    assert checks["NG高于基线"] is None
+

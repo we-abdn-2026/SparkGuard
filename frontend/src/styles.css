@@ -445,6 +445,45 @@ nav button b {
   line-height: 1;
   color: var(--text-secondary);
 }
+.edge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.edge-pill:hover {
+  border-color: var(--border-strong, var(--border));
+  color: var(--text);
+}
+.edge-pill.ready {
+  border-color: rgba(45, 212, 191, 0.35);
+  color: var(--text);
+}
+.edge-pill.busy {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: var(--warn, #fbbf24);
+}
+.edge-pill-sep {
+  opacity: 0.45;
+}
+.edge-pill-vram {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+@media (max-width: 820px) {
+  .edge-pill {
+    display: none;
+  }
+}
 .status-dot {
   height: 7px;
   width: 7px;

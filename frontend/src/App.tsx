@@ -285,6 +285,26 @@ function Workspace({
 
   const pending = incidents.filter((e) => !e.assessment).length;
   const title = pages.find((p) => p.id === page)?.name;
+  const edgeModel = state?.model;
+  const edgeModelShort = edgeModel?.name.includes("4b")
+    ? "Spark-X2.5-4B"
+    : edgeModel?.name.includes("1.7b")
+      ? "Spark-X2.5-1.7B"
+      : edgeModel?.name || "Spark-X2.5";
+  const edgeLoaded =
+    edgeModel?.loaded?.find((m) => m.name === edgeModel.name) ??
+    edgeModel?.loaded?.[0];
+  const edgeVramGiB =
+    edgeLoaded?.size_vram && edgeLoaded.size_vram > 0
+      ? `${(edgeLoaded.size_vram / 1024 ** 3).toFixed(1)} GiB`
+      : edgeLoaded?.size && edgeLoaded.size > 0
+        ? `${(edgeLoaded.size / 1024 ** 3).toFixed(1)} GiB`
+        : "";
+  const edgeModelStatus = edgeModel?.pending
+    ? "端侧推理中"
+    : edgeModel?.connected
+      ? "端侧就绪"
+      : "模型未启动";
   return (
     <AccessProvider
       value={
@@ -422,6 +442,25 @@ function Workspace({
               )}
             </div>
             <div className="topbar-right">
+              {!isLab && edgeModel && (
+                <button
+                  type="button"
+                  className={`edge-pill ${edgeModel.pending ? "busy" : edgeModel.connected ? "ready" : "idle"}`}
+                  title={`本机端侧服务 ${edgeModel.endpoint}${edgeModel.details?.quantization_level ? ` · ${edgeModel.details.quantization_level}` : ""}${edgeLoaded?.context_length ? ` · ctx ${edgeLoaded.context_length}` : ""}`}
+                  onClick={() => navigate("models")}
+                >
+                  <Cpu size={14} />
+                  <span>{edgeModelShort}</span>
+                  <span className="edge-pill-sep">·</span>
+                  <span>{edgeModelStatus}</span>
+                  {edgeVramGiB && (
+                    <>
+                      <span className="edge-pill-sep">·</span>
+                      <span className="edge-pill-vram">{edgeVramGiB}</span>
+                    </>
+                  )}
+                </button>
+              )}
               <span className={`connection ${offline ? "text-error" : ""}`}>
                 <span className={`status-dot ${offline ? "" : "live"}`} />
                 {offline ? "服务离线" : !state ? "正在连接" : "已连接"}
