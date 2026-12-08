@@ -18,9 +18,9 @@
 
 ---
 
-![Spark Guard 重构版监测工作台：分栏标签页布局、顶栏端侧模型状态胶囊、合成软件失焦与基线对照](artifacts/delivery-ui/monitor.png)
+![Spark Guard 重构版监测工作台：端侧 Spark-X2.5-4B 实时就绪、多工况切换、分栏标签页与基线对照](docs/assets/workbench-monitor.png)
 
-> 默认内置合成 PCB 演示源，无需摄像头或模型权重即可启动完整监测、复核与回测链路；当前前端已重构为分栏标签页工作台（路由级懒加载 + 呼吸骨架屏 + 顶栏端侧模型状态胶囊 + v4 几何 ROI 绘制器）。另提供[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)与[界面采集清单](artifacts/delivery-ui/report.json)。
+> 上图在本地真实启动 `Spark-X2.5-4B-Q4_K_M`（`Ollama 0.40.2`，实占 `2.6 GiB` 显存）并运行满载合成 PCB 演示（`scripts/showcase_demo.py`）下采集；默认仍支持无模型／无摄像头一键冷启动。另提供[事件复核与空间语义界面](docs/assets/workbench-review.png)、无模型隔离回归的[监测工作台桌面](artifacts/delivery-ui/monitor.png)／[窄屏界面](artifacts/delivery-ui/monitor-mobile.png)与[浏览器采集清单](artifacts/delivery-ui/report.json)。
 
 ---
 
