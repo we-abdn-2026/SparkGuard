@@ -18,9 +18,9 @@
 
 ---
 
-![Spark Guard 监测工作台：合成图像软件失焦与模拟停线演示](artifacts/delivery-ui/monitor.png)
+![Spark Guard 重构版监测工作台：分栏标签页布局、顶栏端侧模型状态胶囊、合成软件失焦与基线对照](artifacts/delivery-ui/monitor.png)
 
-> 默认内置合成 PCB 演示源，无需摄像头或模型权重即可启动完整监测、复核与回测链路。另提供[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)与[界面采集清单](artifacts/delivery-ui/report.json)。
+> 默认内置合成 PCB 演示源，无需摄像头或模型权重即可启动完整监测、复核与回测链路；当前前端已重构为分栏标签页工作台（路由级懒加载 + 呼吸骨架屏 + 顶栏端侧模型状态胶囊 + v4 几何 ROI 绘制器）。另提供[窄屏监测界面](artifacts/delivery-ui/monitor-mobile.png)与[界面采集清单](artifacts/delivery-ui/report.json)。
 
 ---
 
@@ -45,7 +45,7 @@ Spark Guard 不替代主检 AOI，而是作为旁路端侧底座卡在「上游�
 - **有界实时上游检测流**：支持 `inspection-live-stream-v1` 协议按帧号／像素摘要对齐上游质检结果，具备容量上限、TTL、乱序匹配、冲突／歧义拒绝与不可用保留。
 
 ### 2. 端侧视觉检测、空间语义证据与免重训消误报
-- **多代视觉检测配方注册表**：支持原始 PaDiM（v1）、封存部署适配（v2）、稠密局部记忆库 `dense-patch-memory-v1`（v3）与分层协方差收缩／多边形 ROI 原生裁剪 `stratified-shrinkage-padim-v1`（v4），全部独立子进程隔离、单帧在途与超时保护。
+- **多代视觉检测配方注册表与几何 ROI 绘制**：支持原始 PaDiM（v1）、封存部署适配（v2）、稠密局部记忆库 `dense-patch-memory-v1`（v3）与分层协方差收缩／多边形 ROI 原生裁剪 `stratified-shrinkage-padim-v1`（v4），全部独立子进程隔离、单帧在途与超时保护；视觉设置页内置交互式 `640×480` 矩形／多边形 ROI 绘制器，可实时校验并导出 `roi-spec.json`。
 - **保分版空间特征语义提取**：在不改变原检测分数与阈值的前提下，提取背景中位数、峰均比、Top-K 连通域方位与细长度、轮廓边缘重影比（`edge_halo_ratio`）、浅深层语义解耦及跨帧 `spatial_iou`，同步外置保存轻量热力图 PNG 供复核页叠加。
 - **免重训在线误报消除**：管理员可针对人工确认 `false_alarm + ok` 的冻结原图发起受控记忆库修补，经影响预览后生成带 `parent_model_id` 的全新不可变视觉资产版本，支持一键回滚，严禁原地改写父版本。
 
@@ -139,7 +139,17 @@ python scripts/prepare_workstation.py
 
 > 离线环境准备、前台开发调试（`python run.py`）与自定义隔离数据库参数见[安装与日常启动](docs/quickstart.md)。
 
-### 3. 本机快速体验多工位 Fleet
+### 3. 一键满载合成演示环境（无需真实工位数据）
+
+如果想在没有现场相机与真实缺陷样本的情况下，一次性完整体验多工况切换、满窗时序预测扇形带（`p10–p90`）、`PSI / Wasserstein / RBF-MMD²` 偏移表、热力图与空间语义复核、CBR 相似故障匹配、只读 Agentic RCA、班次交接简报、合规审计 ZIP 以及 Lab 滚动回测报告，可启动独立隔离演示入口（默认端口 `8506`，不触碰日常 `data/db` 与 `data/lab`）：
+
+```sh
+.venv/bin/python scripts/showcase_demo.py --reset
+```
+
+启动后访问 **http://127.0.0.1:8506**（数据均显式标注为 `synthetic` 演示）。
+
+### 4. 本机快速体验多工位 Fleet
 
 无需第二台机器或容器，在本机一键拉起双工位 + 集中运维入口：
 
@@ -175,6 +185,9 @@ npm run format:check --prefix frontend
 
 # 独立隔离浏览器回归（需本机 Chrome，不触碰日常数据库与模型服务）
 .venv/bin/python scripts/test_delivery_ui.py --output artifacts/ui-check
+
+# 四路复核消融与端侧硬件遥测基准（需已准备本地 Spark 模型）
+.venv/bin/python scripts/run_finals_benchmark.py --help
 ```
 
 ---
