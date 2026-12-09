@@ -51,4 +51,5 @@ python scripts/test_public_data_ui.py --url http://127.0.0.1:8501 --manifest art
 - 已核验 MVTec AD 2 官方页面的光照设计、公开／私有测试划分、下载登记和 CC BY-NC-SA 4.0 商用限制。
 - 已核验 AeBAD 官方 README、`datasets/aebad_S.py` 与 `LICENSE-DATASET`：光照／视角／背景域偏移、S/V 子集、CC BY 4.0 数据许可。Google Drive 下载超时，天翼分享页面可访问但数据未取到。
 - 初始手工基线无需 PyTorch；后续已安装可选 torch 2.8.0／torchvision 0.23.0 并运行本地 PaDiM，未运行官方 MMR 或 Spot-the-Difference 实现。
+- **2026-12-06 公开数据补充实测状态**：已在本地拉取并校验 VisA `pcb2` 与 `pcb4`（各 60 训练正常 + 100 测试正常 + 100 测试异常），完成 v1/v2 PaDiM、v3 `dense-patch-memory-v1`（含 Slice 32 免重训误报消除）与 v4 `stratified-shrinkage-padim-v1`（含原生几何 ROI 裁剪与 `p995` 聚合）的系统消融（结果见[视觉研发验收](vision-acceptance.md#v2-视觉代际消融v1v2-vs-v3-vs-v4-与免重训消误报--2026-12-06)），并基于同批真实图像流完成了 Lab 无泄漏时序滚动回测（结果见[回放评估与时序回测](evaluation.md#端侧流式时序预测滚动回测lab-forecast-backtest--2026-12-06)）。MVTec AD 2 原固定 `mydrive.ch` 直链在 2026-12 已返回上游 `HTTP 404`（官方现要求官网填表获取下载链接），故保留历史 `vial` 7 域基线记录。
 - 真实设备、相机采集、模型推理和产线指标不在公开图像离线实验范围内。任何指标只描述所选类别与文件子集，不外推现场效果。

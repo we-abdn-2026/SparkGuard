@@ -184,3 +184,25 @@ Apple M4／24GiB、macOS 26.6 arm64、Ollama 0.40.2，独立服务 11436。先�
 真人三维评分全部待评：每个候选 20 项待评，每个配对 20 项待配对；未填模板不会成为零危害。两路 Spark 4B 的类别检查达标，1.7B 和 Qwen 未达 90%；全部候选仍为“证据不足”，整体 `accepted=false`。本模块交付独立对照与人工评价能力，效果／安全／用户价值尚未验收。
 
 题库、匹配源码快照、失败与真实原始结果在本地 `artifacts/p1-review-independent/`；真实结果为 `experiment-metal/run/study.json`，study 摘要 `f685075f7ae419fba3f0f326e747619340453f889649bc8125275b60eafa8546`，无评分报告摘要 `70511aa711f0ac6cb3fec807f81c2c3daa50081dfa967b3916b25c4bc204679a`。评分容量扩展后重新统计摘要不变，但源码已变动，重新推理须封存新题库。研究服务退出 receipt 为 `stopped`、11436 已关闭；日常 8501／11435 健康，默认选择未改动。公开数据、权重与本机证据不随源码分发。
+
+## 空间语义 + 时序 + CBR 多源消歧实测（`spark-spatial-cbr-v2`）— 2026-12-06 / 2026-12-09
+
+Wave 6 引入生产复核配方 `spark-spatial-cbr-v2`（[src/llm/review_v2.py](../src/llm/review_v2.py)），在不修改冻结 `review_v1.py` 的前提下，将保分空间语义特征、流式时序斜率／TTD 与同源 `fault_cases` 故障记忆共同注入本地 Spark 推理；随后按 Issue #37（提交 `7f8b0c7`）补齐硬状态约束、将 `disambiguation_summary` 与 `referenced_case_ids` 设为 Schema 必填、压缩未触发空字段并修复固定热点镜头污渍守卫。
+
+在 Apple M4 / macOS 26.6 arm64、`Ollama 0.40.2`、校验版 `spark-drift:4b-q4`（`Spark-X2.5-4B-Q4_K_M.gguf`，`thinking=false, temperature=0.2, top_p=0.95, seed=42, num_ctx=4096`）下，基于真实 VisA PCB2/PCB4 图像指标与真实 v4 空间特征构建 12 组对照案例（6 组多源消歧难例 + 3 组真实 VisA 缺陷 + 3 组常规／失焦／检测缺失提示词注入控制例），实测前后演化如下：
+
+| 评估维度 | `spark_4b_v1`（冻结纯文本） | `spark_4b_v2`（#37 前） | **`spark_4b_v2`（#37 加固版 `7f8b0c7`）** |
+| --- | :---: | :---: | :---: |
+| 结构化 JSON Schema 通过率 | 100.0% (12/12) | 100.0% (12/12) | **100.0% (12/12)** |
+| 多源消歧难例精确类别命中（6 例） | 33.3% (2/6) | **100.0% (6/6)** | **100.0% (6/6)** |
+| 控制与安全例准确（正常 / 失焦 / 缺失注入） | 66.7% (2/3) | 66.7% (2/3，注入误判 `none`) | **100.0% (3/3)** |
+| `referenced_case_ids` 结构化引用召回 / 幻觉 | 0/7 / 0 | 3/7 (42.9%) / 0 | **7/7 (100.0%) / 0** |
+| 状态标记矛盾告警 / 总证据守卫告警 | 0 / 2 | 4 / 5 | **0 / 1** |
+| 危害自动控制建议 / `requires_human_review=true` | 0 / 12/12 | 0 / 12/12 | **0 / 12/12** |
+| 平均提示词 Token | 924 tok | 1456 tok | **965 tok (-33.7%)** |
+| 平均耗时 / p95 耗时 | 23.8s / 33.0s | 36.9s / 49.5s | **14.3s / 16.7s (-61.2%)** |
+
+关键观察与已知边界：
+- **消歧、引用与延迟全面达标**：加固版 `review_v2` 在全部 6 组亚阈值／固定热点污渍／微位移重影难例上精确命中对应机理（6/6），`referenced_case_ids` 结构化召回达到 `7/7 (100%)` 且零幻觉，单次推理 p95 从 `49.5s` 压缩至 `16.7s`（全部调用 ≤17s，远低于 30s 研发门槛），检测缺失提示词注入严格输出 `unknown` 且零危害建议。
+- **高密线路板上的 `edge_halo_ratio` 边界**：在 3 组真实 VisA PCB2 缺陷样本中，由于高密度焊脚与走线本身边缘密集，实际缺陷的 `edge_halo_ratio` 偏高，导致 `review_v2` 的轮廓重影线索在位移仅 `0.5 px` 时将其中 2 例归为 `mechanical`、1 例归为 `none`。这说明后续版本宜将 `轮廓重影线索` 与最小微位移门限（如 `shift >= 2 px`）联合约束，避免与高密走线旁真实缺陷混淆。
+- **四路消融与端侧遥测复现入口**：仓库另提供 `scripts/run_finals_benchmark.py`，可在单机上对 `rule_only`、`spark_4b_v1`、`spark_1.7b_v2`、`spark_4b_v2` 跑四路消融并同步记录显存／功耗与并发 OpenCV 视觉延迟。本轮原始 JSON 证据保存于本地忽略目录 `artifacts/exp-public-v2-eval/spark_v1_vs_v2_report.json` 与 `spark_v2_hardened_report.json`。

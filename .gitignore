@@ -84,3 +84,14 @@ node_modules/
 
 # Deployment credentials
 /deploy/secrets/
+
+# Internal development, refactoring and process-governance docs (kept locally, excluded from Git)
+/ROADMAP.md
+/docs/optimization.md
+/docs/verification.md
+/docs/ui-design.md
+/docs/repository.md
+/docs/soak.md
+
+# Portable release bundles
+/SparkGuard-v*-Win64/

@@ -40,11 +40,11 @@ MVTec AD 2 作者为 Lars Heckler-Kram、Jan-Hendrik Neudeck、Ulla Scheler、Re
 - 可选依赖固定为 torch 2.8.0、torchvision 0.23.0，分别核对发行包许可证；torchvision 为 BSD-3-Clause。ResNet 定义通过安装的 torchvision API 使用，权重 URL 来自该版本 `torchvision/models/resnet.py` 的 `ResNet18_Weights.IMAGENET1K_V1`，完整 SHA 见[检测说明](visual-detector.md)。权重不随源码分发。
 - [torchvision v0.23.0 官方权重说明](https://github.com/pytorch/vision/blob/v0.23.0/docs/source/models.rst)指出预训练权重可能受训练数据的独立条款约束。代码许可证不等同权重的商业使用授权；本轮使用固定 ImageNet 权重作本地算法实验，未将其标为 CC BY 的 VisA 数据或宣称商用授权已核验。
 
-Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。界面参考位置与借鉴边界见 [UI 设计](ui-design.md)。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本 README 而免除许可义务。提交 ZIP 默认不分发 Ollama 可执行文件与权重。
+Python 安装版本固定在 `requirements-lock.txt`，前端版本固定在 `frontend/package-lock.json`。分发第三方可执行文件或大模型权重前，应附各组件许可证，不因本说明而免除许可义务。源码分发包默认不附带 Ollama 可执行文件与权重。
 
 ## 本地推理运行时
 
-交付界面的公开平台研究新增 Grafana、Open MCT 和 ThingsBoard，固定版本、实际访问位置及许可见 [UI 设计](ui-design.md)。仅借鉴信息组织，未复制实现或分发上游图片；ThingsBoard 当前研究版本为 BUSL-1.1 源码可见许可，不视为 Apache 开源版本。
+交付界面的公开平台研究参考了 Grafana、Open MCT 与 ThingsBoard 的信息组织方式，仅借鉴布局理念，未复制实现或分发上游图片；ThingsBoard 当前研究版本为 BUSL-1.1 源码可见许可，不视为 Apache 开源版本。
 
 研究模型使用 [Qwen/Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b) 固定版本 `bc640142c66e1fdd12af0bd68f40445458f3869b` 的 `Qwen3-4B-Q4_K_M.gguf`；核对官方文件元数据、模型说明与 Apache-2.0 许可。官方 [ModelScope 镜像](https://modelscope.cn/models/Qwen/Qwen3-4B-GGUF) 固定 revision `8cca206c792af04f8d452368bd30b43ec18007f1`，文件大小 2497280256 bytes、SHA-256 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` 与官方 Hugging Face LFS 元数据一致。仅下载并调用该权重；未克隆仓库、复制模型实现或训练新模型，不分发权重。研究用途与操作见[复核评估](review-evaluation.md)，清单位于 `models/research-qwen3-4b.json`。
 

@@ -64,4 +64,4 @@ python -m pytest tests/test_acquisition.py -q
 python scripts/test_acquisition_ui.py --url http://127.0.0.1:8501 --channel chrome
 ```
 
-浏览器验收只操作专用合成工作站，另生成暗场视频验证拒绝与结束状态；不打开真实摄像头，也不调用模型。截图和报告默认写入 `artifacts/ui-acquisition/`。实际结果见[验证记录](verification.md)，真实设备的取景质量、参考稳定性和现场标签仍须单独验证。
+浏览器验收只操作专用合成工作站，另生成暗场视频验证拒绝与结束状态；不打开真实摄像头，也不调用模型。截图和报告默认写入 `artifacts/ui-acquisition/`，真实设备的取景质量、参考稳定性和现场标签仍须单独验证。

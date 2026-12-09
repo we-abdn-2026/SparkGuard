@@ -46,4 +46,4 @@ python -m pytest tests/test_reliability.py tests/test_api.py tests/test_incident
 python scripts/test_reliability_ui.py --url http://127.0.0.1:8501 --channel chrome
 ```
 
-浏览器脚本会操作当前工作站，仅对专用合成实例执行；使用合成 PCB、生成视频和脚本检测结果，截图及 JSON 写入 `artifacts/ui-reliability/`。验证范围包括质量门失败保留旧基线、告警去重、恢复确认、证据导出、检测不可用和手机布局。SQLite 故障使用测试触发器注入，不代表真实断电或磁盘耐久性测试。实际执行记录见[验证说明](verification.md)。
+浏览器脚本会操作当前工作站，仅对专用合成实例执行；使用合成 PCB、生成视频和脚本检测结果，截图及 JSON 写入 `artifacts/ui-reliability/`。验证范围包括质量门失败保留旧基线、告警去重、恢复确认、证据导出、检测不可用和手机布局。SQLite 故障使用测试触发器注入，不代表真实断电或磁盘耐久性测试。
